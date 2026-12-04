@@ -37,7 +37,9 @@ pip install -r requirements.txt
 This installs the pinned dependencies and the project itself in editable mode, so
 `import portal_inmobiliario` works from scripts and notebooks and code changes need no reinstall.
 
-Then copy `.env.example` to `.env` and fill in the three values.
+Then create a `.env` file in the repository root (it is ignored by git) with three values:
+`DATABASE_URL` (the Supabase session pooler connection string), `SUPABASE_URL` and
+`SUPABASE_SECRET_KEY`. In GitHub Actions the same three names are repository secrets.
 
 ## Commands
 
