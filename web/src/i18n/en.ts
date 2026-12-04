@@ -25,7 +25,8 @@ export const en = {
     previous: 'Previous',
     next: 'Next',
     pageOf: (page: string, pages: string) => `Page ${page} of ${pages}`,
-    selectHint: 'Choose a listing in the table to open it.',
+    selectHint: 'Choose a listing on the map or in the table to open it.',
+    listingsHere: (count: string) => `${count} listings at this location`,
     selected: 'Selected listing',
     notActive: (id: string) => `Listing ${id} is not among the active listings.`,
     openOnPortal: 'Open on Portal Inmobiliario',
@@ -42,6 +43,14 @@ export const en = {
       area: 'Area',
       listed: 'Listed',
     },
+  },
+  map: {
+    label: 'Map of listings',
+    loading: 'Loading map…',
+    unavailable: 'The map could not start (it needs WebGL2). The table below still works.',
+    notLoaded:
+      'The map could not be loaded. Reload the page to try again. The table below still works.',
+    from: (price: string) => `from ${price}`,
   },
   errors: {
     invalid_credentials: 'Wrong email or password.',

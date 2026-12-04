@@ -111,6 +111,31 @@
 >     - **Filter by an area drawn on the map.** New filter: the owner draws a shape on the map and
 >       only listings inside it pass. It joins the filters milestone (10), with its own URL key.
 >       Any drawing package outside the pin table needs the owner's approval first.
+> 12. **Milestone 7 as built (2026-12-04).** Where the map base differs from 4.6 and 6, after an
+>     independent review:
+>     - The `locations` source is clustered (`clusterMaxZoom` 14, so every location is its own
+>       marker from zoom 15; `clusterProperties.listings` sums the `count` of the members). Layers,
+>       bottom to top: `loc-hit`, `loc-circles`, `loc-count`, `loc-price`, `clusters`,
+>       `cluster-count`. Clicking a cluster eases to `getClusterExpansionZoom`; clicking a location
+>       selects its listing (`id`) or, with several, the location (`loc`).
+>     - Clicks query the map at click time (`map.queryRenderedFeatures(event.point)`), because
+>       react-map-gl hands the click the features of the last mouse move, and pick the location
+>       nearest to the click, because the hit circles of close buildings overlap.
+>     - The fallback style is used only when the style document itself does not arrive (tracked
+>       with `onStyleData`); a failed tile or sprite is only logged. A map that cannot be created
+>       (no WebGL2) or whose code cannot be downloaded (`app/ErrorBoundary.tsx`) shows a message
+>       in the map area and the rest of the app keeps working.
+>     - Hover and selection highlight (milestone 8) cannot rely on feature-state alone: a hovered
+>       or selected location may be inside a cluster.
+>     - `__test` has `map`, `whenIdle()` (also waits for the map's own `idle` event, so labels
+>       are placed) and `featureCount()`. `features/map/mapInstance.ts` holds the live map for
+>       code outside React.
+>     - E2E: every spec imports `test` from `tests/e2e/helpers.ts`, which serves the base map
+>       from `tests/e2e/assets/` (a blank style and the 0-255 glyph ranges of Noto Sans Regular
+>       and Bold). The design's `data` spec is `map.spec.ts`. Mock data: 1,180 active listings at
+>       1,132 locations.
+>     - Interim layout until the side panel (milestone 8): the map on top, the selection and the
+>       paged table below.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

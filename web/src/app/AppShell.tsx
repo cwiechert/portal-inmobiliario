@@ -1,16 +1,36 @@
-// Milestone 5 walking skeleton: proves login, the paged load, the rates view and one signed
-// cover against the real database. The map, list and table views replace it from milestone 7.
-import { useState } from 'react';
+// The signed-in app. Still a skeleton: the map (milestone 7) sits above a plain selection block
+// and a paged table, which the side panel and the real table replace in milestones 8 and 12.
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { useApi } from '@/api';
 import { ApiError, type ApiErrorCode } from '@/api/types';
+import { ErrorBoundary } from '@/app/ErrorBoundary';
 import { useSession } from '@/auth/AuthProvider';
 import { useCoverUrl } from '@/data/coverUrls';
 import { useActiveListings } from '@/data/listings';
 import { useRates } from '@/data/rates';
 import type { ListingRow } from '@/data/schema';
+import {
+  boundsOf,
+  groupByLocation,
+  type LocationGroup,
+  toLocationCollection,
+} from '@/domain/locations';
+import { setCurrentMap } from '@/features/map/mapInstance';
 import { en } from '@/i18n/en';
-import { formatArea, formatDate, formatInteger, formatPrice, formatRate } from '@/lib/format';
+import {
+  formatArea,
+  formatCompactPrice,
+  formatDate,
+  formatInteger,
+  formatPrice,
+  formatRate,
+} from '@/lib/format';
 import { clampPage, LIST_PAGE_SIZE, useUrlState } from '@/state/urlState';
+
+// MapLibre is large: it is downloaded only after sign-in, when there are listings to show.
+const ListingsMap = lazy(() =>
+  import('@/features/map/ListingsMap').then((module) => ({ default: module.ListingsMap })),
+);
 
 function errorCode(error: unknown): ApiErrorCode {
   return error instanceof ApiError ? error.code : 'unknown';
@@ -100,9 +120,73 @@ function Listings() {
     );
   }
 
-  const { rows, dropped } = listings.data;
+  return <ListingsView rows={listings.data.rows} dropped={listings.data.dropped} />;
+}
+
+function priceLabel(lowestPriceClp: number, count: number): string {
+  const price = formatCompactPrice(lowestPriceClp, 'clp');
+  return count > 1 ? en.map.from(price) : price;
+}
+
+function ListingsView({ rows, dropped }: { rows: ListingRow[]; dropped: number }) {
+  const { select } = useUrlState();
+  // Derived once per load and shared by the map and the panels below.
+  const { byId, groupByKey, locations, bounds } = useMemo(() => {
+    const groups = groupByLocation(rows);
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return {
+      byId,
+      groupByKey: new Map(groups.map((group) => [group.key, group])),
+      locations: toLocationCollection(groups, byId, priceLabel),
+      bounds: boundsOf(groups),
+    };
+  }, [rows]);
+
+  // One listing at the point opens it; several open the list of that location.
+  const handleLocationClick = (key: string) => {
+    const group = groupByKey.get(key);
+    const [only] = group?.ids ?? [];
+    if (group?.ids.length === 1 && only !== undefined) {
+      select({ id: only, loc: null });
+    } else if (group) {
+      select({ id: null, loc: key });
+    }
+  };
+
   return (
     <>
+      <section
+        aria-label={en.map.label}
+        className="h-[60svh] min-h-80 overflow-hidden rounded-md border bg-muted"
+      >
+        {/* If the map's code cannot be downloaded (connection lost, or a tab older than the last
+            deployment), only this area shows a message; the rest of the app keeps working. */}
+        <ErrorBoundary
+          onError={() => setCurrentMap('failed')}
+          fallback={
+            <p
+              role="alert"
+              className="flex h-full items-center justify-center p-6 text-center text-sm"
+            >
+              {en.map.notLoaded}
+            </p>
+          }
+        >
+          <Suspense
+            fallback={
+              <p role="status" className="flex h-full items-center justify-center text-sm">
+                {en.map.loading}
+              </p>
+            }
+          >
+            <ListingsMap
+              locations={locations}
+              bounds={bounds}
+              onLocationClick={handleLocationClick}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      </section>
       <p className="text-sm tabular-nums">
         <strong className="font-semibold">
           {en.shell.activeListings(formatInteger(rows.length))}
@@ -114,21 +198,65 @@ function Listings() {
           </span>
         )}
       </p>
-      <Selected rows={rows} />
+      <Selected byId={byId} groupByKey={groupByKey} />
       <ListingsTable rows={rows} />
     </>
   );
 }
 
-/** The listing named by `?id=` in the URL, so a reload or a copied link reopens it. */
-function Selected({ rows }: { rows: ListingRow[] }) {
-  const { id, select } = useUrlState();
-  if (id === null) {
+/**
+ * What the URL selects: one listing (`?id=`) or a location with several (`?loc=`), so a reload or
+ * a copied link reopens it.
+ */
+function Selected(props: {
+  byId: ReadonlyMap<string, ListingRow>;
+  groupByKey: ReadonlyMap<string, LocationGroup>;
+}) {
+  const { id, loc, select } = useUrlState();
+  if (id === null && loc === null) {
     return <p className="text-sm text-muted-foreground">{en.shell.selectHint}</p>;
   }
-  const listing = rows.find((row) => row.id === id);
+  if (id === null) {
+    const members = (props.groupByKey.get(loc ?? '')?.ids ?? []).flatMap(
+      (member) => props.byId.get(member) ?? [],
+    );
+    return (
+      <section aria-label={en.shell.selected} className="flex flex-wrap items-start gap-4 text-sm">
+        <div className="flex flex-col gap-1">
+          <h2 className="font-semibold">{en.shell.listingsHere(formatInteger(members.length))}</h2>
+          <ul className="flex flex-col gap-1">
+            {members.map((member) => (
+              <li key={member.id}>
+                <button
+                  type="button"
+                  onClick={() => select({ id: member.id, loc })}
+                  className="text-left underline"
+                >
+                  {member.title ?? member.id}
+                  {member.price !== null && member.currency !== null && (
+                    <span className="tabular-nums">
+                      {' '}
+                      · {formatPrice(member.price, member.currency)}
+                    </span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <button
+          type="button"
+          onClick={() => select({ id: null, loc: null })}
+          className="rounded-md border px-3 py-1.5 font-medium"
+        >
+          {en.shell.close}
+        </button>
+      </section>
+    );
+  }
+  const listing = props.byId.get(id);
   return (
-    <section aria-label={en.shell.selected} className="flex items-start gap-4">
+    <section aria-label={en.shell.selected} className="flex flex-wrap items-start gap-4">
       {listing ? (
         <>
           <Cover listing={listing} />
@@ -150,7 +278,7 @@ function Selected({ rows }: { rows: ListingRow[] }) {
       <button
         type="button"
         onClick={() => select({ id: null, loc: null })}
-        className="ml-4 rounded-md border px-3 py-1.5 text-sm font-medium"
+        className="rounded-md border px-3 py-1.5 text-sm font-medium"
       >
         {en.shell.close}
       </button>

@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test';
-import { collectErrors, signIn, whenIdle } from './helpers.ts';
+import { collectErrors, expect, signIn, test, whenIdle } from './helpers.ts';
 
 test('the table shows 100 listings per page and keeps the page in the URL', async ({ page }) => {
   const errors = collectErrors(page);

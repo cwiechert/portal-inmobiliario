@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test';
-import { collectErrors, signIn, whenIdle } from './helpers.ts';
+import { collectErrors, expect, signIn, test, whenIdle } from './helpers.ts';
 
 // Mock mode: 1,200 synthetic listings, 20 of them delisted.
 const ACTIVE = '1.180 active listings';
@@ -53,7 +52,9 @@ test('opening a listing adds one history entry, and Back or Close removes it', a
   // Switching listings replaced the entry, so one Back closes the panel.
   await page.goBack();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByText('Choose a listing in the table to open it.')).toBeVisible();
+  await expect(
+    page.getByText('Choose a listing on the map or in the table to open it.'),
+  ).toBeVisible();
 
   // Close goes back over the entry that opening pushed, so no duplicate entry is left behind:
   // Forward reopens the listing.
@@ -69,5 +70,7 @@ test('a blank id in the URL is no selection', async ({ page }) => {
   await page.goto('/?id=');
   await signIn(page);
   await whenIdle(page);
-  await expect(page.getByText('Choose a listing in the table to open it.')).toBeVisible();
+  await expect(
+    page.getByText('Choose a listing on the map or in the table to open it.'),
+  ).toBeVisible();
 });
