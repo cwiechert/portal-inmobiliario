@@ -6,7 +6,7 @@ import pandas as pd
 from shapely.geometry import shape
 from sqlalchemy import Engine, Text, column, select, update, values
 
-from database import geo_locations, properties
+from portal_inmobiliario.database import geo_locations, properties
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +61,9 @@ def assign_locations(engine: Engine) -> int:
             conn,
         )
     if blocks.empty:
-        logger.warning('geo_locations is empty (run import_geo_data.py); nothing was changed')
+        logger.warning(
+            'geo_locations is empty (run scripts/import_geo_data.py); nothing was changed'
+        )
         return 0
 
     matched = match_blocks(listings, blocks)

@@ -11,6 +11,17 @@
 >    the search bounding box was narrowed (commit `dd84827`), not because they left the portal.
 >    They can be deleted, with their pictures, so that "delisted" keeps a single meaning.
 > 4. **Hosting is confirmed:** Vercel Hobby, repository under a personal GitHub account.
+> 5. **The Python files moved (2026-12-04).** Wherever the body names a Python file or command:
+>    - `database.py`, `scraper.py`, `listing_details.py`, `exchange_rates.py` are now modules of
+>      the package in `src/portal_inmobiliario/` (`from portal_inmobiliario.database import ...`).
+>    - `fetch_data.py`, `migrate.py`, `verify_db.py`, `export_user_state.py` are now in `scripts/`
+>      and run as `python scripts/migrate.py`. `python exchange_rates.py` is now
+>      `python -m portal_inmobiliario.exchange_rates`.
+>    - `pip install -r requirements.txt` also installs the package in editable mode.
+> 6. **Added after the design:** zoning blocks. Table `geo_locations` (loaded from `data/geo/` by
+>    `scripts/import_geo_data.py`), column `property_data.location_id` (set by `locations.py` in
+>    the daily run) and migration 006. No view or web feature reads them yet. Also,
+>    `check_rates_fresh` covers the dollar as well as the UF.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

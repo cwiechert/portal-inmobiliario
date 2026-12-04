@@ -1,12 +1,12 @@
-"""Load the zoning blocks in geo/ into geo_locations and link every listing to its block.
+"""Load the zoning blocks in data/geo/ into geo_locations and link every listing to its block.
 
-    python import_geo_data.py
+    python scripts/import_geo_data.py
 
-Reads every .geojson file in geo/ (one per commune, exported from the "PRC Región Metropolitana
-Manzanas" layer) and makes the table hold exactly those blocks. Safe to run again, for example
-after adding the file of another commune; nothing is written if a file fails a check.
+Reads every .geojson file in data/geo/ (one per commune, exported from the "PRC Región
+Metropolitana Manzanas" layer) and makes the table hold exactly those blocks. Safe to run again,
+for example after adding the file of another commune; nothing is written if a file fails a check.
 
-Needs migration 006 (python migrate.py), which adds property_data.location_id.
+Needs migration 006 (python scripts/migrate.py), which adds property_data.location_id.
 """
 import logging
 from pathlib import Path
@@ -17,12 +17,12 @@ from shapely.geometry import mapping
 from sqlalchemy import Engine, delete
 from sqlalchemy.dialects.postgresql import insert
 
-from database import create_missing_tables, geo_locations, get_engine
-from locations import assign_locations
+from portal_inmobiliario.database import create_missing_tables, geo_locations, get_engine
+from portal_inmobiliario.locations import assign_locations
+from portal_inmobiliario.paths import GEO_DIR
 
 logger = logging.getLogger(__name__)
 
-GEO_DIR = Path(__file__).parent / 'geo'
 CRS = 'EPSG:4326'  # WGS 84 longitude/latitude: what GeoJSON and web maps use
 AREA_TYPES = {'Polygon', 'MultiPolygon'}
 
@@ -100,10 +100,12 @@ def sync_blocks(engine: Engine, blocks: gpd.GeoDataFrame) -> int:
     """
     records = to_records(blocks)
     upsert = insert(geo_locations)
+    # RETURNING makes SQLAlchemy send the rows in batches of 1,000; an upsert without it goes one
+    # row per round trip, which takes minutes for 3,000 blocks.
     upsert = upsert.on_conflict_do_update(
         index_elements=[geo_locations.c.block_id],
         set_={c.name: upsert.excluded[c.name] for c in geo_locations.columns if not c.primary_key},
-    )
+    ).returning(geo_locations.c.block_id)
     with engine.begin() as conn:
         conn.execute(upsert, records)
         removed = conn.execute(

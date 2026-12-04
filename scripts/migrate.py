@@ -1,8 +1,8 @@
 """Apply the SQL files in sql/migrations/ in name order, once each.
 
-    python migrate.py --status    read-only: applied and pending files, changed checksums
-    python migrate.py --dry-run   read-only: pending file names
-    python migrate.py             create missing pipeline tables, then apply pending files
+    python scripts/migrate.py --status    read-only: applied and pending files, changed checksums
+    python scripts/migrate.py --dry-run   read-only: pending file names
+    python scripts/migrate.py             create missing tables, then apply pending files
 
 Applied files are recorded in schema_migrations. Never edit an applied file: add a new one.
 Do not run this while a pipeline run is in progress: the "Daily sync" workflow, or a local
@@ -16,11 +16,11 @@ from pathlib import Path
 
 from sqlalchemy import Engine, inspect, select
 
-from database import create_missing_tables, get_engine, schema_migrations
+from portal_inmobiliario.database import create_missing_tables, get_engine, schema_migrations
+from portal_inmobiliario.paths import MIGRATIONS_DIR
 
 logger = logging.getLogger(__name__)
 
-MIGRATIONS_DIR = Path(__file__).parent / 'sql' / 'migrations'
 # DDL fails cleanly instead of queueing behind a pipeline run. Kept below the server's
 # deadlock_timeout (1s): if the two ever wait on each other, the migration gives up first and
 # rolls back, and the pipeline carries on.

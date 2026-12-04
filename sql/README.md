@@ -2,17 +2,17 @@
 
 Objects the web app needs and the pipeline does not write: grants, RLS policies, views and the
 per-user table. Tables written by Python (`exchange_rates`, `schema_migrations`, `geo_locations`
-and the three `property_*` tables) are defined in `database.py`, not here.
+and the three `property_*` tables) are defined in `src/portal_inmobiliario/database.py`, not here.
 
 ## Rules
 
 - One file per change, named `NNN_name.sql`. Never edit a file that has been applied: add a new
-  one. `python migrate.py --status` warns when an applied file changed.
-- Apply with `python migrate.py`, then check with `python verify_db.py`.
-- Do not run `migrate.py` while a pipeline run is in progress: the "Daily sync" workflow
-  (scheduled or started by hand) or a local `python fetch_data.py` / `python listing_details.py`.
-  DDL waits at most half a second for a lock and then fails cleanly, so run it again later. That
-  timeout protects the migration; the rule is what protects the pipeline run.
+  one. `python scripts/migrate.py --status` warns when an applied file changed.
+- Apply with `python scripts/migrate.py`, then check with `python scripts/verify_db.py`.
+- Do not run `scripts/migrate.py` while a pipeline run is in progress: the "Daily sync" workflow
+  (scheduled or started by hand) or a local `python scripts/fetch_data.py`. DDL waits at most
+  half a second for a lock and then fails cleanly, so run it again later. That timeout protects
+  the migration; the rule is what protects the pipeline run.
 - A view change is a new migration with `drop view`, `create view` and the grants from 004 again.
 
 ## Files
@@ -28,18 +28,19 @@ and the three `property_*` tables) are defined in `database.py`, not here.
 
 ## Rollback
 
-Roll back in reverse order (006, 005, 004, 003, 002, 001) with the statements in the comment at the end
-of each file. After each one:
+Roll back in reverse order (006, 005, 004, 003, 002, 001) with the statements in the comment at
+the end of each file. After each one:
 
 ```sql
 delete from public.schema_migrations where version = 'NNN';
 ```
 
-Before rolling back 002, run `python export_user_state.py`: dropping the table loses favorites and
-notes.
+Before rolling back 002, run `python scripts/export_user_state.py`: dropping the table loses
+favorites and notes.
 
 Dropping `exchange_rates` takes three steps, in this order:
 
 1. Roll back 003 (the views depend on the table).
-2. Remove the table from `database.py` and the calls from `fetch_data.py`.
+2. Remove the table from `src/portal_inmobiliario/database.py` and the calls from
+   `scripts/fetch_data.py`.
 3. `drop table public.exchange_rates;`

@@ -1,0 +1,16 @@
+# Makes the code in src/ importable as "portal_inmobiliario" from scripts, notebooks and CI.
+# Dependencies are pinned in requirements.txt, which also installs this package in editable mode:
+#     pip install -r requirements.txt
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "portal-inmobiliario"
+version = "0.1.0"
+description = "Daily scrape of Portal Inmobiliario rentals into Supabase"
+requires-python = ">=3.13"
+
+[tool.setuptools.packages.find]
+where = ["src"]

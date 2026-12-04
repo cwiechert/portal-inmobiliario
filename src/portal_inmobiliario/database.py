@@ -13,6 +13,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
 
+from portal_inmobiliario.paths import ENV_FILE
+
 logger = logging.getLogger(__name__)
 
 metadata = MetaData()
@@ -86,7 +88,7 @@ exchange_rates = Table(
     CheckConstraint('clp_value > 0', name='exchange_rates_value_check'),
 )
 
-# SQL files from sql/migrations/ that have been applied (written by migrate.py).
+# SQL files from sql/migrations/ that have been applied (written by scripts/migrate.py).
 schema_migrations = Table(
     'schema_migrations', metadata,
     Column('version', Text, primary_key=True),
@@ -95,7 +97,7 @@ schema_migrations = Table(
     Column('applied_at', DateTime, nullable=False),
 )
 
-# City blocks with their zoning (Plan Regulador Comunal), loaded by import_geo_data.py.
+# City blocks with their zoning (Plan Regulador Comunal), loaded by scripts/import_geo_data.py.
 geo_locations = Table(
     'geo_locations', metadata,
     Column('block_id', Text, primary_key=True),  # census block code ("manzana_ent_i" in the source)
@@ -118,7 +120,7 @@ class SyncResult:
 
 
 def get_engine() -> Engine:
-    load_dotenv()
+    load_dotenv(ENV_FILE)
     url = os.getenv('DATABASE_URL')
     if not url:
         raise RuntimeError('DATABASE_URL is not set (add it to .env).')

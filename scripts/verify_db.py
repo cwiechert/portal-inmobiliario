@@ -1,8 +1,9 @@
 """Check that the database exposes to the browser exactly what the web app needs, and no more.
 
-    python verify_db.py                  read-only checks (V1 to V7)
-    python verify_db.py --write-checks   also V8: per-user writes inside a transaction that is
-                                         always rolled back (needs the real user to exist)
+    python scripts/verify_db.py                  read-only checks (V1 to V7)
+    python scripts/verify_db.py --write-checks   also V8: per-user writes inside a transaction
+                                                 that is always rolled back (needs the real
+                                                 user to exist)
 
 Prints PASS, FAIL or SKIP per check and exits with 1 if any check fails.
 """
@@ -14,14 +15,14 @@ import sys
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from pathlib import Path
 
 import requests
 from dotenv import dotenv_values, load_dotenv
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError
 
-from database import get_engine
+from portal_inmobiliario.database import get_engine
+from portal_inmobiliario.paths import ENV_FILE, WEB_ENV_FILE
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +228,9 @@ def check_data(engine: Engine) -> Check:
     else:
         uf_clp, usd_clp, uf_age, usd_age, tracking_start = rates[0]
         if uf_clp is None or usd_clp is None or tracking_start is None:
-            problems.append('current_rates_v has nulls (run exchange_rates.py)')
+            problems.append(
+                'current_rates_v has nulls (run python -m portal_inmobiliario.exchange_rates)'
+            )
         elif uf_age > 7 or usd_age > 7:
             problems.append(f'stale rates: UF {uf_age} days old, USD {usd_age} days old')
     detail = f'{view_rows} listings; listing date source {dict(map(tuple, sources))}'
@@ -274,7 +277,7 @@ def check_roles(engine: Engine) -> Check:
 
 def check_api() -> Check:
     """V7: sign-ups are closed, and the publishable key alone reads nothing."""
-    web_env = dotenv_values(Path(__file__).parent / 'web' / '.env.local')
+    web_env = dotenv_values(WEB_ENV_FILE)
     url = os.getenv('SUPABASE_URL') or web_env.get('VITE_SUPABASE_URL')
     key = os.getenv('SUPABASE_PUBLISHABLE_KEY') or web_env.get('VITE_SUPABASE_PUBLISHABLE_KEY')
     if not url or not key:
@@ -385,7 +388,7 @@ def main() -> None:
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format='%(message)s')
-    load_dotenv()
+    load_dotenv(ENV_FILE)
     engine = get_engine()
 
     checks: list[tuple[str, Callable[[], Check]]] = [

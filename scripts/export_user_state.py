@@ -10,11 +10,11 @@ from pathlib import Path
 import pandas as pd
 from sqlalchemy import text
 
-from database import get_engine
+from portal_inmobiliario.database import get_engine
+from portal_inmobiliario.paths import BACKUP_DIR
 
 logger = logging.getLogger(__name__)
 
-BACKUP_DIR = Path(__file__).parent / 'backups'
 
 
 def export_user_state() -> Path:

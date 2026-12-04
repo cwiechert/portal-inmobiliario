@@ -2,11 +2,11 @@
 import logging
 from datetime import datetime
 
-from database import create_missing_tables, get_engine, sync_properties
-from exchange_rates import check_rates_fresh, sync_exchange_rates
-from listing_details import download_listing_details
-from locations import assign_locations
-from scraper import clean_listings, fetch_listings
+from portal_inmobiliario.database import create_missing_tables, get_engine, sync_properties
+from portal_inmobiliario.exchange_rates import check_rates_fresh, sync_exchange_rates
+from portal_inmobiliario.listing_details import download_listing_details
+from portal_inmobiliario.locations import assign_locations
+from portal_inmobiliario.scraper import clean_listings, fetch_listings
 
 logger = logging.getLogger(__name__)
 

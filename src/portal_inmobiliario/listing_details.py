@@ -11,8 +11,11 @@ from dotenv import load_dotenv
 from sqlalchemy import Engine, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from database import get_engine, properties, property_pictures
-from scraper import REQUEST_TIMEOUT, ListingPage, fetch_listing_page, picture_url
+from portal_inmobiliario.database import get_engine, properties, property_pictures
+from portal_inmobiliario.paths import ENV_FILE
+from portal_inmobiliario.scraper import (
+    REQUEST_TIMEOUT, ListingPage, fetch_listing_page, picture_url,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +29,7 @@ class SupabaseStorage:
     """Minimal client for the Supabase Storage REST API."""
 
     def __init__(self, session: requests.Session, bucket: str = BUCKET):
-        load_dotenv()
+        load_dotenv(ENV_FILE)
         url, key = os.getenv('SUPABASE_URL'), os.getenv('SUPABASE_SECRET_KEY')
         if not url or not key:
             raise RuntimeError('SUPABASE_URL and SUPABASE_SECRET_KEY must be set (add them to .env).')

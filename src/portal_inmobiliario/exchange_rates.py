@@ -12,7 +12,7 @@ import requests
 from sqlalchemy import Engine, func, select
 from sqlalchemy.dialects.postgresql import insert
 
-from database import create_missing_tables, exchange_rates, get_engine
+from portal_inmobiliario.database import create_missing_tables, exchange_rates, get_engine
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +92,8 @@ def _sync_currency(
         for rate_date, value in series
     ]
     stmt = insert(exchange_rates)
+    # RETURNING makes SQLAlchemy send all the rows in one statement; an upsert without it goes
+    # one row per round trip.
     stmt = stmt.on_conflict_do_update(
         index_elements=['currency', 'rate_date'],
         set_={
@@ -99,7 +101,7 @@ def _sync_currency(
             'source': stmt.excluded.source,
             'fetched_at': stmt.excluded.fetched_at,
         },
-    )
+    ).returning(exchange_rates.c.rate_date)
     with engine.begin() as conn:
         conn.execute(stmt, rows)
     logger.info('%s: %d rates stored, newest %s', currency, len(rows), max(d for d, _ in series))
