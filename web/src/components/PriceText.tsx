@@ -21,8 +21,8 @@ export function PriceText({ listing, layout }: Props) {
         <span
           className={
             layout === 'stacked'
-              ? 'block text-xs text-muted-foreground'
-              : 'text-xs text-muted-foreground'
+              ? 'block text-xs font-normal tracking-normal text-muted-foreground'
+              : 'text-xs font-normal tracking-normal text-muted-foreground'
           }
         >
           {layout === 'inline' && ' '}

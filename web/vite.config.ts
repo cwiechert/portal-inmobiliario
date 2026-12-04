@@ -18,5 +18,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    // Without this Vitest hands an empty string to a test that imports a stylesheet as text
+    // (features/map/layers.test.ts reads the palette of index.css).
+    css: true,
   },
 });

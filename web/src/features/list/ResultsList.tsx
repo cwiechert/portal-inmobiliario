@@ -35,19 +35,13 @@ export function ResultsList({ rows: allRows, dropped }: Props) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-col gap-2 border-b px-4 py-3">
-        <p className="text-sm tabular-nums">
-          <strong className="font-semibold">
+      <div className="flex shrink-0 flex-col gap-1 border-b px-4 py-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-md font-semibold tracking-tight tabular-nums">
             {en.shell.activeListings(formatInteger(allRows.length))}
-          </strong>
-          {dropped > 0 && (
-            <span className="text-destructive">
-              {' '}
-              · {en.shell.droppedRows(formatInteger(dropped))}
-            </span>
-          )}
-        </p>
-        <Pager page={page} pages={pages} onPage={setPage} />
+          </h2>
+          <Pager page={page} pages={pages} onPage={setPage} />
+        </div>
         <p className="text-xs tabular-nums text-muted-foreground">
           {en.shell.rowRange(
             formatInteger(rows.length === 0 ? 0 : start + 1),
@@ -55,6 +49,11 @@ export function ResultsList({ rows: allRows, dropped }: Props) {
             formatInteger(allRows.length),
           )}
         </p>
+        {dropped > 0 && (
+          <p className="text-xs tabular-nums text-destructive">
+            {en.shell.droppedRows(formatInteger(dropped))}
+          </p>
+        )}
       </div>
       <ul
         ref={scroller}

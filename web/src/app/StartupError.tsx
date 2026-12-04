@@ -7,8 +7,8 @@ export function StartupError({ error }: { error: unknown }) {
   return (
     <main className="flex min-h-svh items-center justify-center p-6">
       <div role="alert" className="flex max-w-lg flex-col gap-2">
-        <h1 className="text-2xl font-semibold">{en.startup.title}</h1>
-        <p className="text-sm">{message}</p>
+        <h1 className="text-lg font-semibold tracking-tight">{en.startup.title}</h1>
+        <p className="text-sm text-foreground-soft">{message}</p>
       </div>
     </main>
   );

@@ -109,7 +109,8 @@ export function SidePanel({ rows, dropped, byId, groupByKey }: Props) {
   });
 
   return (
-    <aside
+    // A section, not an aside: this is the main content, and it sits inside <main>.
+    <section
       aria-label={en.panel.label}
       className="flex min-h-0 flex-col border-t md:w-[420px] md:shrink-0 md:border-t-0 md:border-l"
     >
@@ -141,6 +142,6 @@ export function SidePanel({ rows, dropped, byId, groupByKey }: Props) {
           )}
         </section>
       )}
-    </aside>
+    </section>
   );
 }

@@ -2,8 +2,9 @@
 //
 // Zoomed out, nearby locations merge into clusters that show how many listings they hold. From
 // zoom 15 every location (a building) is its own marker, with a count when it has several
-// listings. Colours are neutral until the design milestone; colour by price arrives with the
-// market analysis.
+// listings. A listing is a filled slate dot; a cluster is a paper disc with an ink ring, lighter
+// than the dots, because it is a sum and not a listing; copper is the one being pointed at.
+// Colour by price arrives with the market analysis.
 import type { FilterSpecification, StyleSpecification } from 'maplibre-gl';
 import type { LayerProps } from 'react-map-gl/maplibre';
 
@@ -15,7 +16,7 @@ export const FALLBACK_STYLE: StyleSpecification = {
   version: 8,
   glyphs: GLYPHS_URL,
   sources: {},
-  layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#eef0f1' } }],
+  layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#eef1f4' } }],
 };
 
 /** North-east Santiago, used only when there is no listing to fit the view to. */
@@ -44,10 +45,17 @@ export const CLUSTER_OPTIONS = {
   clusterProperties: { listings: ['+', ['get', 'count']] },
 } as const;
 
-const INK = '#1f2933';
-const MARKER = '#3d6b8c';
-const SELECTED = '#c2410c';
-const WHITE = '#ffffff';
+/**
+ * The palette of `index.css`, as the plain strings MapLibre needs (it cannot read CSS variables).
+ * `layers.test.ts` fails when the two files disagree.
+ */
+export const MAP_COLORS = {
+  paper: '#ffffff',
+  ink: '#1c2733',
+  slate: '#3f5f7e',
+  copper: '#b4531f',
+} as const;
+const { paper: PAPER, ink: INK, slate: MARKER, copper: POINTED } = MAP_COLORS;
 const BOLD = ['Noto Sans Bold'];
 const REGULAR = ['Noto Sans Regular'];
 
@@ -57,9 +65,9 @@ export const searchAreaOutline: LayerProps = {
   type: 'line',
   paint: {
     'line-color': INK,
-    'line-width': 1.5,
-    'line-opacity': 0.7,
-    'line-dasharray': [3, 2],
+    'line-width': 1.25,
+    'line-opacity': 0.55,
+    'line-dasharray': [4, 3],
   },
 };
 
@@ -68,10 +76,10 @@ const clusters: LayerProps = {
   type: 'circle',
   filter: ['has', 'point_count'],
   paint: {
-    'circle-radius': ['step', ['get', 'listings'], 13, 25, 17, 100, 22, 400, 27],
-    'circle-color': INK,
-    'circle-opacity': 0.85,
-    'circle-stroke-color': WHITE,
+    'circle-radius': ['step', ['get', 'listings'], 12, 25, 16, 100, 21, 400, 26],
+    'circle-color': PAPER,
+    'circle-opacity': 0.94,
+    'circle-stroke-color': INK,
     'circle-stroke-width': 1.5,
   },
 };
@@ -86,7 +94,7 @@ const clusterCount: LayerProps = {
     'text-size': 12,
     'text-allow-overlap': true,
   },
-  paint: { 'text-color': WHITE },
+  paint: { 'text-color': INK },
 };
 
 const isLocation: FilterSpecification = ['!', ['has', 'point_count']];
@@ -134,8 +142,8 @@ const locationCircles: LayerProps = {
       ['case', ['>', ['get', 'count'], 1], 11, 8],
     ],
     'circle-color': MARKER,
-    'circle-opacity': 0.9,
-    'circle-stroke-color': WHITE,
+    'circle-opacity': 0.92,
+    'circle-stroke-color': PAPER,
     'circle-stroke-width': 1,
   },
 };
@@ -148,10 +156,10 @@ const locationCount: LayerProps = {
   layout: {
     'text-field': ['to-string', ['get', 'count']],
     'text-font': BOLD,
-    'text-size': 11,
+    'text-size': 12,
     'text-allow-overlap': true,
   },
-  paint: { 'text-color': WHITE },
+  paint: { 'text-color': PAPER },
 };
 
 const locationPrice: LayerProps = {
@@ -162,17 +170,18 @@ const locationPrice: LayerProps = {
   layout: {
     'text-field': ['get', 'label'],
     'text-font': REGULAR,
-    'text-size': 11,
+    'text-size': 12,
     'text-anchor': 'top',
     'text-offset': [0, 1],
     'text-optional': true,
   },
-  paint: { 'text-color': INK, 'text-halo-color': WHITE, 'text-halo-width': 1.5 },
+  paint: { 'text-color': INK, 'text-halo-color': PAPER, 'text-halo-width': 1.5 },
 };
 
 /**
  * The hovered and the selected location, from their own source so they show even where the
- * location itself is inside a cluster. A filled marker a little larger than the normal one.
+ * location itself is inside a cluster. Copper and larger than a normal marker; the selected one
+ * also has an ink ring, so the two differ by more than colour.
  */
 const active: LayerProps = {
   id: ACTIVE_LAYER,
@@ -189,9 +198,9 @@ const active: LayerProps = {
       16,
       ['case', ['>', ['get', 'count'], 1], 14, 11],
     ],
-    'circle-color': ['match', ['get', 'state'], 'selected', SELECTED, MARKER],
-    'circle-stroke-color': INK,
-    'circle-stroke-width': ['match', ['get', 'state'], 'selected', 3, 2],
+    'circle-color': POINTED,
+    'circle-stroke-color': ['match', ['get', 'state'], 'selected', INK, PAPER],
+    'circle-stroke-width': ['match', ['get', 'state'], 'selected', 2.5, 2],
   },
 };
 
@@ -202,11 +211,11 @@ const activeCount: LayerProps = {
   layout: {
     'text-field': ['to-string', ['get', 'count']],
     'text-font': BOLD,
-    'text-size': 11,
+    'text-size': 12,
     'text-allow-overlap': true,
     'text-ignore-placement': true,
   },
-  paint: { 'text-color': WHITE },
+  paint: { 'text-color': PAPER },
 };
 
 export const HIGHLIGHT_LAYERS: LayerProps[] = [active, activeCount];

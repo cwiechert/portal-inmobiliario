@@ -4,6 +4,7 @@ import { clearRowHoverOf, useRowHover } from '@/app/useRowHover';
 import { CoverImage } from '@/components/CoverImage';
 import { factsLine, isNew, listedLine } from '@/components/listingText';
 import { PriceText } from '@/components/PriceText';
+import { Badge } from '@/components/ui/badge';
 import type { ListingRow } from '@/data/schema';
 import { locationKey } from '@/domain/locations';
 import { en } from '@/i18n/en';
@@ -17,13 +18,18 @@ type Props = {
   onOpen: (id: string) => void;
 };
 
-/** One listing as a row of the results or of a building's list. The whole row is a button. */
+/**
+ * One listing as a row of the results or of a building's list. The whole row is a button.
+ * Figures first: the price and, at the right edge, the price per m², so both can be compared
+ * down the list; then what the flat is and how long it has been listed; the portal's title last,
+ * in the faint ink.
+ * The hovered row carries the copper of its marker on its left edge.
+ */
 export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
   const locKey = locationKey(listing.lat, listing.lon);
   const hovered = useIsHovered(listing.id, locKey);
   const active = useUiStore((state) => state.activeRowId === listing.id);
   const { onFocus, ...hoverHandlers } = useRowHover(listing.id, locKey);
-  const facts = factsLine(listing);
 
   // A row taken away while the pointer is on it gets no "leave" event.
   useEffect(() => () => clearRowHoverOf(listing.id), [listing.id]);
@@ -42,32 +48,37 @@ export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
           onFocus(event);
         }}
         {...hoverHandlers}
-        className="flex w-full gap-3 border-b px-4 py-3 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-hovered:bg-accent"
+        className="relative flex w-full gap-3 border-b px-4 py-2.5 text-left text-sm outline-none before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-highlight before:opacity-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-hovered:bg-accent data-hovered:before:opacity-100"
       >
-        <CoverImage path={listing.cover_path} alt="" lazy className="h-[72px] w-24" />
+        <CoverImage path={listing.cover_path} alt="" lazy className="h-[60px] w-20" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="font-semibold">
-            <PriceText listing={listing} layout="inline" />
+          <span className="flex items-baseline justify-between gap-3">
+            <span className="text-md font-semibold tracking-tight">
+              <PriceText listing={listing} layout="inline" />
+            </span>
+            {listing.price_clp_per_m2 !== null && (
+              <span className="shrink-0 tabular-nums text-foreground-soft">
+                {formatPerM2(listing.price_clp_per_m2)}
+              </span>
+            )}
           </span>
-          <span className="truncate">{listing.title ?? listing.id}</span>
-          <span className="tabular-nums text-muted-foreground">
-            {facts}
-            {facts !== '' && listing.price_clp_per_m2 !== null && ' · '}
-            {listing.price_clp_per_m2 !== null && formatPerM2(listing.price_clp_per_m2)}
+          <span className="flex items-baseline justify-between gap-3 tabular-nums">
+            <span className="truncate text-foreground-soft">{factsLine(listing)}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{listedLine(listing)}</span>
           </span>
-          <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-            {listedLine(listing)}
-            {isNew(listing) && <Badge>{en.listing.isNew}</Badge>}
-            {listing.furnished === true && <Badge>{en.listing.furnished}</Badge>}
+          <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="truncate">{listing.title ?? listing.id}</span>
+            {(isNew(listing) || listing.furnished === true) && (
+              <span className="flex shrink-0 gap-1">
+                {isNew(listing) && <Badge variant="outline">{en.listing.isNew}</Badge>}
+                {listing.furnished === true && (
+                  <Badge variant="outline">{en.listing.furnished}</Badge>
+                )}
+              </span>
+            )}
           </span>
         </span>
       </button>
     </li>
-  );
-}
-
-function Badge({ children }: { children: string }) {
-  return (
-    <span className="rounded border px-1.5 py-px font-medium text-foreground">{children}</span>
   );
 }

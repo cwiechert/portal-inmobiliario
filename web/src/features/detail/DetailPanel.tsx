@@ -2,6 +2,9 @@ import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { CoverImage } from '@/components/CoverImage';
 import { isNew } from '@/components/listingText';
+import { MarkerDot } from '@/components/MarkerDot';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { useRates } from '@/data/rates';
 import type { ListingRow, Rates } from '@/data/schema';
 import { type LocationGroup, locationKey } from '@/domain/locations';
@@ -10,7 +13,7 @@ import { membersByPrice, neighboursOf } from '@/domain/selection';
 import { en } from '@/i18n/en';
 import { formatArea, formatDate, formatInteger, formatPerM2, formatRate } from '@/lib/format';
 import { useUrlState } from '@/state/urlState';
-import { iconButton, PanelHeader } from './PanelHeader';
+import { PanelHeader } from './PanelHeader';
 
 type Props = {
   /** The listing in the URL (`?id=`). */
@@ -55,41 +58,46 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
     <>
       <PanelHeader onClose={close}>
         {building && (
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={() => select({ id: null, loc })}
-            className="inline-flex items-center gap-1 rounded-md border py-1.5 pr-3 pl-1.5 font-medium tabular-nums hover:bg-accent"
+            className="tabular-nums"
           >
-            <ChevronLeft aria-hidden="true" className="size-4" />
+            <ChevronLeft aria-hidden="true" data-icon="inline-start" />
             {en.panel.backToLocation(formatInteger(building.ids.length))}
-          </button>
+          </Button>
         )}
         {neighbours && (
           <div className="ml-auto flex items-center gap-2">
-            <span aria-live="polite" className="tabular-nums text-muted-foreground">
+            <span aria-live="polite" className="text-xs tabular-nums text-foreground-soft">
               {en.panel.position(
                 formatInteger(neighbours.position),
                 formatInteger(neighbours.total),
               )}
             </span>
-            <button
+            {/* `aria-disabled`: the button pressed on the last listing keeps the focus. */}
+            <Button
               type="button"
+              variant="outline"
+              size="icon-sm"
               aria-disabled={previous === null}
               onClick={() => previous !== null && select({ id: previous, loc })}
               aria-label={en.panel.previousListing}
-              className={iconButton}
             >
-              <ChevronLeft aria-hidden="true" className="size-4" />
-            </button>
-            <button
+              <ChevronLeft aria-hidden="true" />
+            </Button>
+            <Button
               type="button"
+              variant="outline"
+              size="icon-sm"
               aria-disabled={next === null}
               onClick={() => next !== null && select({ id: next, loc })}
               aria-label={en.panel.nextListing}
-              className={iconButton}
             >
-              <ChevronRight aria-hidden="true" className="size-4" />
-            </button>
+              <ChevronRight aria-hidden="true" />
+            </Button>
           </div>
         )}
       </PanelHeader>
@@ -106,28 +114,32 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
         />
 
         <div className="flex flex-col gap-1">
-          <h2 className="text-base font-semibold">{title}</h2>
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="font-mono text-xs text-muted-foreground">{listing.id}</span>
+          <h2 className="text-md font-semibold tracking-tight text-balance">{title}</h2>
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <span className="font-mono text-muted-foreground">{listing.id}</span>
             {listing.url && <NewTabLink href={listing.url}>{en.panel.openOnPortal}</NewTabLink>}
           </p>
         </div>
 
         <div className="flex flex-col gap-1 tabular-nums">
           <p>
-            <span className="text-2xl font-semibold">{price.main ?? en.shell.missing}</span>{' '}
+            <span className="text-2xl font-semibold tracking-tight">
+              {price.main ?? en.shell.missing}
+            </span>{' '}
             <span className="text-muted-foreground">{en.listing.perMonth}</span>
           </p>
           {price.original !== null && (
-            <p className="text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {en.listing.publishedAt(price.original)}
               {rateNote(listing, rates.data)}
             </p>
           )}
           {(isNew(listing) || listing.furnished === true) && (
-            <p className="flex flex-wrap gap-2 pt-1 text-xs">
-              {isNew(listing) && <Badge>{en.listing.isNew}</Badge>}
-              {listing.furnished === true && <Badge>{en.listing.furnished}</Badge>}
+            <p className="flex flex-wrap gap-1 pt-1">
+              {isNew(listing) && <Badge variant="outline">{en.listing.isNew}</Badge>}
+              {listing.furnished === true && (
+                <Badge variant="outline">{en.listing.furnished}</Badge>
+              )}
             </p>
           )}
         </div>
@@ -135,18 +147,20 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
         <Facts listing={listing} />
 
         {here > 1 && !building && (
-          <button
+          <Button
             type="button"
+            variant="outline"
             onClick={() => select({ id: null, loc: locationKey(listing.lat, listing.lon) })}
-            className="inline-flex items-center gap-1 self-start rounded-md border py-1.5 pr-1.5 pl-3 font-medium tabular-nums hover:bg-accent"
+            className="self-start tabular-nums"
           >
             {en.panel.listingsHere(formatInteger(here))}
-            <ChevronRight aria-hidden="true" className="size-4" />
-          </button>
+            <ChevronRight aria-hidden="true" data-icon="inline-end" />
+          </Button>
         )}
 
-        <p className="mt-auto flex flex-wrap gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
-          <span className="font-mono">
+        <p className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-2 font-mono">
+            <MarkerDot />
             {listing.lat.toFixed(6)}, {listing.lon.toFixed(6)}
           </span>
           <NewTabLink
@@ -182,17 +196,13 @@ function NewTabLink({ href, children }: { href: string; children: string }) {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 font-medium underline"
+      className="inline-flex items-center gap-1 rounded-sm font-medium text-foreground underline decoration-input underline-offset-[3px] hover:decoration-foreground"
     >
       {children}
-      <ExternalLink aria-hidden="true" className="size-3.5" />
+      <ExternalLink aria-hidden="true" className="size-3" />
       <span className="sr-only">{en.panel.newTab}</span>
     </a>
   );
-}
-
-function Badge({ children }: { children: string }) {
-  return <span className="rounded border px-1.5 py-px font-medium">{children}</span>;
 }
 
 function Facts({ listing }: { listing: ListingRow }) {
@@ -206,7 +216,7 @@ function Facts({ listing }: { listing: ListingRow }) {
       : `${formatDate(listing.listed_date)} (${listedSource[listing.listed_date_source]})`;
 
   return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 tabular-nums">
+    <dl className="flex flex-col border-y tabular-nums [&>div+div]:border-t">
       <Fact label={facts.bedrooms}>{count(listing.bedrooms)}</Fact>
       <Fact label={facts.bathrooms}>{count(listing.bathrooms)}</Fact>
       <Fact label={facts.usefulArea}>{area(listing.useful_area_m2)}</Fact>
@@ -227,11 +237,12 @@ function Facts({ listing }: { listing: ListingRow }) {
   );
 }
 
+/** One ruled line of the sheet: the label in the faint ink, the value at the right edge. */
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd>{children}</dd>
+    <div className="flex items-baseline justify-between gap-4 py-1.5">
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+      <dd className="text-right font-medium">{children}</dd>
     </div>
   );
 }

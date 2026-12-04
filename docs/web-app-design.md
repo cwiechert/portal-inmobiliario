@@ -217,6 +217,57 @@
 >       buttons: the favourite, discard and compare buttons of wireframe 5.1 need the card to
 >       become a container with the row button and those buttons side by side.
 >     - `zustand` 5.1.0 is installed.
+> 15. **Milestone 9 as built (2026-12-04).** The design direction, where it settles or changes
+>     5.1, 5.3 and the brief in 5.7:
+>     - **Direction.** The app continues the map sheet: paper surfaces, blue-black ink for the
+>       data, cool hairlines for structure, and one colour, copper, for the listing that is
+>       pointed at or open. The same copper is on its marker, on the left edge of its row, on the
+>       keyboard focus and on the dot next to whatever names that point (the app's name, a
+>       building's title, a listing's coordinates). No other colour is used until data needs it
+>       (the price scale, the favourite, a price drop).
+>     - **Tokens.** `src/index.css` holds the palette in hex under `:root` (`--paper`, `--wash`,
+>       `--wash-deep`, `--hairline`, `--rule`, `--ink`, `--ink-soft`, `--ink-faint`, `--copper`,
+>       `--slate`, `--brick`) and maps the shadcn names to it. Two Tailwind colours are added:
+>       `highlight` (copper) and `foreground-soft` (the middle ink). Text is one of three inks;
+>       the faintest keeps 4.5:1 on the hover wash. Radius is 6 px (`--radius: 0.375rem`).
+>     - **Depth.** Hairlines only. The one shadow, `shadow-overlay`, is for what floats over the
+>       map: the popup, the caption and the zoom buttons (`features/map/map.css`).
+>     - **Type.** The interface font of the device (Segoe UI Variable first), no font package: it
+>       is drawn for 12 and 13 px, and a private tool has no brand to carry. `text-xs` is 12 px
+>       (the minimum), `text-sm` 13 px (dense text), `text-md` 15 px (the price in a row, a
+>       panel's title); the price in the detail panel is 24 px. Ids and coordinates are monospace.
+>     - **Map.** A listing is a slate dot with a paper edge. A cluster is a paper disc with an
+>       ink ring and ink figures, lighter than the dots because it is a sum, not a listing. The
+>       hovered marker is copper; the selected one is copper with an ink ring. MapLibre cannot
+>       read CSS variables, so `MAP_COLORS` in `layers.ts` repeats four colours of the palette
+>       and `layers.test.ts` fails when the two files disagree (Vitest runs with `css: true` so
+>       a test can read the stylesheet).
+>     - **Row.** Three lines next to an 80×60 cover: the price with its published price, and the
+>       price per m² at the right edge, so both can be compared down the list; the facts and
+>       the age; the portal's title and the badges. The hovered row has the hover wash and a
+>       3 px copper edge. This replaces the card of wireframe 5.1.
+>     - **Detail panel.** The facts are a ruled sheet, one fact per line, label on the left and
+>       value at the right edge (wireframe 5.3 had two columns).
+>     - **Header.** One 44 px line: mark and name, the day's rates, the account. Below 768 px
+>       the rates go to a second line; the email shows from 1024 px.
+>     - **Components.** `Button` and `Badge` come from the shadcn registry
+>       (`components/ui/`), adapted: `aria-disabled` behaves like `disabled` for the pointer and
+>       dims the button's contents (not the element, whose focus outline must stay at full
+>       strength), transitions name their properties, and a badge is a small tag, not a pill.
+>       `components/MarkerDot.tsx` is the selected marker as an element.
+>     - **Focus.** One indicator everywhere: the 2 px copper outline of `index.css`. `Button`
+>       no longer draws a ring of its own; the map's zoom buttons get the same outline from
+>       `map.css` (MapLibre's stylesheet hides it otherwise); a row draws it inset.
+>     - **Accessibility, from the review of this milestone.** The side panel is a labelled
+>       region (`<section aria-label="Listings">`), not the `complementary` landmark of 4.17: it
+>       is the main content and sits inside `<main>`. The count of results is its `<h2>`. Map
+>       labels are 12 px, the minimum of the type scale. The login fields are 16 px on touch
+>       screens (a phone zooms into a smaller field). The login button uses `aria-disabled`
+>       while it submits. Links in the map's attribution are underlined. The rates line keeps
+>       its place while the rates load.
+>     - **Left for their milestones:** 44 px touch targets and the phone layout (11), the
+>       filter bar (10), the table row (12), the legend (14), the compare dialog (15), and the
+>       full pass over loading, empty and error states (17).
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 
@@ -1361,7 +1412,8 @@ Edge cases:
 ### 4.17 Accessibility and keyboard
 
 - Everything the map shows is reachable through the list or the table. The map has `aria-label` and a skip link.
-- Landmarks: header, filters as a labelled search region, main, complementary side panel.
+- Landmarks: header, filters as a labelled search region, main, complementary side panel
+  (amendment 15: the side panel is a labelled region instead).
 - Both the card list and the table use the same pattern (`app/useGridKeyboard.ts`):
   - The scroll container has `role="grid"`, `tabindex="0"` and `aria-activedescendant` pointing at the active row id.
   - Rows are `role="row"` with `role="gridcell"` children; the card list is a one-column grid, so buttons inside cards are valid.

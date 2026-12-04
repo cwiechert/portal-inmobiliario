@@ -22,7 +22,8 @@ test('the list shows 100 listings per page and keeps the page in the URL', async
   const first = rows(page).first();
   await expect(first).toContainText('$1.285.491');
   await expect(first).toContainText('UF 31,00');
-  await expect(first).toContainText('1 bd \u00b7 1 ba \u00b7 71 m\u00b2 \u00b7 $18.106/m\u00b2');
+  await expect(first).toContainText('1 bd \u00b7 1 ba \u00b7 71 m\u00b2');
+  await expect(first).toContainText('$18.106/m\u00b2');
 
   await pager.getByRole('button', { name: 'Next' }).click();
   await expect(page).toHaveURL(/\?p=2$/);

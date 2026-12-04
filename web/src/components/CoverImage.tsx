@@ -23,7 +23,11 @@ type Props = {
 export function CoverImage({ path, alt, className, lazy = false }: Props) {
   const cover = useCoverUrl(path);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const box = cn('shrink-0 overflow-hidden rounded-md bg-muted', className);
+  // The hairline keeps a pale picture apart from the paper around it.
+  const box = cn(
+    'shrink-0 overflow-hidden rounded-sm bg-muted outline-1 -outline-offset-1 outline-foreground/10',
+    className,
+  );
 
   if (cover.pending) {
     return <span aria-hidden="true" className={cn(box, 'block')} />;

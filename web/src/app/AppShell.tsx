@@ -6,6 +6,8 @@ import { useApi } from '@/api';
 import { ApiError, type ApiErrorCode } from '@/api/types';
 import { ErrorBoundary } from '@/app/ErrorBoundary';
 import { useSession } from '@/auth/AuthProvider';
+import { MarkerDot } from '@/components/MarkerDot';
+import { Button } from '@/components/ui/button';
 import { CoverUrlsProvider } from '@/data/coverUrls';
 import { useActiveListings } from '@/data/listings';
 import { useRates } from '@/data/rates';
@@ -46,23 +48,23 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-svh flex-col md:h-svh">
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b px-4 py-2 md:px-6">
-        <h1 className="text-lg font-semibold">{en.app.name}</h1>
+      {/* One line from 768 px. Narrower, the rates go below the name and the sign-out button. */}
+      <header className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b px-4 py-2 md:min-h-11 md:py-0">
+        <h1 className="flex items-center gap-2 text-md font-semibold tracking-tight">
+          <MarkerDot />
+          {en.app.name}
+        </h1>
         <RatesLine />
-        <div className="ml-auto flex items-center gap-3 text-sm">
-          <span className="text-muted-foreground">
+        <div className="order-2 ml-auto flex items-center gap-3 text-xs md:order-3">
+          <span className="hidden text-muted-foreground lg:inline">
             {en.shell.signedInAs} {session.email}
           </span>
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="rounded-md border px-3 py-1.5 font-medium hover:bg-accent"
-          >
+          <Button type="button" variant="outline" size="sm" onClick={handleSignOut}>
             {en.shell.signOut}
-          </button>
+          </Button>
         </div>
         {signOutError && (
-          <p role="alert" className="w-full text-sm text-destructive">
+          <p role="alert" className="order-4 w-full pb-2 text-sm text-destructive">
             {en.errors[signOutError]}
           </p>
         )}
@@ -76,14 +78,17 @@ export function AppShell() {
 
 function RatesLine() {
   const rates = useRates();
-  if (!rates.data) {
-    return null;
-  }
-  const { uf_clp: uf, usd_clp: usd } = rates.data;
+  // The line is there before the rates arrive, so nothing moves when they do.
+  const value = (rate: number | null | undefined) => (
+    <span className="font-medium text-foreground-soft">
+      {rate == null ? en.shell.missing : formatRate(rate)}
+    </span>
+  );
+  const uf = rates.data?.uf_clp;
+  const usd = rates.data?.usd_clp;
   return (
-    <p className="text-sm tabular-nums text-muted-foreground">
-      {en.shell.ufToday} {uf === null ? en.shell.missing : formatRate(uf)} · {en.shell.usdToday}{' '}
-      {usd === null ? en.shell.missing : formatRate(usd)}
+    <p className="order-3 w-full text-xs tabular-nums text-muted-foreground md:order-2 md:w-auto">
+      {en.shell.ufToday} {value(uf)} · {en.shell.usdToday} {value(usd)}
     </p>
   );
 }
@@ -96,22 +101,24 @@ function Listings() {
 
   if (listings.isPending || searchArea.isPending) {
     return (
-      <p role="status" className="p-6 text-sm text-muted-foreground">
+      <p
+        role="status"
+        className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground"
+      >
         {en.shell.loadingListings}
       </p>
     );
   }
   if (listings.isError) {
     return (
-      <div role="alert" className="flex flex-col items-start gap-2 p-6 text-sm">
+      <div
+        role="alert"
+        className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm"
+      >
         <p className="text-destructive">{en.errors[errorCode(listings.error)]}</p>
-        <button
-          type="button"
-          onClick={() => listings.refetch()}
-          className="rounded-md border px-3 py-1.5 font-medium hover:bg-accent"
-        >
+        <Button type="button" variant="outline" onClick={() => listings.refetch()}>
           {en.shell.retry}
-        </button>
+        </Button>
       </div>
     );
   }
@@ -179,7 +186,7 @@ function ListingsView(props: {
           fallback={
             <p
               role="alert"
-              className="flex h-full items-center justify-center p-6 text-center text-sm"
+              className="flex h-full items-center justify-center p-6 text-center text-sm text-foreground-soft"
             >
               {en.map.notLoaded}
             </p>
@@ -187,7 +194,10 @@ function ListingsView(props: {
         >
           <Suspense
             fallback={
-              <p role="status" className="flex h-full items-center justify-center text-sm">
+              <p
+                role="status"
+                className="flex h-full items-center justify-center text-sm text-muted-foreground"
+              >
                 {en.map.loading}
               </p>
             }
@@ -204,7 +214,7 @@ function ListingsView(props: {
           </Suspense>
         </ErrorBoundary>
         {searchArea && (
-          <p className="pointer-events-none absolute top-2 left-2 rounded bg-background/90 px-2 py-1 text-xs text-muted-foreground">
+          <p className="pointer-events-none absolute top-2.5 left-2.5 rounded-md bg-background px-2 py-1 text-xs text-muted-foreground shadow-overlay">
             {en.map.searchArea}
           </p>
         )}

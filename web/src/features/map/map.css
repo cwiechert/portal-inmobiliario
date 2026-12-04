@@ -1,10 +1,13 @@
+/* MapLibre's own stylesheet is not in a cascade layer, so it wins over Tailwind utilities: its
+   popup and its buttons can only be restyled here, with plain rules and the tokens of index.css.
+   What floats over the map is the only thing in the app with a shadow. */
+
 /* The map fills a box that clips what sticks out of it: its focus outline goes inside. */
 .maplibregl-canvas:focus-visible {
   outline-offset: -2px;
 }
 
-/* The hover popup. MapLibre's own stylesheet is not in a cascade layer, so it wins over Tailwind
-   utilities: its popup can only be restyled here, with plain rules scoped to our class. */
+/* The hover popup. */
 
 .listing-popup .maplibregl-popup-content {
   /* The pointer must reach the map and the marker under the popup. MapLibre turns pointer events
@@ -12,11 +15,10 @@
   pointer-events: none;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: calc(var(--radius) * 1.4);
   background: var(--popover);
   color: var(--popover-foreground);
-  box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
+  box-shadow: var(--overlay-shadow);
   font: inherit;
 }
 
@@ -39,4 +41,45 @@
 
 .listing-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip {
   border-left-color: var(--popover);
+}
+
+/* The zoom buttons and the attribution, in the app's own shapes and type. */
+
+.maplibregl-map {
+  font: inherit;
+}
+
+.maplibregl-ctrl-group:not(:empty) {
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--popover);
+  box-shadow: var(--overlay-shadow);
+}
+
+.maplibregl-ctrl-group button + button {
+  border-top-color: var(--border);
+}
+
+/* MapLibre removes the outline of these buttons and draws a blue glow instead, with a selector
+   as specific as this one; the group clips what sticks out, so the outline goes inside. */
+.maplibregl-ctrl-group button:focus:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+.maplibregl-ctrl-group button:not(:disabled):hover {
+  background-color: var(--accent);
+}
+
+.maplibregl-ctrl-attrib {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+/* Links must not depend on hover to look like links. */
+.maplibregl-ctrl-attrib a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--input);
 }

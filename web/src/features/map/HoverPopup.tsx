@@ -70,10 +70,10 @@ export function HoverPopup({ byId, groupByKey }: Props) {
 
 function RowLabel({ listing, count }: { listing: ListingRow; count: number }) {
   return (
-    <p className="px-2.5 py-1.5 text-sm font-semibold whitespace-nowrap">
+    <p className="px-2.5 py-1.5 text-sm font-semibold tracking-tight whitespace-nowrap">
       <PriceText listing={listing} layout="inline" />
       {count > 1 && (
-        <span className="font-normal text-muted-foreground">
+        <span className="text-xs font-normal tracking-normal text-muted-foreground">
           {' · '}
           {en.map.oneOf(formatInteger(count))}
         </span>
@@ -98,16 +98,17 @@ function ListingPreview({ listing }: { listing: ListingRow }) {
       ) : (
         <span aria-hidden="true" className="block h-[140px] w-full bg-muted" />
       )}
-      <div className="flex flex-col gap-0.5 px-3 py-2">
-        <p className="font-semibold">
+      {/* The same three lines as a row of the list: figures, the flat, then the title. */}
+      <div className="flex flex-col gap-0.5 px-3 py-2.5">
+        <p className="text-md font-semibold tracking-tight">
           <PriceText listing={listing} layout="inline" />
         </p>
-        <p className="truncate">{listing.title ?? listing.id}</p>
-        <p className="tabular-nums text-muted-foreground">
+        <p className="tabular-nums text-foreground-soft">
           {facts}
           {facts !== '' && listing.price_clp_per_m2 !== null && ' · '}
           {listing.price_clp_per_m2 !== null && formatPerM2(listing.price_clp_per_m2)}
         </p>
+        <p className="truncate text-xs text-muted-foreground">{listing.title ?? listing.id}</p>
       </div>
     </div>
   );
@@ -120,24 +121,24 @@ function GroupPreview({ members }: { members: readonly ListingRow[] }) {
   const extra = members.length - GROUP_ROWS;
 
   return (
-    <div className="flex w-60 flex-col gap-1 px-3 py-2 text-sm">
-      <p className="font-semibold tabular-nums">
+    <div className="flex w-60 flex-col gap-1 px-3 py-2.5 text-sm">
+      <p className="font-semibold tracking-tight tabular-nums">
         {en.map.listingsHere(formatInteger(members.length))}
       </p>
       {prices.length > 0 && (
-        <p className="tabular-nums text-muted-foreground">
+        <p className="text-xs tabular-nums text-muted-foreground">
           {lowest === highest
             ? formatClp(lowest)
             : en.map.priceRange(formatClp(lowest), formatClp(highest))}
         </p>
       )}
-      <ul className="flex flex-col gap-0.5 border-t pt-1 tabular-nums">
+      <ul className="mt-1 flex flex-col gap-1 border-t pt-2 tabular-nums">
         {members.slice(0, GROUP_ROWS).map((member) => (
-          <li key={member.id} className="flex justify-between gap-3">
-            <span className="font-medium whitespace-nowrap">
+          <li key={member.id} className="flex items-baseline justify-between gap-3">
+            <span className="font-semibold whitespace-nowrap">
               {displayPrice(member).main ?? en.shell.missing}
             </span>
-            <span className="truncate text-muted-foreground">{factsLine(member)}</span>
+            <span className="truncate text-xs text-foreground-soft">{factsLine(member)}</span>
           </li>
         ))}
       </ul>

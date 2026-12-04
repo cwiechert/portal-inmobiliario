@@ -145,9 +145,12 @@ export async function highlighted(page: Page) {
   });
 }
 
-/** The side panel: the results, or the selected listing or building. */
+/**
+ * The side panel: the results, or the selected listing or building. The exact name, because
+ * "Map of listings" and "Listings at this location" are regions too.
+ */
 export function sidePanel(page: Page) {
-  return page.getByRole('complementary', { name: 'Listings' });
+  return page.getByRole('region', { name: 'Listings', exact: true });
 }
 
 /** The rows on screen: of the results, or of a building's list when that is open. */

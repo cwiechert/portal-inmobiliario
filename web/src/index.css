@@ -7,11 +7,91 @@
    would follow the operating system setting. No element ever gets the `dark` class. */
 @custom-variant dark (&:is(.dark *));
 
-/* Design tokens. These are the shadcn defaults (neutral); the project's own palette, type and
-   radius are decided in the design milestone. */
+/* Design tokens. The direction (design section 5.7, amendment 15): the app continues the map
+   sheet. Paper surfaces, blue-black ink for the data, cool hairlines for structure, and one
+   colour, copper, for the listing being pointed at or open: the same copper on its marker, on
+   its row and on the keyboard focus. Every other colour is kept for data in later milestones.
+
+   The palette is written in hex because the map layers need the same values as plain strings
+   (features/map/layers.ts; layers.test.ts checks that both files agree). */
+
+:root {
+  /* Surfaces, from the sheet itself to what is pressed into it. */
+  --paper: #ffffff;
+  --wash: #f3f5f7;
+  --wash-deep: #e8ecf0;
+  /* Lines: dividers, and the edge of a field that must be found (3:1 on paper). */
+  --hairline: #e3e7ec;
+  --rule: #8a96a3;
+  /* Text: figures and titles, supporting text, labels and metadata (4.5:1 even on wash). */
+  --ink: #1c2733;
+  --ink-soft: #44505d;
+  --ink-faint: #5f6b78;
+  /* The listing under the pointer or open in the panel. */
+  --copper: #b4531f;
+  /* A marker nobody points at. */
+  --slate: #3f5f7e;
+  --brick: #b42318;
+  /* The only shadow: for what floats over the map (popup, caption, zoom buttons). */
+  --overlay-shadow:
+    0 0 0 1px rgb(28 39 51 / 0.08), 0 2px 4px -1px rgb(28 39 51 / 0.1),
+    0 10px 24px -6px rgb(28 39 51 / 0.18);
+
+  /* The names the shadcn components use, drawn from the palette above. */
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: var(--paper);
+  --card-foreground: var(--ink);
+  --popover: var(--paper);
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: var(--paper);
+  --secondary: var(--wash);
+  --secondary-foreground: var(--ink);
+  --muted: var(--wash-deep);
+  --muted-foreground: var(--ink-faint);
+  --accent: var(--wash);
+  --accent-foreground: var(--ink);
+  --destructive: var(--brick);
+  --border: var(--hairline);
+  --input: var(--rule);
+  --ring: var(--copper);
+  --chart-1: #c9d3de;
+  --chart-2: #94a5b8;
+  --chart-3: #647a92;
+  --chart-4: #3f5f7e;
+  --chart-5: #1c2733;
+  --radius: 0.375rem;
+  --sidebar: var(--paper);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--ink);
+  --sidebar-primary-foreground: var(--paper);
+  --sidebar-accent: var(--wash);
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--hairline);
+  --sidebar-ring: var(--copper);
+}
+
+/* Type. The interface font of the device: it is drawn for 12 and 13 px, and a private tool has
+   no brand to carry. Dense text is 13 px (`text-sm`), never below 12 (`text-xs`); `text-md`
+   (15 px) is the price in a row and a panel's title. Hierarchy comes from weight and from the
+   three inks before it comes from size. */
+@theme {
+  --font-sans:
+    "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --font-mono: "Cascadia Mono", ui-monospace, Consolas, "SF Mono", Menlo, monospace;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.125rem;
+  --text-md: 0.9375rem;
+  --text-md--line-height: 1.25rem;
+}
 
 @theme inline {
   --font-heading: var(--font-sans);
+  --shadow-overlay: var(--overlay-shadow);
+  --color-highlight: var(--copper);
+  --color-foreground-soft: var(--ink-soft);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -52,41 +132,6 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-:root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-}
-
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -97,7 +142,7 @@
     outline-offset: 2px;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
   }
   html {
     @apply font-sans;

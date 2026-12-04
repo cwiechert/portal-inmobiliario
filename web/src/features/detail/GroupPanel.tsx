@@ -1,3 +1,4 @@
+import { MarkerDot } from '@/components/MarkerDot';
 import type { ListingRow } from '@/data/schema';
 import { ListingCard } from '@/features/list/ListingCard';
 import { en } from '@/i18n/en';
@@ -20,7 +21,8 @@ export function GroupPanel({ locKey, members }: Props) {
   return (
     <>
       <PanelHeader onClose={() => select({ id: null, loc: null })}>
-        <h2 className="font-semibold tabular-nums">
+        <MarkerDot />
+        <h2 className="text-md font-semibold tracking-tight tabular-nums">
           {en.panel.listingsHere(formatInteger(members.length))}
         </h2>
       </PanelHeader>
