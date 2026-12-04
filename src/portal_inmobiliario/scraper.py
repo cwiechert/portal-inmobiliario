@@ -1,4 +1,5 @@
 """Fetch rental listings from Portal Inmobiliario and turn them into clean rows."""
+import html
 import logging
 import re
 import time
@@ -168,7 +169,8 @@ def clean_listings(raw: pd.DataFrame) -> pd.DataFrame:
     components = pd.json_normalize(
         [{c['type']: c.get(c['type']) for c in row} for row in raw['components']]
     ).set_index(raw.index)
-    df['title'] = components['title.text']
+    # The portal sends some titles with HTML entities ("3d &#43; servicio" for "3d + servicio").
+    df['title'] = components['title.text'].map(html.unescape, na_action='ignore')
     df['price'] = components['price.current_price.value'].astype('float64')
     df['currency'] = components['price.current_price.currency']
     df['attributes'] = components['attributes_list.texts'].map(
