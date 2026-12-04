@@ -116,7 +116,16 @@ def _get_page(session: requests.Session, filters: str, start: int) -> dict:
     time.sleep(1)  # be polite to the API
     response = session.get(API_URL + page + filters, timeout=REQUEST_TIMEOUT)
     response.raise_for_status()
-    return response.json()
+    try:
+        return response.json()
+    except requests.JSONDecodeError:
+        # A success status without JSON is not a search result: report what came back instead.
+        raise RuntimeError(
+            f'The portal answered HTTP {response.status_code} without search results: '
+            f'content type {response.headers.get("content-type")!r}, '
+            f'firewall action {response.headers.get("x-amzn-waf-action")!r}, '
+            f'{len(response.content)} bytes, starting with {response.text[:200]!r}'
+        ) from None
 
 
 def _cards(data: dict) -> list[dict]:
