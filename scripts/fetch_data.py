@@ -2,11 +2,15 @@
 import logging
 from datetime import datetime
 
-from portal_inmobiliario.database import create_missing_tables, get_engine, sync_properties
+from portal_inmobiliario.database import (
+    create_missing_tables, get_engine, record_search_run, sync_properties,
+)
 from portal_inmobiliario.exchange_rates import check_rates_fresh, sync_exchange_rates
 from portal_inmobiliario.listing_details import download_listing_details
 from portal_inmobiliario.locations import assign_locations
-from portal_inmobiliario.scraper import clean_listings, fetch_listings
+from portal_inmobiliario.scraper import (
+    SEARCH_LAT_RANGE, SEARCH_LON_RANGE, clean_listings, fetch_listings,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -26,9 +30,12 @@ def main() -> None:
     engine = get_engine()
     create_missing_tables(engine)
 
-    listings = clean_listings(fetch_listings(**SEARCH_FILTERS))
+    listings = clean_listings(
+        fetch_listings(**SEARCH_FILTERS, lat_range=SEARCH_LAT_RANGE, lon_range=SEARCH_LON_RANGE)
+    )
     with engine.begin() as conn:
         sync_properties(conn, listings, run_at)
+        record_search_run(conn, run_at, SEARCH_LAT_RANGE, SEARCH_LON_RANGE)
 
     # The scrape is already committed: a failing rates source must not undo or block it.
     try:

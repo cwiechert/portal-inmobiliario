@@ -30,9 +30,12 @@ TABLES = {
     'property_data', 'property_history', 'property_pictures',
     'exchange_rates', 'schema_migrations', 'user_listing_state',
     'geo_locations',  # not read by the web app yet: RLS on, nothing granted
+    'search_runs',
 }
 VIEWS = {'current_rates_v', 'listings_v', 'price_history_v'}
-READ_ONLY_TABLES = {'property_data', 'property_history', 'property_pictures', 'exchange_rates'}
+READ_ONLY_TABLES = {
+    'property_data', 'property_history', 'property_pictures', 'exchange_rates', 'search_runs',
+}
 USER_STATE_TABLE = 'user_listing_state'
 PRIVILEGES = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']
 BUCKET = 'property-pictures'

@@ -54,6 +54,11 @@ NUMBER_PATTERN = re.compile(r'(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?')
 
 Range = tuple[float, float]
 
+# The rectangle the daily run searches (north-east Santiago). scripts/fetch_data.py saves it with
+# each run, and the web app draws the latest one on its map.
+SEARCH_LAT_RANGE: Range = (-33.4309416, -33.3622813)
+SEARCH_LON_RANGE: Range = (-70.6045435, -70.4960356)
+
 
 def fetch_listings(
     min_price: int = 0,
@@ -61,8 +66,8 @@ def fetch_listings(
     min_bedrooms: int = 1,
     max_bedrooms: int | str = '*',
     furnished_only: bool = False,
-    lat_range: Range = (-33.4309416, -33.3622813),
-    lon_range: Range = (-70.6045435, -70.4960356),
+    lat_range: Range = SEARCH_LAT_RANGE,
+    lon_range: Range = SEARCH_LON_RANGE,
 ) -> pd.DataFrame:
     """Download every listing matching the filters, with a boolean `furnished` column.
 

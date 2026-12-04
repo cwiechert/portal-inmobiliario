@@ -110,6 +110,19 @@ geo_locations = Table(
 )
 
 
+# One row per pipeline run: when it ran and the rectangle it searched. The web app draws the
+# latest one on its map, so the outline always matches what the scraper really covered.
+search_runs = Table(
+    'search_runs', metadata,
+    Column('run_at', DateTime, primary_key=True),
+    Column('lat_min', Float, nullable=False),
+    Column('lat_max', Float, nullable=False),
+    Column('lon_min', Float, nullable=False),
+    Column('lon_max', Float, nullable=False),
+    CheckConstraint('lat_min < lat_max and lon_min < lon_max', name='search_runs_area_check'),
+)
+
+
 @dataclass
 class SyncResult:
     inserted: list[str] = field(default_factory=list)
@@ -214,6 +227,20 @@ def sync_properties(
         len(result.delisted), len(result.reappeared), versions,
     )
     return result
+
+
+def record_search_run(
+    conn: Connection,
+    run_at: datetime,
+    lat_range: tuple[float, float],
+    lon_range: tuple[float, float],
+) -> None:
+    """Save the rectangle this run searched. Runs on the caller's connection, like the sync."""
+    conn.execute(insert(search_runs).values(
+        run_at=run_at,
+        lat_min=min(lat_range), lat_max=max(lat_range),
+        lon_min=min(lon_range), lon_max=max(lon_range),
+    ))
 
 
 def record_history(conn: Connection) -> int:
