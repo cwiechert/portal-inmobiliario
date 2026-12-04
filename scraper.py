@@ -57,8 +57,8 @@ def fetch_listings(
     min_bedrooms: int = 1,
     max_bedrooms: int | str = '*',
     furnished_only: bool = False,
-    lat_range: Range = (-33.4309416, -33.3111151),
-    lon_range: Range = (-70.6045435, -70.4871323),
+    lat_range: Range = (-33.4309416, -33.3622813),
+    lon_range: Range = (-70.6045435, -70.4960356),
 ) -> pd.DataFrame:
     """Download every listing matching the filters, with a boolean `furnished` column.
 
