@@ -1,0 +1,42 @@
+/* The map fills a box that clips what sticks out of it: its focus outline goes inside. */
+.maplibregl-canvas:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The hover popup. MapLibre's own stylesheet is not in a cascade layer, so it wins over Tailwind
+   utilities: its popup can only be restyled here, with plain rules scoped to our class. */
+
+.listing-popup .maplibregl-popup-content {
+  /* The pointer must reach the map and the marker under the popup. MapLibre turns pointer events
+     back on for this box, so it is this box that needs the rule. */
+  pointer-events: none;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
+  font: inherit;
+}
+
+/* The little arrow: MapLibre colours the border that points at the marker. */
+.listing-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip,
+.listing-popup.maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+.listing-popup.maplibregl-popup-anchor-top-right .maplibregl-popup-tip {
+  border-bottom-color: var(--popover);
+}
+
+.listing-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
+.listing-popup.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+.listing-popup.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip {
+  border-top-color: var(--popover);
+}
+
+.listing-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip {
+  border-right-color: var(--popover);
+}
+
+.listing-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip {
+  border-left-color: var(--popover);
+}

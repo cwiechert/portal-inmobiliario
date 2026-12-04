@@ -27,7 +27,11 @@ export const DEFAULT_BOUNDS: [[number, number], [number, number]] = [
 export const SEARCH_AREA_SOURCE = 'search-area';
 export const SEARCH_AREA_LAYER = 'search-area-outline';
 export const LOCATIONS_SOURCE = 'locations';
+export const HIGHLIGHT_SOURCE = 'highlight';
+export const ACTIVE_LAYER = 'loc-active';
 export const CLUSTERS_LAYER = 'clusters';
+/** The last layer of the listings source to be added, so the one drawn on top of the others. */
+export const TOP_LOCATIONS_LAYER = 'cluster-count';
 export const HIT_LAYER = 'loc-hit';
 
 /** Options of the GeoJSON source. Clusters exist up to this zoom; one level in, none are left. */
@@ -42,6 +46,7 @@ export const CLUSTER_OPTIONS = {
 
 const INK = '#1f2933';
 const MARKER = '#3d6b8c';
+const SELECTED = '#c2410c';
 const WHITE = '#ffffff';
 const BOLD = ['Noto Sans Bold'];
 const REGULAR = ['Noto Sans Regular'];
@@ -72,7 +77,7 @@ const clusters: LayerProps = {
 };
 
 const clusterCount: LayerProps = {
-  id: 'cluster-count',
+  id: TOP_LOCATIONS_LAYER,
   type: 'symbol',
   filter: ['has', 'point_count'],
   layout: {
@@ -164,6 +169,47 @@ const locationPrice: LayerProps = {
   },
   paint: { 'text-color': INK, 'text-halo-color': WHITE, 'text-halo-width': 1.5 },
 };
+
+/**
+ * The hovered and the selected location, from their own source so they show even where the
+ * location itself is inside a cluster. A filled marker a little larger than the normal one.
+ */
+const active: LayerProps = {
+  id: ACTIVE_LAYER,
+  type: 'circle',
+  paint: {
+    'circle-radius': [
+      'interpolate',
+      ['linear'],
+      ['zoom'],
+      10,
+      ['case', ['>', ['get', 'count'], 1], 6.5, 5.5],
+      13,
+      ['case', ['>', ['get', 'count'], 1], 9, 7.5],
+      16,
+      ['case', ['>', ['get', 'count'], 1], 14, 11],
+    ],
+    'circle-color': ['match', ['get', 'state'], 'selected', SELECTED, MARKER],
+    'circle-stroke-color': INK,
+    'circle-stroke-width': ['match', ['get', 'state'], 'selected', 3, 2],
+  },
+};
+
+const activeCount: LayerProps = {
+  id: 'loc-active-count',
+  type: 'symbol',
+  filter: ['>', ['get', 'count'], 1],
+  layout: {
+    'text-field': ['to-string', ['get', 'count']],
+    'text-font': BOLD,
+    'text-size': 11,
+    'text-allow-overlap': true,
+    'text-ignore-placement': true,
+  },
+  paint: { 'text-color': WHITE },
+};
+
+export const HIGHLIGHT_LAYERS: LayerProps[] = [active, activeCount];
 
 /** In drawing order: later layers are drawn on top. */
 export const LOCATION_LAYERS: LayerProps[] = [

@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { createContext, type ReactNode, use, useEffect, useRef, useState } from 'react';
 import { useApi } from '@/api';
 import type { Session } from '@/api/types';
+import { clearCoverUrls } from '@/data/coverUrls';
 
 export type AuthState =
   | { status: 'loading' }
@@ -45,8 +46,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [api]);
 
   // Drop every cached query when the session ends or changes hands, whatever ended it: the
-  // sign-out button, a refresh the server rejected, or a sign-out in another tab. Cached signed
-  // URLs give 7 days of access to private pictures.
+  // sign-out button, a refresh the server rejected, or a sign-out in another tab. Signed URLs,
+  // also the ones saved in the browser, give 7 days of access to private pictures.
   const queryClient = useQueryClient();
   const previous = useRef(state);
   useEffect(() => {
@@ -59,6 +60,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       before.session.userId !== state.session.userId;
     if (ended || switched) {
       queryClient.clear();
+    }
+    // Also when the app opens already signed out (the session ran out while it was closed).
+    if (state.status === 'signedOut' || switched) {
+      clearCoverUrls();
     }
   }, [state, queryClient]);
 

@@ -77,6 +77,44 @@ export function toLocationCollection(
   return { type: 'FeatureCollection', features };
 }
 
+export type HighlightState = 'hover' | 'selected';
+
+export type HighlightFeature = {
+  type: 'Feature';
+  geometry: { type: 'Point'; coordinates: [number, number] };
+  properties: { key: string; count: number; state: HighlightState };
+};
+
+export type HighlightCollection = { type: 'FeatureCollection'; features: HighlightFeature[] };
+
+/**
+ * The markers drawn above everything else: the location under the pointer and the selected one.
+ * They have their own source because the main one is clustered, and a location inside a cluster
+ * has no marker of its own to restyle. The selected one comes last, so it is drawn on top.
+ */
+export function toHighlightCollection(
+  groupByKey: ReadonlyMap<string, LocationGroup>,
+  hoverKey: string | null,
+  selectedKey: string | null,
+): HighlightCollection {
+  const features: HighlightFeature[] = [];
+  const add = (key: string | null, state: HighlightState) => {
+    const group = key === null ? undefined : groupByKey.get(key);
+    if (group) {
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [group.lon, group.lat] },
+        properties: { key: group.key, count: group.ids.length, state },
+      });
+    }
+  };
+  if (hoverKey !== selectedKey) {
+    add(hoverKey, 'hover');
+  }
+  add(selectedKey, 'selected');
+  return { type: 'FeatureCollection', features };
+}
+
 /** The box that contains every group, or null when there are none. */
 export function boundsOf(groups: readonly LocationGroup[]): Bounds | null {
   if (groups.length === 0) {

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test as base, type Page } from '@playwright/test';
 
-export { expect } from '@playwright/test';
+export { expect, type Page } from '@playwright/test';
 
 const ASSETS = path.join(import.meta.dirname, 'assets');
 const BASE_MAP_HOST = 'https://tiles.openfreemap.org';
@@ -45,8 +45,14 @@ export type TestWindow = {
   __test: {
     whenIdle(): Promise<void>;
     featureCount(): Promise<number>;
+    screenPoint(locKey: string): { x: number; y: number } | null;
+    hoverLocation(locKey: string): void;
+    clickLocation(locKey: string): void;
     map: {
       getZoom(): number;
+      getCenter(): { lng: number; lat: number };
+      getContainer(): HTMLElement;
+      panBy(offset: [number, number], options: { duration: number }): void;
       jumpTo(options: { center: [number, number]; zoom: number }): void;
       project(lngLat: [number, number]): { x: number; y: number };
       getCanvas(): HTMLCanvasElement;
@@ -98,6 +104,55 @@ export async function whenIdle(page: Page) {
   // The hook is installed by a dynamic import, so it may not exist yet right after page load.
   await page.waitForFunction(() => 'whenIdle' in ((window as { __test?: object }).__test ?? {}));
   await page.evaluate(() => (window as unknown as TestWindow).__test.whenIdle());
+}
+
+/** Signs in with the mock account and waits until the listings and the map are drawn. */
+export async function openApp(page: Page, url = '/') {
+  await page.goto(url);
+  await signIn(page);
+  await whenIdle(page);
+}
+
+/** Moves the map without animation and waits until it is drawn. */
+export async function jumpTo(page: Page, center: [number, number], zoom: number) {
+  await page.evaluate((view) => (window as unknown as TestWindow).__test.map.jumpTo(view), {
+    center,
+    zoom,
+  });
+  await whenIdle(page);
+}
+
+/** Where a location's marker is on the page, for the mouse. */
+export async function markerPoint(page: Page, locKey: string) {
+  const point = await page.evaluate(
+    (key) => (window as unknown as TestWindow).__test.screenPoint(key),
+    locKey,
+  );
+  if (!point) {
+    throw new Error(`No map point for ${locKey}`);
+  }
+  return point;
+}
+
+/** The hovered and the selected marker the map is drawing, as `state:key`. */
+export async function highlighted(page: Page) {
+  return page.evaluate(() => {
+    const { map } = (window as unknown as TestWindow).__test;
+    const drawn = map
+      .queryRenderedFeatures({ layers: ['loc-active'] })
+      .map(({ properties }) => `${properties.state}:${properties.key}`);
+    return [...new Set(drawn)].sort();
+  });
+}
+
+/** The side panel: the results, or the selected listing or building. */
+export function sidePanel(page: Page) {
+  return page.getByRole('complementary', { name: 'Listings' });
+}
+
+/** The rows on screen: of the results, or of a building's list when that is open. */
+export function rows(page: Page) {
+  return sidePanel(page).locator('[data-row]:visible');
 }
 
 export async function signIn(page: Page, email = MOCK_EMAIL, password = MOCK_PASSWORD) {

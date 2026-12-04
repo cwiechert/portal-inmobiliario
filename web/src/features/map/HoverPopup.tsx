@@ -1,0 +1,149 @@
+import { useEffect, useState } from 'react';
+import { Popup, useMap } from 'react-map-gl/maplibre';
+import { CoverImage } from '@/components/CoverImage';
+import { factsLine } from '@/components/listingText';
+import { PriceText } from '@/components/PriceText';
+import type { ListingRow } from '@/data/schema';
+import type { LocationGroup } from '@/domain/locations';
+import { displayPrice } from '@/domain/price';
+import { membersByPrice } from '@/domain/selection';
+import { en } from '@/i18n/en';
+import { formatClp, formatInteger, formatPerM2 } from '@/lib/format';
+import { useUiStore } from '@/state/uiStore';
+
+/** The cover is asked for only after the pointer has rested this long on a marker. */
+const COVER_DELAY_MS = 250;
+const GROUP_ROWS = 5;
+
+type Props = {
+  byId: ReadonlyMap<string, ListingRow>;
+  groupByKey: ReadonlyMap<string, LocationGroup>;
+};
+
+/**
+ * The small window next to the hovered marker. Hovering the map shows the listing (or the
+ * listings of a building); hovering a row of the list only labels its marker, because the row
+ * already shows the rest. No `anchor`: MapLibre picks the side that keeps it inside the map.
+ */
+export function HoverPopup({ byId, groupByKey }: Props) {
+  const hover = useUiStore((state) => state.hover);
+  const { current: map } = useMap();
+  const group = hover.locKey === null ? undefined : groupByKey.get(hover.locKey);
+  if (!group || !map) {
+    return null;
+  }
+  const fromMap = hover.source === 'map';
+  // A row's marker may be off screen, and hover never moves the map: then there is no label.
+  if (!fromMap && !map.getBounds().contains([group.lon, group.lat])) {
+    return null;
+  }
+  const members = membersByPrice(group, byId);
+  const [only] = members;
+  if (!only) {
+    return null;
+  }
+  const hovered = hover.listingId === null ? undefined : byId.get(hover.listingId);
+
+  return (
+    <Popup
+      // A new popup per marker: MapLibre chooses its side when it opens, with the final content.
+      key={`${hover.source}:${group.key}:${hover.listingId}`}
+      longitude={group.lon}
+      latitude={group.lat}
+      closeButton={false}
+      closeOnClick={false}
+      focusAfterOpen={false}
+      offset={14}
+      maxWidth="280px"
+      className="listing-popup"
+    >
+      {!fromMap ? (
+        <RowLabel listing={hovered ?? only} count={members.length} />
+      ) : members.length === 1 ? (
+        <ListingPreview listing={only} />
+      ) : (
+        <GroupPreview members={members} />
+      )}
+    </Popup>
+  );
+}
+
+function RowLabel({ listing, count }: { listing: ListingRow; count: number }) {
+  return (
+    <p className="px-2.5 py-1.5 text-sm font-semibold whitespace-nowrap">
+      <PriceText listing={listing} layout="inline" />
+      {count > 1 && (
+        <span className="font-normal text-muted-foreground">
+          {' · '}
+          {en.map.oneOf(formatInteger(count))}
+        </span>
+      )}
+    </p>
+  );
+}
+
+function ListingPreview({ listing }: { listing: ListingRow }) {
+  // The box is there from the start, so the popup does not change size when the picture comes.
+  const [showCover, setShowCover] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setShowCover(true), COVER_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const facts = factsLine(listing);
+
+  return (
+    <div className="flex w-56 flex-col text-sm">
+      {showCover ? (
+        <CoverImage path={listing.cover_path} alt="" className="h-[140px] w-full rounded-none" />
+      ) : (
+        <span aria-hidden="true" className="block h-[140px] w-full bg-muted" />
+      )}
+      <div className="flex flex-col gap-0.5 px-3 py-2">
+        <p className="font-semibold">
+          <PriceText listing={listing} layout="inline" />
+        </p>
+        <p className="truncate">{listing.title ?? listing.id}</p>
+        <p className="tabular-nums text-muted-foreground">
+          {facts}
+          {facts !== '' && listing.price_clp_per_m2 !== null && ' · '}
+          {listing.price_clp_per_m2 !== null && formatPerM2(listing.price_clp_per_m2)}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function GroupPreview({ members }: { members: readonly ListingRow[] }) {
+  const prices = members.flatMap((member) => member.price_clp ?? []);
+  const lowest = Math.min(...prices);
+  const highest = Math.max(...prices);
+  const extra = members.length - GROUP_ROWS;
+
+  return (
+    <div className="flex w-60 flex-col gap-1 px-3 py-2 text-sm">
+      <p className="font-semibold tabular-nums">
+        {en.map.listingsHere(formatInteger(members.length))}
+      </p>
+      {prices.length > 0 && (
+        <p className="tabular-nums text-muted-foreground">
+          {lowest === highest
+            ? formatClp(lowest)
+            : en.map.priceRange(formatClp(lowest), formatClp(highest))}
+        </p>
+      )}
+      <ul className="flex flex-col gap-0.5 border-t pt-1 tabular-nums">
+        {members.slice(0, GROUP_ROWS).map((member) => (
+          <li key={member.id} className="flex justify-between gap-3">
+            <span className="font-medium whitespace-nowrap">
+              {displayPrice(member).main ?? en.shell.missing}
+            </span>
+            <span className="truncate text-muted-foreground">{factsLine(member)}</span>
+          </li>
+        ))}
+      </ul>
+      {extra > 0 && (
+        <p className="text-xs text-muted-foreground">{en.map.more(formatInteger(extra))}</p>
+      )}
+    </div>
+  );
+}

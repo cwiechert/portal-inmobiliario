@@ -1,0 +1,210 @@
+import {
+  collectErrors,
+  expect,
+  highlighted,
+  jumpTo,
+  markerPoint,
+  openApp,
+  rows,
+  sidePanel,
+  type TestWindow,
+  test,
+} from './helpers.ts';
+
+// A finger does not hover: these checks are for a screen with a mouse.
+test.skip(({ isMobile }) => isMobile, 'no hover on a touch screen');
+
+const SINGLE: [number, number] = [-70.564239, -33.404826];
+const SINGLE_KEY = '-33.404826,-70.564239'; // MOCK000061
+const BUILDING: [number, number] = [-70.614559, -33.425876];
+const BUILDING_KEY = '-33.425876,-70.614559'; // 18 listings; MOCK000004 is one of them
+
+function center(page: Parameters<typeof openApp>[0]) {
+  return page.evaluate(() => {
+    const { lng, lat } = (window as unknown as TestWindow).__test.map.getCenter();
+    return [lng, lat];
+  });
+}
+
+test('hovering a marker shows the listing and marks its row; leaving the map removes both', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+  await jumpTo(page, SINGLE, 17);
+
+  const popup = page.locator('.listing-popup');
+  const row = sidePanel(page).locator('[data-row="MOCK000061"]');
+  await expect(popup).toHaveCount(0);
+
+  const marker = await markerPoint(page, SINGLE_KEY);
+  await page.mouse.move(marker.x, marker.y);
+  await expect(popup).toContainText('$940.000');
+  await expect(popup).toContainText('1 bd \u00b7 2 ba \u00b7 46 m\u00b2');
+  await expect(popup.locator('img')).toBeVisible(); // the cover arrives a moment later
+  await expect(row).toHaveAttribute('data-hovered', 'true');
+  await expect.poll(() => highlighted(page)).toEqual([`hover:${SINGLE_KEY}`]);
+
+  // An empty part of the map is no hover.
+  await page.mouse.move(marker.x + 150, marker.y + 150);
+  await expect(popup).toHaveCount(0);
+  await expect(row).not.toHaveAttribute('data-hovered');
+
+  // Leaving the map straight from a marker clears it too.
+  await page.mouse.move(marker.x, marker.y);
+  await expect(popup).toBeVisible();
+  const panel = await sidePanel(page).boundingBox();
+  await page.mouse.move((panel?.x ?? 0) + 200, 30);
+  await expect(popup).toHaveCount(0);
+  await expect.poll(() => highlighted(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('hovering a building lists its cheapest listings', async ({ page }) => {
+  await openApp(page);
+  await jumpTo(page, BUILDING, 17);
+
+  const marker = await markerPoint(page, BUILDING_KEY);
+  await page.mouse.move(marker.x, marker.y);
+
+  const popup = page.locator('.listing-popup');
+  await expect(popup).toContainText('18 listings at this location');
+  await expect(popup).toContainText('$730.000 to $2.405.112');
+  await expect(popup.getByRole('listitem')).toHaveCount(5);
+  await expect(popup).toContainText('+13 more');
+  // Every row of the building that is on this page is marked.
+  await expect(sidePanel(page).locator('[data-row="MOCK000004"]')).toHaveAttribute(
+    'data-hovered',
+    'true',
+  );
+});
+
+test('hovering a row marks its marker and never moves the map', async ({ page }) => {
+  await openApp(page);
+  await jumpTo(page, BUILDING, 15);
+  const before = await center(page);
+
+  const popup = page.locator('.listing-popup');
+  await sidePanel(page).locator('[data-row="MOCK000004"]').hover();
+  await expect.poll(() => highlighted(page)).toEqual([`hover:${BUILDING_KEY}`]);
+  await expect(popup).toContainText('$1.202.556');
+  await expect(popup).toContainText('1 of 18 here');
+  expect(await center(page)).toEqual(before);
+
+  // A row whose marker is off screen: no label, and the map stays where it is.
+  await sidePanel(page).locator('[data-row="MOCK000061"]').hover();
+  await expect(popup).toHaveCount(0);
+  await expect(sidePanel(page).locator('[data-row="MOCK000061"]')).toHaveAttribute(
+    'data-hovered',
+    'true',
+  );
+  expect(await center(page)).toEqual(before);
+
+  await page.mouse.move(300, 300);
+  await expect(sidePanel(page).locator('[data-hovered]')).toHaveCount(0);
+});
+
+test('a row is marked on the map even while its building is inside a cluster', async ({ page }) => {
+  await openApp(page);
+
+  // First view: zoomed out, the building of 18 is part of a cluster.
+  await sidePanel(page).locator('[data-row="MOCK000004"]').hover();
+  await expect.poll(() => highlighted(page)).toEqual([`hover:${BUILDING_KEY}`]);
+});
+
+test('scrolling the list under a still pointer does not hover the rows that pass', async ({
+  page,
+}) => {
+  await openApp(page);
+
+  const first = rows(page).first();
+  const box = await first.boundingBox();
+  if (!box) {
+    throw new Error('The first row has no box');
+  }
+  // Whole pixels, so the pretend report below is at exactly the same place.
+  const at = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+  await page.mouse.move(at.x, at.y);
+  await expect(first).toHaveAttribute('data-hovered', 'true');
+
+  await page.mouse.wheel(0, 400);
+  await expect(first).not.toBeInViewport();
+  // Long enough for the browser to report the pointer again over the row now under it.
+  await page.waitForTimeout(400);
+  // Some browsers send that report as a pointer move at the same place: it is no hover either.
+  await page.evaluate(({ x, y }) => {
+    const move = new PointerEvent('pointermove', {
+      bubbles: true,
+      clientX: x,
+      clientY: y,
+      pointerType: 'mouse',
+    });
+    document.elementFromPoint(x, y)?.dispatchEvent(move);
+  }, at);
+  await expect(sidePanel(page).locator('[data-hovered]:not([data-row="MOCK000001"])')).toHaveCount(
+    0,
+  );
+});
+
+test('a row reached with the keyboard stays marked while the list scrolls under the pointer', async ({
+  page,
+}) => {
+  await openApp(page);
+
+  const first = rows(page).first();
+  await first.hover();
+  await first.focus();
+  await page.keyboard.press('End');
+
+  const last = rows(page).last();
+  await expect(last).toBeFocused();
+  await expect(last).toHaveAttribute('data-hovered', 'true');
+  // Long enough for the browser to tell the row that slid away that the pointer left it.
+  await page.waitForTimeout(400);
+  await expect(last).toHaveAttribute('data-hovered', 'true');
+  await expect(sidePanel(page).locator('[data-hovered]')).toHaveCount(1);
+});
+
+test('a popup next to the top edge stays inside the map', async ({ page }) => {
+  await openApp(page);
+  await jumpTo(page, SINGLE, 17);
+  // Bring the marker to 15 px below the top edge.
+  await page.evaluate(() => {
+    const { map } = (window as unknown as TestWindow).__test;
+    map.panBy([0, map.getContainer().clientHeight / 2 - 15], { duration: 0 });
+  });
+  await jumpTo(page, (await center(page)) as [number, number], 17);
+
+  const marker = await markerPoint(page, SINGLE_KEY);
+  await page.mouse.move(marker.x, marker.y);
+  const popup = page.locator('.listing-popup');
+  await expect(popup).toBeVisible();
+
+  const map = await page.getByRole('region', { name: 'Map of listings' }).boundingBox();
+  const box = await popup.boundingBox();
+  if (!map || !box) {
+    throw new Error('The map or the popup has no box');
+  }
+  expect(marker.y - map.y).toBeLessThan(20);
+  expect(box.y).toBeGreaterThanOrEqual(map.y);
+  expect(box.x).toBeGreaterThanOrEqual(map.x);
+  expect(box.x + box.width).toBeLessThanOrEqual(map.x + map.width);
+  expect(box.y + box.height).toBeLessThanOrEqual(map.y + map.height);
+});
+
+test('the pretend mouse of the test hook hovers and clicks a marker', async ({ page }) => {
+  await openApp(page);
+  await jumpTo(page, SINGLE, 17);
+
+  await page.evaluate(
+    (key) => (window as unknown as TestWindow).__test.hoverLocation(key),
+    SINGLE_KEY,
+  );
+  await expect(page.locator('.listing-popup')).toContainText('$940.000');
+
+  await page.evaluate(
+    (key) => (window as unknown as TestWindow).__test.clickLocation(key),
+    SINGLE_KEY,
+  );
+  await expect(page).toHaveURL(/\?id=MOCK000061$/);
+});

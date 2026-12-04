@@ -61,6 +61,11 @@ export function formatArea(squareMeters: number): string {
   return `${digits(integer, squareMeters)} m²`;
 }
 
+/** A monthly rent per square metre, in pesos: `$26.657/m²`. */
+export function formatPerM2(pesos: number): string {
+  return `${formatClp(pesos)}/m²`;
+}
+
 export function formatPct(percent: number): string {
   return `${digits(upToOneDecimal, percent)} %`;
 }

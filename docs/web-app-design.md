@@ -149,6 +149,74 @@
 >       as a dashed line under the markers (source `search-area`, layer `search-area-outline`),
 >       with a caption. The first view frames the area and every listing. No row yet, or a
 >       failed read, means no outline.
+> 14. **Milestone 8 as built (2026-12-04).** Where hover and selection differ from 4.5, 4.6, 4.9,
+>     4.14, 4.17 and 5:
+>     - **Layout.** From 768 px the map fills the left and a 420 px side panel the right, inside
+>       one screen (the panel scrolls, the page does not). The panel shows the results, 100 cards
+>       per page; a selected building (`GroupPanel`) or listing (`DetailPanel`) covers them, and
+>       the list stays mounted underneath, so it keeps its scroll position. Below 768 px the panel
+>       sits under the map and the page scrolls, until the phone layout (milestone 11). The
+>       interim table of milestones 5 to 7 is gone; the table view is milestone 12.
+>     - **Highlight.** The hovered and the selected location are drawn from their own unclustered
+>       source `highlight` (layers `loc-active`, `loc-active-count`) as filled markers above the
+>       clusters, by `features/map/Highlight.tsx`, the only map component that re-renders on
+>       hover. There is no feature-state and no `useMapHighlight`. It adds its source only once
+>       the markers' layers exist (layers are drawn in the order they were added, and this
+>       component redraws on its own). Selecting pans, and never zooms, only when the marker is
+>       outside the view or within 40 px of its edge. The rule "zoom to 14 when a group opens"
+>       is dropped: the highlight shows at any zoom.
+>     - **Hover.** `state/uiStore.ts` holds `hover` and `activeRowId`. The map sets the hover in
+>       `onMouseMove` (only on a device that hovers) and clears it in `onMouseOut` and
+>       `onMoveStart`. Rows set it through `app/useRowHover.ts`, only when the pointer really
+>       moved; keyboard focus on a row counts as hover. A row clears only its own hover
+>       (`clearRowHoverOf`): the "pointer left" of a row that scrolled away arrives late, after
+>       the keyboard may have moved on. A row that is removed or hidden under the pointer
+>       clears its own hover too.
+>     - **Popup.** `HoverPopup` is remounted per marker (`key`), so MapLibre picks its side with
+>       the final content. From a row it is a one-line label, and only when the marker is on
+>       screen. The pointer goes through it to the map (`pointer-events: none` on MapLibre's
+>       content box, which turns them back on by itself).
+>     - **Keyboard.** Rows are native buttons with a roving tabindex (`app/listKeyboard.ts`), not
+>       `role="grid"` with `aria-activedescendant`: without virtualization, focus can sit on the
+>       row itself. Esc closes the panel (from a listing opened in a building, it goes back to
+>       the building).
+>     - **Focus.** `SidePanel` places the focus again whenever what it shows changes kind
+>       (results, building, listing), because the control that had it is gone: on the panel
+>       when it opens, on the listing's row when going back to its building or to the results,
+>       and, when that listing is on another page of the results, on the row the keyboard
+>       started from. Previous, Next and the pager are `aria-disabled`, not `disabled`, so the
+>       button pressed on the last item keeps the focus. `index.css` gives every control a
+>       `:focus-visible` outline; a component that draws its own ring adds `outline-none`. A
+>       skip link past the map is left for milestone 17.
+>     - **Selection and pages.** Closing the panel returns to the list as it was. The list page
+>       does not follow Previous and Next of the detail panel; this replaces "moves the list to
+>       that page" in amendment 11.
+>     - **Detail panel (basic).** Cover, title, id, link to the portal, price in pesos with the
+>       published price and the rate used, badges New and Furnished, facts, a link to the other
+>       listings of the building, coordinates and a Google Maps link (links that leave the app
+>       carry an icon and "(opens in a new tab)" for screen readers). A listing without a
+>       picture shows a crossed-out picture icon, not the grey box of "loading". The copy
+>       button, the price drop badge, the history, notes and favourites arrive with their
+>       milestones.
+>     - **Cover URLs.** `data/coverUrls.tsx`: `CoverUrlsProvider` signs every cover after the
+>       listings load (the Api sends 500 paths per request), keeps the URLs in memory and in
+>       `localStorage` under `pi:cover-urls:v1:<mode>:<user id>`, reuses those with more than 12
+>       hours left, and signs a path again, once, when its picture fails to load (a path the
+>       server no longer signs loses its entry). The saved URLs show at once and stay if signing
+>       the new ones fails; the query is tried again when the window gets the focus back. The
+>       saved URLs are removed whenever the app is signed out, and an answer that arrives after
+>       the sign-out is not saved. On real data: 1,996 covers in 4 requests of
+>       about 300 ms each, and a reload signs nothing. Sending the 4 requests together was tried
+>       and took just as long.
+>     - **Test hook.** `screenPoint`, `hoverLocation` and `clickLocation` exist; synthetic mouse
+>       events on the canvas do drive MapLibre, which settles item 11 of Appendix B. The specs
+>       are `map-hover` (desktop only: a finger does not hover) and `selection`.
+>     - **Scroll.** A building's list and a listing's details are new elements per building and
+>       per listing (`key`), so each starts at its top.
+>     - **For milestones 13 and 15.** A row is one `<button>`, and a button cannot hold other
+>       buttons: the favourite, discard and compare buttons of wireframe 5.1 need the card to
+>       become a container with the row button and those buttons side by side.
+>     - `zustand` 5.1.0 is installed.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

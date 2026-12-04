@@ -1,4 +1,14 @@
-import { collectErrors, expect, signIn, type TestWindow, test, whenIdle } from './helpers.ts';
+import {
+  collectErrors,
+  expect,
+  jumpTo,
+  rows,
+  sidePanel,
+  signIn,
+  type TestWindow,
+  test,
+  whenIdle,
+} from './helpers.ts';
 
 // Mock mode: 1,180 active listings at 1,132 locations (src/mocks/generate.test.ts checks both).
 const LISTINGS = 1180;
@@ -85,11 +95,10 @@ test('clicking a marker opens its listing, or the list of a building with severa
   const building = await screenPoint(page, BUILDING_OF_18);
   await page.mouse.click(building.x, building.y);
   await expect(page).toHaveURL(new RegExp(`\\?loc=${BUILDING_KEY}$`));
-  const selected = page.getByRole('region', { name: 'Selected listing' });
-  await expect(selected.getByRole('heading', { level: 2 })).toHaveText(
+  await expect(sidePanel(page).getByRole('heading', { level: 2 })).toHaveText(
     '18 listings at this location',
   );
-  await expect(selected.getByRole('listitem')).toHaveCount(18);
+  await expect(rows(page)).toHaveCount(18);
   expect(errors).toEqual([]);
 });
 
@@ -102,18 +111,6 @@ async function drawnBy(page: Parameters<typeof whenIdle>[0], layer: string) {
       .map(({ properties }) => String(properties.cluster_id ?? properties.key));
     return [...new Set(keys)].sort();
   }, layer);
-}
-
-async function jumpTo(
-  page: Parameters<typeof whenIdle>[0],
-  center: [number, number],
-  zoom: number,
-) {
-  await page.evaluate((view) => (window as unknown as TestWindow).__test.map.jumpTo(view), {
-    center,
-    zoom,
-  });
-  await whenIdle(page);
 }
 
 test('clusters and markers are drawn with their labels', async ({ page }) => {
@@ -187,7 +184,7 @@ test('when the map code cannot be downloaded, the rest of the app still works', 
 
   const map = page.getByRole('region', { name: 'Map of listings' });
   await expect(map.getByRole('alert')).toContainText('The map could not be loaded.');
-  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(100);
+  await expect(rows(page)).toHaveCount(100);
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
 });
 

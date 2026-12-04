@@ -1,49 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { ListingRow } from '@/data/schema';
 import { median } from '@/lib/stats';
-import { boundsOf, groupByLocation, locationKey, toLocationCollection } from './locations';
-
-function listing(
-  id: string,
-  lat: number,
-  lon: number,
-  extra: Partial<ListingRow> = {},
-): ListingRow {
-  return {
-    id,
-    title: id,
-    url: null,
-    lat,
-    lon,
-    price: 1_000_000,
-    currency: 'CLP',
-    price_clp: 1_000_000,
-    price_uf: 24.12,
-    bedrooms: 2,
-    bathrooms: 2,
-    useful_area_m2: 60,
-    total_area_m2: 65,
-    area_m2: 60,
-    price_clp_per_m2: 16_667,
-    price_uf_per_m2: 0.4,
-    furnished: false,
-    first_seen_at: '2026-11-30T08:12:03',
-    last_seen_at: '2026-12-04T08:12:03',
-    delisted_at: null,
-    listed_date: null,
-    listed_date_source: 'unknown',
-    days_on_market: null,
-    min_days_on_market: 4,
-    cover_path: null,
-    price_changed_at: null,
-    prev_price: null,
-    prev_currency: null,
-    price_change_pct: null,
-    drop_from_peak_pct: null,
-    price_change_count: 0,
-    ...extra,
-  };
-}
+import {
+  boundsOf,
+  groupByLocation,
+  locationKey,
+  toHighlightCollection,
+  toLocationCollection,
+} from './locations';
+import { listing } from './testListing';
 
 const label = (lowest: number, count: number) => `${count}x${lowest}`;
 
@@ -138,5 +102,38 @@ describe('boundsOf', () => {
 
   it('is null without groups', () => {
     expect(boundsOf([])).toBeNull();
+  });
+});
+
+describe('toHighlightCollection', () => {
+  const groups = groupByLocation([
+    listing('A', -33.4, -70.6),
+    listing('B', -33.41, -70.56),
+    listing('C', -33.41, -70.56),
+  ]);
+  const groupByKey = new Map(groups.map((group) => [group.key, group]));
+  const single = '-33.400000,-70.600000';
+  const building = '-33.410000,-70.560000';
+
+  it('is empty when nothing is hovered or selected', () => {
+    expect(toHighlightCollection(groupByKey, null, null).features).toEqual([]);
+  });
+
+  it('draws the selected location after the hovered one', () => {
+    const { features } = toHighlightCollection(groupByKey, single, building);
+    expect(features.map((feature) => feature.properties)).toEqual([
+      { key: single, count: 1, state: 'hover' },
+      { key: building, count: 2, state: 'selected' },
+    ]);
+    expect(features[1]?.geometry.coordinates).toEqual([-70.56, -33.41]);
+  });
+
+  it('draws a location that is both hovered and selected once, as selected', () => {
+    const { features } = toHighlightCollection(groupByKey, building, building);
+    expect(features.map((feature) => feature.properties.state)).toEqual(['selected']);
+  });
+
+  it('skips a key that is not among the locations', () => {
+    expect(toHighlightCollection(groupByKey, 'gone', 'also-gone').features).toEqual([]);
   });
 });

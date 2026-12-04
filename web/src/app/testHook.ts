@@ -1,6 +1,5 @@
 // `window.__test`: helpers for Playwright and for driving the app by hand. Loaded only in the dev
-// server and in mock mode (see main.tsx), never in a production build. The hover and click
-// helpers of design 4.6 are added with hover and selection (milestone 8).
+// server and in mock mode (see main.tsx), never in a production build.
 import type { QueryClient } from '@tanstack/react-query';
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import { activeListingsKey } from '@/data/listings';
@@ -18,6 +17,15 @@ export type TestHook = {
   whenIdle(): Promise<void>;
   /** How many locations the map source holds (not how many are on screen). */
   featureCount(): Promise<number>;
+  /**
+   * Where a location (key `lat,lon`, as in `?loc=`) is drawn, in viewport coordinates as the
+   * mouse uses them. Null without a map or for a key that is not two numbers.
+   */
+  screenPoint(locKey: string): { x: number; y: number } | null;
+  /** Moves a pretend mouse onto a location's marker. */
+  hoverLocation(locKey: string): void;
+  /** Clicks a location's marker with a pretend mouse. */
+  clickLocation(locKey: string): void;
 };
 
 declare global {
@@ -43,6 +51,38 @@ function isSettled(map: MapLibreMap): boolean {
 function liveMap(): MapLibreMap | null {
   const map = getCurrentMap();
   return typeof map === 'string' ? null : map;
+}
+
+function screenPoint(locKey: string): { x: number; y: number } | null {
+  const map = liveMap();
+  const [lat, lon] = locKey.split(',').map(Number);
+  if (!map || lat === undefined || lon === undefined || Number.isNaN(lat) || Number.isNaN(lon)) {
+    return null;
+  }
+  const point = map.project([lon, lat]);
+  const box = map.getCanvas().getBoundingClientRect();
+  return { x: box.left + point.x, y: box.top + point.y };
+}
+
+/** Sends the mouse events of `types`, in order, to the map at a location's marker. */
+function sendMouse(locKey: string, types: string[]) {
+  const at = screenPoint(locKey);
+  const canvas = liveMap()?.getCanvas();
+  if (!at || !canvas) {
+    return;
+  }
+  for (const type of types) {
+    canvas.dispatchEvent(
+      new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        view: window,
+        clientX: at.x,
+        clientY: at.y,
+        button: 0,
+      }),
+    );
+  }
 }
 
 export function installTestHook(queryClient: QueryClient) {
@@ -88,5 +128,9 @@ export function installTestHook(queryClient: QueryClient) {
       const data = await liveMap()?.getSource<GeoJSONSource>(LOCATIONS_SOURCE)?.getData();
       return data?.type === 'FeatureCollection' ? data.features.length : 0;
     },
+
+    screenPoint,
+    hoverLocation: (locKey) => sendMouse(locKey, ['mousemove']),
+    clickLocation: (locKey) => sendMouse(locKey, ['mousemove', 'mousedown', 'mouseup', 'click']),
   };
 }

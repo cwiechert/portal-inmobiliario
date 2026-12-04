@@ -8,6 +8,7 @@ import {
   formatDistance,
   formatInteger,
   formatPct,
+  formatPerM2,
   formatPrice,
   formatRate,
   formatUf,
@@ -63,6 +64,10 @@ describe('measures', () => {
   it('formats areas', () => {
     expect(formatArea(95)).toBe('95 m\u00b2');
     expect(formatArea(1250)).toBe('1.250 m\u00b2');
+  });
+
+  it('formats a price per square metre', () => {
+    expect(formatPerM2(26657.4)).toBe('$26.657/m\u00b2');
   });
 
   it('formats percentages with a real minus sign and a space before the symbol', () => {
