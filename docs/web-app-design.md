@@ -1,0 +1,1702 @@
+# Final implementation design: rental explorer web app (React SPA on Supabase)
+
+> **Amendments (decided after this design was written; they take precedence over the body)**
+>
+> 1. **Interface language is English.** All UI copy lives in `src/i18n/en.ts` (not `es.ts`). The
+>    Spanish labels in the wireframes, filter tables and design brief below show layout and meaning
+>    only; write them in English. Numbers, prices and dates keep Chilean formatting (`es-CL`):
+>    `$1.866.000`, `UF 45,00`, `70 m²`, `04-12-2026`.
+> 2. **The tools come before milestone 0**: Node.js 26 LTS and this document.
+> 3. **Optional data cleanup (ask the user first):** 201 listings are marked delisted only because
+>    the search bounding box was narrowed (commit `dd84827`), not because they left the portal.
+>    They can be deleted, with their pictures, so that "delisted" keeps a single meaning.
+> 4. **Hosting is confirmed:** Vercel Hobby, repository under a personal GitHub account.
+
+Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
+
+What changed after review, in short:
+- **Security:** function default privileges are revoked globally, the storage policy allows signing only, anonymous sessions are blocked by restrictive policies, and the dashboard lockdown comes before any grant.
+- **Data correctness:** an undated listing seen on the first scrape day now has an unknown age (no "Nuevo", no age filter match); the publication date is written once; price drops are measured against the historical maximum.
+- **UX:** hover never moves the camera; popups pick their own anchor; the phone layout has no draggable sheet; favourites and notes survive delisting.
+- **Scope:** the fake Supabase protocol server is replaced by a small API interface with an in-memory mock; E2E runs locally, not in CI; the listed extras move to a v1.1 backlog.
+- **Sequence:** a walking skeleton on real data, deployed to Vercel, comes right after the scaffold; extras are ordered favourites, analysis, comparator, price history.
+
+## 0. Verified facts that change the plan
+
+Checked today with read-only queries through `database.get_engine()`, by reading the four pipeline files, and against upstream sources (Supabase storage and auth, PostgREST, TanStack Query docs, shadcn registry, npm, Playwright README).
+
+1. **Current data differs from the brief.**
+   - 2,197 rows in `property_data`: 1,995 active and 202 delisted. All delistings happened between 02:15 and 03:10 on the first day (reruns).
+   - Every row has `inserted_at = 2026-12-04 01:59:39`.
+   - 2,197 history rows, one version each.
+   - 1,404 distinct active coordinates; largest groups are 18 (2 groups), 12 (2), 11 (2).
+   - No nulls in price, currency, lat, lon, title or url; no `bedrooms = 0`.
+2. **Publication dates will be nearly complete.** Of 1,195 listings already visited (they have a cover), 1,189 have `published_date_approx` (99.5%). 990 active listings are still waiting for the backfill. Dated active listings today: 200 within 3 days, 523 within 30, 109 older than 90.
+3. **Default privileges still auto-expose new objects.**
+   - `pg_default_acl` for `postgres` in `public` grants tables, sequences and functions to `anon`, `authenticated` and `service_role`.
+   - There is no global entry for `postgres`, so every new function also gets EXECUTE for PUBLIC. A per-schema revoke cannot remove that.
+   - `public.rls_auto_enable()` shows `=X/postgres` (PUBLIC execute) in its ACL.
+4. **RLS is switched on automatically.** Event trigger `ensure_rls` enables RLS on `CREATE TABLE`, `CREATE TABLE AS` and `SELECT INTO` in `public`.
+5. **The pipeline cannot be locked out.** `postgres` has `rolbypassrls = true`, owns the three tables, and `relforcerowsecurity` is false.
+6. **Role simulation works.** `postgres` can `set local role anon` or `authenticated` inside a transaction. `postgres` can read `auth.users`, which is empty.
+7. **Storage.**
+   - `storage.objects` has no policies; bucket `property-pictures` is private and holds 1,150 objects.
+   - `storage.allow_any_operation(text[])` exists and strips a `storage.` prefix on both sides.
+   - Upstream operation names are `storage.object.sign` and `storage.object.sign_many`.
+   - The batch signing route accepts at most 1,000 paths per request (`MAX_OBJECTS_PER_REQUEST = 1000`).
+8. **Auth settings are readable.** The auth server exposes `GET /auth/v1/settings`, which returns `disable_signup` and `external.anonymous_users`. This gives a side-effect-free check that sign-ups are closed.
+9. **PostgREST partial upsert.** `ON CONFLICT ... DO UPDATE SET` lists only the columns present in the payload, so sending `{user_id, property_id, note}` leaves `status` untouched.
+10. **TanStack Query 5 mutation scopes.** Mutations with the same `scope.id` run one after another.
+11. **View cost and size.** The revised `listings_v` body, run as a plain SELECT with stand-in rates, returns all 2,197 rows in well under 0.5 s including network. The client column subset for 1,995 active rows is 1.6 MB of JSON before compression.
+12. **Furnished premium.** Median UF/m² by bedrooms, furnished against unfurnished: 1D 0.600 / 0.491, 2D 0.540 / 0.420, 3D 0.489 / 0.371, 4D 0.438 / 0.351. Any price-per-m² comparison must segment by furnished.
+13. **Database basics.** Postgres 17.12, server time zone UTC, `authenticated` has `statement_timeout=8s`, `anon` 3s, `authenticator` has `lock_timeout=8s`.
+14. **mindicador.cl shape.** `GET /api/uf` and `/api/dolar` return `{serie:[{fecha:"2026-12-04T03:00:00.000Z", valor:41467.45}, ...]}` for about the last 30 values. The dollar has weekend gaps, so lookups are "latest on or before".
+15. **MapLibre 6.20 + Vite.**
+    ```ts
+    import { setWorkerUrl } from 'maplibre-gl';
+    import 'maplibre-gl/dist/maplibre-gl.css';
+    import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+    setWorkerUrl(workerUrl);
+    ```
+    - Named or namespace imports only; WebGL2 required; no `map.transform`.
+    - `GeoJSONSource.setData` takes one argument; `GeoJSONSource.getData()` returns the full data.
+    - `querySourceFeatures` is tile-based and can return duplicates, so it is never used for counts.
+    - A circle layer with `circle-opacity: 0` stays queryable.
+16. **react-map-gl 8.1.3.**
+    - Supports MapLibre 6 through `mapLib={maplibregl}` (namespace import).
+    - `<Source>` calls `setData` when the prop changes, so the data object is memoized.
+    - `<Popup>` picks its anchor dynamically when `anchor` is unset.
+    - `mouseleave` is not fired when the pointer leaves the canvas while over a feature.
+17. **TanStack Table 9.3.1.** `useTable`, required `features` (`tableFeatures({...})`), `createColumnHelper<typeof features, T>()`, `<table.FlexRender>`; row, cell and column methods cannot be destructured.
+18. **TypeScript 7.0.2.** No compiler API and no `tsserver.js`; `baseUrl` is an error; `types` defaults to `[]`. The fallback pin is `typescript@~6.0.3`.
+19. **Tooling facts from the reviews, re-checked where cheap.**
+    - shadcn `chart` declares `recharts@3.8.0`; shadcn `sonner` declares `next-themes`; shadcn `sheet` needs only `radix-ui`.
+    - `vaul` latest is 1.1.2 from 2024-12-14 and is unmaintained.
+    - Playwright coordinate tools (`browser_mouse_move_xy`, `browser_mouse_click_xy`) need `--caps=vision`.
+    - Vitest's default include also matches `*.spec.ts`.
+    - Git has `core.autocrlf=true` and the repo has no `.gitattributes`.
+20. **Hosting.** Vercel `ignoreCommand` exits 0 to skip and 1 to build, and runs in the Root Directory. GitHub Actions current majors are checkout v7, setup-node v7 and upload-artifact v7.
+
+## 1. Architecture overview
+
+| Decision | Choice | Rationale |
+|---|---|---|
+| App shape | Static Vite 8 + React 19 SPA in `web/`, no server code | Supabase is the backend; static hosting is free. |
+| Language and checks | TypeScript `~7.0.2`, Biome 2.6 (no ESLint) | Nothing in the chain needs the TS compiler API. `npm run typecheck` is the source of truth, not the editor. |
+| Data access | supabase-js with the publishable key; `authenticated` role only; reads through three `security_invoker` views | Grants plus RLS are the security boundary. |
+| API seam | `src/api/types.ts` defines an `Api` interface; `supabaseApi.ts` is the real one, `mockApi.ts` is in-memory | Mock mode needs no fake HTTP protocol. The mock is loaded by dynamic import only in mode `mock`. |
+| Derived fields | SQL views compute CLP/UF price, price per m², listing age, price change and drop from peak | One source of truth. Every conversion uses today's rates, so the badge, filter and chart always agree. |
+| Fetch strategy | Load all active rows once (parallel pages of 1,000 ordered by `id`, count checked), then filter, sort and aggregate in memory | About 2,000 rows; no per-filter round trips. |
+| Boundary validation | Zod 4 schemas are the TypeScript contract | No Supabase CLI. Row fields keep SQL names. |
+| Server cache | TanStack Query 5 | Caching, lazy queries, serial optimistic mutations. |
+| URL state | nuqs 2.10 | Shareable, survives reload, Back closes panels. |
+| Ephemeral state | Zustand 5 with `subscribeWithSelector` (hover, active row) | Hover re-renders only the affected rows; the map is updated imperatively. |
+| Map | MapLibre GL JS 6.20 through `react-map-gl/maplibre` 8.1.3, OpenFreeMap Positron, one GeoJSON source | GPU circles, feature-state, no key. |
+| Co-located listings | One feature per distinct coordinate with a count label; no clustering | Clustering never separates identical points. |
+| Camera rule | Hover never moves the map; only selection may pan | Required by the UX review; the docked map fits the visible set instead. |
+| Table | TanStack Table 9 (`rowSortingFeature` only, `manualSorting`) + TanStack Virtual 3 | The same sorted array feeds the list, the table and previous/next. |
+| UI kit | shadcn/ui (Radix) + Tailwind 4 + lucide-react; Recharts 3 through shadcn `chart`; shadcn `sheet` on phone | No `vaul`, no `next-themes`. |
+| Auth | Supabase email + password, one hand-made user, sign-ups off; no router | Lowest effort. |
+| Pictures | Private bucket; all cover paths signed once per week in chunks of 500, kept in one cached map | No batching library; stable URLs keep the browser cache useful. |
+| Exchange rates | The pipeline stores daily UF and USD from mindicador.cl in `exchange_rates` | The browser has no third-party runtime dependency. |
+| Migrations | Numbered SQL files in `sql/migrations/`, applied by `migrate.py`, tracked in `schema_migrations` | Reuses `get_engine`; no new dependencies. |
+| Tests | Vitest for pure functions; Playwright E2E against mock mode, run locally | CI runs lint, types, unit tests and build only. |
+| Theme | Light only | Positron is light. |
+
+Deferred to v1.1 (specified but not built in v1):
+- the delisted-listings layer and the "Buscar en esta zona" button;
+- `price` and `age` colour modes;
+- the 7-day and 30-day drop windows;
+- the analysis scatter plot and the per-listing market position;
+- comparator sparklines;
+- the column visibility menu;
+- single-key shortcuts;
+- a `details_checked_at` column in the pipeline.
+
+## 2. Database changes
+
+### 2.1 How migrations are applied and tracked
+
+- Files: `sql/migrations/NNN_name.sql`. Never edit an applied file; changes go in a new file.
+- Ownership rule: tables written by Python are defined only in `database.py` (`exchange_rates`, `schema_migrations`). Web-only objects (user state, views, grants, policies) exist only in SQL.
+- New `migrate.py` at the repo root:
+  - `python migrate.py --status` is read-only: it lists applied and pending files and warns when an applied file's checksum changed. If `schema_migrations` does not exist, everything is pending.
+  - `python migrate.py --dry-run` prints the pending file names.
+  - `python migrate.py` does the following:
+    1. Calls `create_missing_tables(engine)`.
+    2. Runs each pending file in name order, one `engine.begin()` transaction per file.
+    3. In each transaction: `set local lock_timeout = '5s'`, then the file text through the driver cursor (`conn.connection.cursor().execute(sql)`, no parameters, so `%` is never interpolated), then an insert of `(version, filename, checksum, applied_at)`.
+  - Files are read with `Path.read_text(encoding='utf-8')`. The checksum is sha256 over `text.replace('\r\n', '\n').encode('utf-8')`.
+- New `verify_db.py`: runs the checks in 2.7 and prints PASS, FAIL or SKIP per check; exits 1 on any FAIL.
+- New `export_user_state.py`: writes `user_listing_state` to `backups/user_listing_state_YYYYMMDD.csv` (the folder is gitignored).
+- New `sql/README.md`: rollback order and statements (2.8).
+- Rules: ask before `python migrate.py` and before `python verify_db.py --write-checks`. Do not run `migrate.py` while the "Daily sync" workflow is running (roughly 08:00 to 10:00 Chile time); check the Actions tab first.
+
+### 2.2 `sql/migrations/001_default_privileges.sql`
+
+```sql
+-- Future objects created by postgres are no longer exposed to the browser roles by default.
+
+-- 1. Functions: Postgres grants EXECUTE to PUBLIC on every new function unless the GLOBAL default
+--    says otherwise. A per-schema default can only add privileges, so this must be global.
+alter default privileges for role postgres revoke execute on functions from public;
+
+-- 2. The per-schema defaults this project was created with.
+alter default privileges for role postgres in schema public revoke all on tables    from anon, authenticated;
+alter default privileges for role postgres in schema public revoke all on sequences from anon, authenticated;
+alter default privileges for role postgres in schema public revoke all on functions from anon, authenticated;
+
+-- 3. Helper installed under the old defaults (event-trigger function, not callable through the API).
+do $$
+begin
+  if to_regprocedure('public.rls_auto_enable()') is not null then
+    revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
+  end if;
+end $$;
+
+-- Rollback:
+--   alter default privileges for role postgres grant execute on functions to public;
+--   alter default privileges for role postgres in schema public grant all on tables    to anon, authenticated;
+--   alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated;
+--   alter default privileges for role postgres in schema public grant all on functions to anon, authenticated;
+```
+
+### 2.3 `sql/migrations/002_user_listing_state.sql`
+
+```sql
+-- Per-user state of a listing: favorite / discarded (mutually exclusive) and a free-text note.
+create table if not exists public.user_listing_state (
+  user_id     uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  property_id text not null references public.property_data (id) on delete cascade,
+  status      text,  -- 'favorite' | 'discarded' | NULL (row kept only for its note)
+  note        text,
+  created_at  timestamp without time zone not null default (now() at time zone 'America/Santiago'),
+  updated_at  timestamp without time zone not null default (now() at time zone 'America/Santiago'),
+  primary key (user_id, property_id),
+  constraint user_listing_state_status_check check (status in ('favorite', 'discarded')),
+  constraint user_listing_state_note_check check (note is null or char_length(note) <= 4000)
+);
+
+alter table public.user_listing_state enable row level security;
+
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.updated_at := (now() at time zone 'America/Santiago');
+  return new;
+end;
+$$;
+
+revoke all on function public.set_updated_at() from public, anon, authenticated;
+
+drop trigger if exists user_listing_state_set_updated_at on public.user_listing_state;
+create trigger user_listing_state_set_updated_at
+before update on public.user_listing_state
+for each row execute function public.set_updated_at();
+
+-- Rollback (loses favorites and notes; run export_user_state.py first):
+--   drop table if exists public.user_listing_state;
+--   drop function if exists public.set_updated_at();
+```
+
+### 2.4 `sql/migrations/003_views.sql`
+
+The `listings_v` body below ran today as a plain SELECT with a stand-in rates CTE. The `create view` statements have not been run.
+
+```sql
+-- One row of context: Chile time, the latest known rates on or before today, when tracking
+-- started (first scrape) and when the last scrape ran.
+create or replace view public.current_rates_v
+with (security_invoker = true) as
+select
+  t.now_cl,
+  t.now_cl::date as today_cl,
+  uf.rate_date   as uf_date,
+  uf.clp_value   as uf_clp,
+  usd.rate_date  as usd_date,
+  usd.clp_value  as usd_clp,
+  (select min(p.inserted_at)::date from public.property_data p) as tracking_start_date,
+  (select max(p.last_seen_at)       from public.property_data p) as last_sync_at
+from (select (now() at time zone 'America/Santiago') as now_cl) t
+left join lateral (
+  select e.rate_date, e.clp_value from public.exchange_rates e
+  where e.currency = 'CLF' and e.rate_date <= t.now_cl::date
+  order by e.rate_date desc limit 1
+) uf on true
+left join lateral (
+  select e.rate_date, e.clp_value from public.exchange_rates e
+  where e.currency = 'USD' and e.rate_date <= t.now_cl::date
+  order by e.rate_date desc limit 1
+) usd on true;
+
+-- One row per listing with everything the list, map and table need.
+-- Every conversion uses the current rates, so UF or dollar movement never counts as a price change.
+create or replace view public.listings_v
+with (security_invoker = true) as
+with h as (
+  select hh.property_id, hh.version, hh.price, hh.currency,
+         lag(hh.price)    over w as prev_price,
+         lag(hh.currency) over w as prev_currency,
+         row_number()     over w as rn,
+         (case hh.currency
+            when 'CLP' then hh.price
+            when 'CLF' then hh.price * r.uf_clp
+            when 'USD' then hh.price * r.usd_clp end)::numeric as price_clp_now
+  from public.property_history hh
+  cross join public.current_rates_v r
+  window w as (partition by hh.property_id order by hh.version)
+),
+history_stats as (
+  select property_id,
+         count(*)::int as version_count,
+         (count(*) filter (where rn > 1 and (price is distinct from prev_price
+                                             or currency is distinct from prev_currency)))::int
+           as price_change_count,
+         max(price_clp_now) as max_price_clp
+  from h
+  group by property_id
+),
+last_change as (
+  select distinct on (property_id)
+         property_id, version as price_changed_at, prev_price, prev_currency
+  from h
+  where rn > 1
+    and (price is distinct from prev_price or currency is distinct from prev_currency)
+  order by property_id, version desc
+)
+select
+  p.id, p.title, p.url, p.lat, p.lon,
+  p.price, p.currency,
+  round(n.price_clp) as price_clp,
+  case when p.currency = 'CLF' then round(p.price::numeric, 2)
+       else round(n.price_clp / r.uf_clp, 2) end as price_uf,
+  p.bedrooms, p.bathrooms, p.useful_area_m2, p.total_area_m2,
+  n.area_m2,
+  round(n.price_clp / n.area_m2) as price_clp_per_m2,
+  round(n.price_clp / r.uf_clp / n.area_m2, 3) as price_uf_per_m2,
+  p.furnished,
+  p.inserted_at as first_seen_at, p.updated_at, p.last_seen_at, p.delisted_at,
+  (p.delisted_at is null) as is_active,
+  p.published_date_approx,
+  n.listed_date,
+  n.listed_date_source,
+  (n.end_date - n.listed_date)        as days_on_market,      -- NULL when the date is unknown
+  (n.end_date - p.inserted_at::date)  as min_days_on_market,  -- lower bound: days we have seen it
+  pic.storage_path as cover_path,
+  lc.price_changed_at, lc.prev_price, lc.prev_currency,
+  round(n.prev_price_clp) as prev_price_clp,
+  case when n.prev_price_clp > 0
+       then round((n.price_clp - n.prev_price_clp) / n.prev_price_clp * 100, 1) end
+    as price_change_pct,
+  round(n.max_price_clp) as max_price_clp,
+  case when n.max_price_clp > 0
+       then round((n.price_clp - n.max_price_clp) / n.max_price_clp * 100, 1) end
+    as drop_from_peak_pct,
+  coalesce(hs.price_change_count, 0) as price_change_count,
+  coalesce(hs.version_count, 0) as version_count
+from public.property_data p
+cross join public.current_rates_v r
+left join last_change   lc on lc.property_id = p.id
+left join history_stats hs on hs.property_id = p.id
+left join public.property_pictures pic on pic.property_id = p.id and pic.position = 0
+cross join lateral (
+  select
+    (case p.currency
+       when 'CLP' then p.price
+       when 'CLF' then p.price * r.uf_clp
+       when 'USD' then p.price * r.usd_clp end)::numeric as price_clp,
+    (case lc.prev_currency
+       when 'CLP' then lc.prev_price
+       when 'CLF' then lc.prev_price * r.uf_clp
+       when 'USD' then lc.prev_price * r.usd_clp end)::numeric as prev_price_clp,
+    coalesce(nullif(p.useful_area_m2, 0), nullif(p.total_area_m2, 0))::numeric as area_m2,
+    coalesce(p.delisted_at::date, r.today_cl) as end_date,
+    -- A listing first seen on the day tracking started has no known listing date.
+    case when p.published_date_approx is not null then p.published_date_approx
+         when p.inserted_at::date > r.tracking_start_date then p.inserted_at::date
+    end as listed_date,
+    case when p.published_date_approx is not null then 'published'
+         when p.inserted_at::date > r.tracking_start_date then 'first_seen'
+         else 'unknown' end as listed_date_source
+) m
+cross join lateral (
+  select m.price_clp, m.prev_price_clp, m.area_m2, m.end_date, m.listed_date, m.listed_date_source,
+         greatest(hs.max_price_clp, m.price_clp) as max_price_clp
+) n;
+
+-- Price series of one listing (query with property_id = eq.<id>), converted with the current rates.
+create or replace view public.price_history_v
+with (security_invoker = true) as
+select
+  h.property_id, h.version, h.price, h.currency,
+  round(n.price_clp) as price_clp,
+  case when h.currency = 'CLF' then round(h.price::numeric, 2)
+       else round(n.price_clp / r.uf_clp, 2) end as price_uf
+from public.property_history h
+cross join public.current_rates_v r
+cross join lateral (
+  select (case h.currency
+            when 'CLP' then h.price
+            when 'CLF' then h.price * r.uf_clp
+            when 'USD' then h.price * r.usd_clp end)::numeric as price_clp
+) n;
+
+-- Rollback: drop view if exists public.price_history_v, public.listings_v, public.current_rates_v;
+-- Later column changes: new migration with drop view + create view + the grants from 004 again.
+```
+
+Semantics the app relies on:
+- **Listing date.** `listed_date_source` is `published` (portal date), `first_seen` (first seen after the first scrape day) or `unknown` (seen since tracking started, no portal date). For `unknown`, `listed_date` and `days_on_market` are NULL and `min_days_on_market` is the lower bound.
+- **Last price change.** `price_change_pct` (negative means a drop) and `price_changed_at`.
+- **Drop from peak.** `drop_from_peak_pct` is the current price against the highest price ever seen, at current rates. It is 0 when there is no drop and never positive.
+- **Area.** `area_m2` is the useful area, falling back to the total area.
+- **JSON output.** Numerics arrive as numbers, timestamps as naive strings (`"2026-12-04T01:59:39.275844"`), dates as `"YYYY-MM-DD"`.
+
+### 2.5 `sql/migrations/004_grants_and_policies.sql`
+
+```sql
+-- 1. RLS on every table (explicit, although the ensure_rls event trigger already does it).
+alter table public.exchange_rates     enable row level security;
+alter table public.schema_migrations  enable row level security;
+alter table public.user_listing_state enable row level security;
+
+-- 2. Reset: the browser roles hold nothing (also removes TRUNCATE and MAINTAIN, which RLS does not cover).
+revoke all on table
+  public.property_data, public.property_history, public.property_pictures,
+  public.exchange_rates, public.schema_migrations, public.user_listing_state,
+  public.current_rates_v, public.listings_v, public.price_history_v
+from public, anon, authenticated;
+
+-- 3. Signed-in users: read-only on data, insert and update on their own state rows.
+grant select on table
+  public.property_data, public.property_history, public.property_pictures, public.exchange_rates,
+  public.current_rates_v, public.listings_v, public.price_history_v
+to authenticated;
+grant select, insert, update on table public.user_listing_state to authenticated;
+
+-- 4. Read policies (the pipeline connects as postgres: table owner with BYPASSRLS, unaffected).
+drop policy if exists "authenticated read" on public.property_data;
+create policy "authenticated read" on public.property_data
+  for select to authenticated using (true);
+
+drop policy if exists "authenticated read" on public.property_history;
+create policy "authenticated read" on public.property_history
+  for select to authenticated using (true);
+
+drop policy if exists "authenticated read" on public.property_pictures;
+create policy "authenticated read" on public.property_pictures
+  for select to authenticated using (true);
+
+drop policy if exists "authenticated read" on public.exchange_rates;
+create policy "authenticated read" on public.exchange_rates
+  for select to authenticated using (true);
+
+-- 5. Own-row policies for the per-user table.
+drop policy if exists "own rows select" on public.user_listing_state;
+create policy "own rows select" on public.user_listing_state
+  for select to authenticated using ((select auth.uid()) = user_id);
+
+drop policy if exists "own rows insert" on public.user_listing_state;
+create policy "own rows insert" on public.user_listing_state
+  for insert to authenticated with check ((select auth.uid()) = user_id);
+
+drop policy if exists "own rows update" on public.user_listing_state;
+create policy "own rows update" on public.user_listing_state
+  for update to authenticated
+  using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+-- 6. Defence in depth: an anonymous sign-in is also "authenticated"; it must see nothing.
+drop policy if exists "no anonymous sessions" on public.property_data;
+create policy "no anonymous sessions" on public.property_data
+  as restrictive for all to authenticated
+  using ((select (auth.jwt() ->> 'is_anonymous')::boolean) is not true);
+
+drop policy if exists "no anonymous sessions" on public.property_history;
+create policy "no anonymous sessions" on public.property_history
+  as restrictive for all to authenticated
+  using ((select (auth.jwt() ->> 'is_anonymous')::boolean) is not true);
+
+drop policy if exists "no anonymous sessions" on public.property_pictures;
+create policy "no anonymous sessions" on public.property_pictures
+  as restrictive for all to authenticated
+  using ((select (auth.jwt() ->> 'is_anonymous')::boolean) is not true);
+
+drop policy if exists "no anonymous sessions" on public.exchange_rates;
+create policy "no anonymous sessions" on public.exchange_rates
+  as restrictive for all to authenticated
+  using ((select (auth.jwt() ->> 'is_anonymous')::boolean) is not true);
+
+drop policy if exists "no anonymous sessions" on public.user_listing_state;
+create policy "no anonymous sessions" on public.user_listing_state
+  as restrictive for all to authenticated
+  using ((select (auth.jwt() ->> 'is_anonymous')::boolean) is not true);
+
+notify pgrst, 'reload schema';
+
+-- Rollback: drop the twelve policies and
+--   revoke all on table <the nine objects> from authenticated;   (back to "RLS on, nothing readable")
+```
+
+`service_role` grants are left untouched. `FORCE ROW LEVEL SECURITY` is never used. The app never deletes state rows, so DELETE is not granted.
+
+### 2.6 `sql/migrations/005_storage_policy.sql`
+
+```sql
+-- Lets a signed-in, non-anonymous user create signed URLs for the private bucket, and nothing else
+-- (no listing, no direct authenticated download).
+drop policy if exists "authenticated can sign property pictures" on storage.objects;
+create policy "authenticated can sign property pictures"
+on storage.objects for select to authenticated
+using (
+  bucket_id = 'property-pictures'
+  and storage.allow_any_operation(array['storage.object.sign', 'storage.object.sign_many'])
+  and ((select (auth.jwt() ->> 'is_anonymous')::boolean) is not true)
+);
+
+-- Rollback: drop policy if exists "authenticated can sign property pictures" on storage.objects;
+```
+
+Fallback, only if signing returns an error in milestone 5: a new file `006_storage_policy_broad.sql` that recreates the policy without the `storage.allow_any_operation(...)` line.
+
+### 2.7 Verification checks (`verify_db.py`)
+
+V1 to V6 run inside `set transaction read only`. V7 uses HTTP GET only. V8 runs only with `--write-checks`.
+
+```sql
+-- V1 objects: exactly these exist in public, owned by postgres.
+--    Tables (relrowsecurity t, relforcerowsecurity f): property_data, property_history,
+--    property_pictures, exchange_rates, schema_migrations, user_listing_state.
+--    Views (reloptions contains security_invoker=true): current_rates_v, listings_v, price_history_v.
+--    Any other relation in public is a FAIL.
+select c.relname, c.relkind, c.relowner::regrole, c.relrowsecurity, c.relforcerowsecurity, c.reloptions
+from pg_class c
+where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','v','m','p','f') order by 1;
+
+-- V2 privilege matrix over EVERY relation in public.
+--    Expected true: authenticated SELECT on property_data, property_history, property_pictures,
+--    exchange_rates and the 3 views; authenticated SELECT, INSERT, UPDATE on user_listing_state.
+--    Everything else false, including every anon privilege, TRUNCATE and MAINTAIN.
+select c.relname, r.rolname, p.priv, has_table_privilege(r.rolname, c.oid, p.priv) as granted
+from pg_class c
+cross join (values ('anon'), ('authenticated')) as r(rolname)
+cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) as p(priv)
+where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','v','m','p','f');
+
+-- V3 policies: exactly 4 "authenticated read" (SELECT, permissive), 3 "own rows ..." on
+--    user_listing_state, 5 "no anonymous sessions" (ALL, restrictive), and 1 policy on storage.objects
+--    whose qual contains 'property-pictures' and 'allow_any_operation'. All roles = {authenticated}.
+select schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check
+from pg_policies where schemaname in ('public','storage') order by 1,2,3;
+
+-- V4a global function default: an entry exists and PUBLIC is not in it.
+select exists (select 1 from pg_default_acl d
+               where d.defaclrole = 'postgres'::regrole and d.defaclnamespace = 0
+                 and d.defaclobjtype = 'f') as has_global_entry,                      -- t
+       exists (select 1 from pg_default_acl d, aclexplode(d.defaclacl) a
+               where d.defaclrole = 'postgres'::regrole and d.defaclnamespace = 0
+                 and d.defaclobjtype = 'f' and a.grantee = 0) as public_can_execute;  -- f
+-- V4b per-schema defaults: expect 0 rows.
+select d.defaclobjtype, a.grantee::regrole
+from pg_default_acl d join pg_namespace n on n.oid = d.defaclnamespace, aclexplode(d.defaclacl) a
+where n.nspname = 'public' and d.defaclrole = 'postgres'::regrole
+  and a.grantee in ('anon'::regrole, 'authenticated'::regrole);
+-- V4c functions in public: expect 0 rows.
+select p.oid::regprocedure
+from pg_proc p
+where p.pronamespace = 'public'::regnamespace
+  and p.prorettype not in ('trigger'::regtype, 'event_trigger'::regtype)
+  and (has_function_privilege('anon', p.oid, 'EXECUTE')
+       or has_function_privilege('authenticated', p.oid, 'EXECUTE'));
+
+-- V5 data sanity
+select (select count(*) from public.property_data)                       as base_rows,
+       (select count(*) from public.listings_v)                          as view_rows,    -- equal
+       (select count(*) from public.listings_v where price_clp is null)  as missing_clp,  -- 0
+       (select count(*) from public.listings_v
+         where (listed_date_source = 'unknown') <> (days_on_market is null)
+            or days_on_market < 0)                                       as bad_age_rows, -- 0
+       (select count(*) from public.price_history_v)
+         = (select count(*) from public.property_history)                as history_ok;   -- t
+select listed_date_source, count(*) from public.listings_v where is_active group by 1;    -- printed
+select * from public.current_rates_v;
+-- one row; uf_clp and usd_clp not null; today_cl - uf_date <= 3 (FAIL above 7);
+-- today_cl - usd_date <= 5; tracking_start_date not null.
+
+-- V6 role simulation, each block in its own read-only transaction that is rolled back.
+begin; set transaction read only; set local role anon;
+  select count(*) from public.listings_v;                 -- expect ERROR: permission denied
+rollback;
+begin; set transaction read only; set local role authenticated;
+  select set_config('request.jwt.claims',
+    '{"sub":"00000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
+  select count(*) from public.listings_v;                 -- expect = base_rows
+  select count(*) from public.price_history_v;            -- expect = history rows
+  select count(*) from public.user_listing_state;         -- expect 0 (other users invisible)
+rollback;
+begin; set transaction read only; set local role authenticated;
+  select set_config('request.jwt.claims',
+    '{"sub":"00000000-0000-0000-0000-000000000001","role":"authenticated","is_anonymous":true}', true);
+  select count(*) from public.listings_v;                 -- expect 0 (restrictive policy)
+rollback;
+```
+
+V7, API checks (HTTP GET only):
+- Inputs: the URL from `SUPABASE_URL`; the publishable key from `SUPABASE_PUBLISHABLE_KEY` or from `VITE_SUPABASE_PUBLISHABLE_KEY` in `web/.env.local` (read with `dotenv_values`). SKIP when the key is missing. Never print the key.
+- `GET {url}/auth/v1/settings` with header `apikey`: expect `disable_signup == true` and `external.anonymous_users == false`.
+- `GET {url}/rest/v1/listings_v?select=id&limit=1` with only the publishable key: expect HTTP 401 or 403 and body code `42501`. The same for `property_data`.
+
+V8, write checks (`--write-checks`, DML in one transaction that is always rolled back; needs the real user to exist, otherwise SKIP):
+1. As `postgres`, read `A` = the single `auth.users.id` and two existing `property_data.id` values; `B` = a random uuid.
+2. `set local role authenticated`, claims `sub = A`. `insert into public.user_listing_state (property_id, status) values (<id1>, 'favorite')` inserts 1 row. `update ... set note = 'x' where property_id = <id1>` updates 1 row and the status is still `favorite`.
+3. Switch claims to `sub = B`. `select count(*)` returns 0. `update ... set note = 'hack'` affects 0 rows. Inside a savepoint, `insert ... (user_id, property_id) values (A, <id2>)` fails with `42501`.
+4. Inside a savepoint, `delete from public.user_listing_state` fails with permission denied.
+5. `rollback`.
+
+The end-to-end check for signing is in the browser at milestone 5: `createSignedUrls` returns URLs, the image request returns HTTP 200, and `storage.from('property-pictures').list()` returns an empty list or an error.
+
+### 2.8 Rollback order (`sql/README.md`)
+
+Roll back in the order 005, 004, 003, 002, 001, using the statements in each file's footer. After each one, run `delete from public.schema_migrations where version = 'NNN';`.
+
+Dropping `exchange_rates` needs three steps in this order:
+1. Roll back 003 (the views depend on the table).
+2. Remove the table from `database.py` and the calls from `fetch_data.py`.
+3. `drop table public.exchange_rates;`
+
+## 3. Pipeline changes (Python)
+
+| File | Change |
+|---|---|
+| `.gitattributes` (new) | `* text=auto eol=lf`, `*.webp binary`, `*.png binary`, `*.pbf binary`. Then `git add --renormalize .` once (ask the user; it touches every file). |
+| `.gitignore` | Add `.env.local`, `.env.*.local`, `backups/`, `.vercel/`. The `web/` ignores live in `web/.gitignore`. |
+| `database.py` | Add imports and the two tables shown below. `create_missing_tables` is unchanged. `DATA_COLUMNS` and `property_history` are derived from `properties` only, so they are unaffected. |
+| `exchange_rates.py` (new, same style as `listing_details.py`) | Functions below. |
+| `fetch_data.py` | Add `logger = logging.getLogger(__name__)`. After the `with engine.begin(): sync_properties(...)` block, call `sync_exchange_rates(engine)` inside `try / except Exception: logger.exception(...)`. Then `download_listing_details(engine)`. The last line of `main()` is `check_rates_fresh(engine)`. |
+| `listing_details.py` (date fix, required) | In `_save_listing_details`, write the date only once: `update(properties).where(properties.c.id == property_id, properties.c.published_date_approx.is_(None)).values(published_date_approx=page.published_date)`. Without it, a listing with no pictures is revisited daily and its date drifts forward one day per run. |
+| `listing_details.py` (recommended, needs approval) | In `SupabaseStorage.upload`, add the header `'cache-control': 'max-age=31536000'`. It affects new uploads only; about 990 covers are still to be uploaded. |
+| `migrate.py`, `verify_db.py`, `export_user_state.py`, `sql/README.md` (new) | As in section 2. |
+| `requirements.txt`, `daily-sync.yml` | No change. |
+
+`database.py` additions (add `CheckConstraint` and `Numeric` to the `sqlalchemy` import):
+
+```python
+exchange_rates = Table(
+    'exchange_rates', metadata,
+    Column('currency', Text, primary_key=True),    # same codes as property_data.currency: 'CLF' or 'USD'
+    Column('rate_date', Date, primary_key=True),
+    Column('clp_value', Numeric(14, 4), nullable=False),  # CLP value of one unit
+    Column('source', Text, nullable=False),
+    Column('fetched_at', DateTime, nullable=False),
+    CheckConstraint("currency in ('CLF', 'USD')", name='exchange_rates_currency_check'),
+    CheckConstraint('clp_value > 0', name='exchange_rates_value_check'),
+)
+
+schema_migrations = Table(
+    'schema_migrations', metadata,
+    Column('version', Text, primary_key=True),
+    Column('filename', Text, nullable=False),
+    Column('checksum', Text, nullable=False),
+    Column('applied_at', DateTime, nullable=False),
+)
+```
+
+`exchange_rates.py` contents:
+- Constants: `API_URL = 'https://mindicador.cl/api'`, `INDICATORS = {'CLF': 'uf', 'USD': 'dolar'}`, `SOURCE = 'mindicador.cl'`, `MAX_ATTEMPTS = 3`, `REQUEST_TIMEOUT = 15`, `STALE_AFTER_DAYS = 7`.
+- `parse_series(payload: dict) -> list[tuple[date, Decimal]]`: the date is `fecha[:10]` (Chilean midnight expressed in UTC is 03:00Z or 04:00Z, so the first 10 characters are the Chilean date); the value is `Decimal(str(valor))`.
+- `fetch_series(session: requests.Session, indicator: str) -> dict`: `GET {API_URL}/{indicator}`; up to 3 attempts with 2 s and 4 s pauses; `raise_for_status`.
+- `sync_exchange_rates(engine: Engine) -> int`, for each currency:
+  1. Fetch the recent series (about 30 values).
+  2. Upsert with `insert(exchange_rates).on_conflict_do_update(index_elements=['currency', 'rate_date'], set_={...})` inside `engine.begin()`.
+  3. Log `'%s: %d rates stored, newest %s'`.
+  4. Catch `requests.RequestException`, `ValueError` and `KeyError` per currency and log a warning.
+- `check_rates_fresh(engine: Engine, today: date | None = None, max_age_days: int = STALE_AFTER_DAYS) -> None`: raises `RuntimeError` when the newest CLF date is older than 7 days or the table is empty.
+- An `if __name__ == '__main__':` block with the same `logging.basicConfig`, so `python exchange_rates.py` does the first load.
+
+No historical backfill is needed, because every view converts with the current rate. A gap of a few days heals on the next successful run.
+
+Failure handling:
+- The scrape is committed before rates are touched, and the caller catches every exception, so a rates failure can never block or roll back the scrape.
+- The views keep working with the last known rate (UF moves about 0.01% per day).
+- After 7 days without a UF value, `check_rates_fresh` fails the workflow run once the scrape and details are saved, so GitHub sends its failure email.
+- The web app shows a banner when `uf_date` is more than 3 days behind `today_cl`.
+
+## 4. Frontend design
+
+### 4.1 Folder layout (`C:/Users/c-wie/Python Projects/portal-inmobiliario/web/`)
+
+```
+web/
+  index.html  package.json  package-lock.json  .nvmrc (26)  .gitignore  README.md
+  vite.config.ts            react() + tailwindcss(), alias "@" -> src, vitest "test" block
+  tsconfig.json  tsconfig.app.json  tsconfig.node.json     ("paths": {"@/*": ["./src/*"]}, no baseUrl)
+  biome.json  components.json  playwright.config.ts  vercel.json
+  .env.example  .env.mock (committed, no secrets)  .env.local (gitignored)
+  scripts/   make-fixtures.ts (self-contained)   check-bundle.mjs
+  public/mock/cover-{1..4}.webp               placeholder covers used only by mockApi
+  src/
+    main.tsx  App.tsx  index.css (Tailwind 4 @theme tokens)
+    i18n/es.ts                                 every UI string
+    lib/      env.ts  supabase.ts  format.ts  dates.ts  stats.ts  text.ts  geo.ts  storage.ts  utils.ts
+    api/      types.ts  index.ts  paging.ts  supabaseApi.ts  mockApi.ts
+    data/     schema.ts  queryKeys.ts  queryClient.ts  listings.ts  rates.ts
+              priceHistory.ts  userState.ts  coverUrls.ts
+    domain/   quality.ts  filters.ts  sort.ts  locations.ts  colorScale.ts
+              marketStats.ts  compare.ts  priceSeries.ts
+    state/    urlState.ts  uiStore.ts
+    auth/     AuthProvider.tsx  LoginPage.tsx
+    app/      AppShell.tsx  Header.tsx  ListingsProvider.tsx  ErrorBoundary.tsx
+              useMediaQuery.ts  useRowHover.ts  useGridKeyboard.ts  testHook.ts
+    features/
+      map/       ListingsMap.tsx  mapSetup.ts  map.css  layers.ts  useMapHighlight.ts
+                 HoverPopup.tsx  MapLegend.tsx
+      list/      ResultsList.tsx  ListingCard.tsx
+      table/     ListingsTable.tsx  columns.tsx  TableRow.tsx
+      filters/   FilterBar.tsx  RangeFilter.tsx  ChipGroup.tsx  ActiveFilterChips.tsx
+                 MobileFilterSheet.tsx
+      detail/    SidePanel.tsx  DetailPanel.tsx  GroupPanel.tsx  PriceHistory.tsx  NoteEditor.tsx
+      userstate/ StatusButtons.tsx
+      compare/   CompareTray.tsx  CompareDialog.tsx
+      analysis/  AnalysisPanel.tsx  StatCards.tsx  Histogram.tsx  SegmentTable.tsx
+      phone/     PhoneShell.tsx  PhoneMapCard.tsx
+    components/  CoverImage.tsx  PriceText.tsx  Badges.tsx  EmptyState.tsx  ErrorState.tsx  ui/ (shadcn)
+    mocks/fixtures/*.json                      generated, synthetic
+  tests/e2e/   *.spec.ts  helpers.ts  assets/blank-style.json  assets/fonts/<fontstack>/0-255.pbf
+```
+
+Unit tests sit next to their module as `*.test.ts`.
+
+Import boundaries (Biome `noRestrictedImports`):
+- `@supabase/supabase-js` only in `lib/supabase.ts`.
+- `lib/supabase` only in `api/supabaseApi.ts`.
+- `api/mockApi` and `mocks/` only through the dynamic import in `api/index.ts`.
+- `maplibre-gl` only inside `features/map/` and `app/testHook.ts`.
+- `nuqs` only in `state/urlState.ts` and `main.tsx`.
+- No default import of `maplibre-gl`.
+
+### 4.2 API seam (`src/api/`)
+
+```ts
+// api/types.ts
+export type Session = { userId: string; email: string };
+export type Page = { rows: unknown[]; count: number | null };
+export type UserStatePatch =
+  | { property_id: string; status: 'favorite' | 'discarded' | null }
+  | { property_id: string; note: string | null };
+export type ApiErrorCode = 'invalid_credentials' | 'rate_limited' | 'network' | 'forbidden' | 'unknown';
+export class ApiError extends Error { constructor(public code: ApiErrorCode, message: string) { super(message); } }
+
+export interface Api {
+  getSession(): Promise<Session | null>;
+  signIn(email: string, password: string): Promise<void>;
+  signOut(): Promise<void>;
+  onAuthChange(callback: (session: Session | null) => void): () => void;
+  fetchRates(): Promise<unknown>;
+  fetchActiveListingsPage(from: number, to: number): Promise<Page>;
+  fetchListingsByIds(ids: string[]): Promise<unknown[]>;
+  fetchPriceHistory(propertyId: string): Promise<unknown[]>;
+  fetchUserStatePage(from: number, to: number): Promise<Page>;
+  upsertUserState(patch: UserStatePatch): Promise<void>;
+  signCoverUrls(paths: string[], expiresInSeconds: number): Promise<Array<{ path: string; url: string | null }>>;
+}
+```
+
+- `api/index.ts` exports `loadApi(): Promise<Api>`. It dynamically imports `./mockApi` when `import.meta.env.VITE_USE_MOCKS === '1'`, otherwise `./supabaseApi`. `main.tsx` awaits it and provides it through `ApiContext` (`useApi()`).
+- `api/paging.ts` exports `fetchAllPages(fetchPage, pageSize = 1000)`:
+  1. Fetch the first page with its count, then the remaining pages with `Promise.all`.
+  2. Concatenate and de-duplicate by key.
+  3. If the row total differs from `count`, refetch everything once, then throw.
+  4. Any page error rejects the whole load.
+- `supabaseApi.ts` calls:
+
+| Method | Call |
+|---|---|
+| `fetchActiveListingsPage` | `from('listings_v').select(LISTING_COLUMNS, { count: 'exact' }).is('delisted_at', null).order('id').range(from, to)` |
+| `fetchListingsByIds` | `from('listings_v').select(LISTING_COLUMNS).in('id', ids)`, in chunks of 200 |
+| `fetchRates` | `from('current_rates_v').select('*').single()` |
+| `fetchPriceHistory` | `from('price_history_v').select('version,price,currency,price_clp,price_uf').eq('property_id', id).order('version')` |
+| `fetchUserStatePage` | `from('user_listing_state').select('property_id,status,note,updated_at', { count: 'exact' }).order('property_id').range(from, to)` |
+| `upsertUserState` | `from('user_listing_state').upsert({ user_id, property_id, ...changedField }, { onConflict: 'user_id,property_id' })` (only the changed field is sent) |
+| `signCoverUrls` | `storage.from('property-pictures').createSignedUrls(paths, expiresInSeconds)`, at most 500 paths per call |
+
+- PostgREST code `42501` maps to `ApiError('forbidden')`. Sign-in errors map to `invalid_credentials`, `rate_limited` or `network`.
+- `mockApi.ts`:
+  - Loads `mocks/fixtures/*.json` and accepts one fixed credential pair (`demo@example.com` / `demo`).
+  - Keeps the session flag and user state in `sessionStorage`.
+  - Returns `/mock/cover-N.webp` for covers.
+  - Has a switch `window.__test.failNextWrite()` to force one mutation error.
+  - Is grown one method per milestone.
+
+### 4.3 TypeScript data contracts (`src/data/schema.ts`)
+
+```ts
+export const CurrencySchema = z.enum(['CLF', 'CLP', 'USD']);
+export const ListedDateSourceSchema = z.enum(['published', 'first_seen', 'unknown']);
+
+export const ListingRowSchema = z.object({
+  id: z.string(),
+  title: z.string().nullable(),
+  url: z.string().nullable(),
+  lat: z.number(),
+  lon: z.number(),
+  price: z.number().nullable(),
+  currency: CurrencySchema.nullable(),
+  price_clp: z.number().nullable(),
+  price_uf: z.number().nullable(),
+  bedrooms: z.number().int().nullable(),
+  bathrooms: z.number().int().nullable(),
+  useful_area_m2: z.number().nullable(),
+  total_area_m2: z.number().nullable(),
+  area_m2: z.number().nullable(),
+  price_clp_per_m2: z.number().nullable(),
+  price_uf_per_m2: z.number().nullable(),
+  furnished: z.boolean().nullable(),
+  first_seen_at: z.string(),
+  last_seen_at: z.string().nullable(),
+  delisted_at: z.string().nullable(),
+  listed_date: z.string().nullable(),
+  listed_date_source: ListedDateSourceSchema,
+  days_on_market: z.number().int().nullable(),
+  min_days_on_market: z.number().int(),
+  cover_path: z.string().nullable(),
+  price_changed_at: z.string().nullable(),
+  prev_price: z.number().nullable(),
+  prev_currency: CurrencySchema.nullable(),
+  price_change_pct: z.number().nullable(),
+  drop_from_peak_pct: z.number().nullable(),
+  price_change_count: z.number().int(),
+});
+export type ListingRow = z.infer<typeof ListingRowSchema>;
+export const LISTING_COLUMNS = Object.keys(ListingRowSchema.shape).join(',');
+
+export type QualityFlag =
+  | 'bedrooms' | 'bathrooms' | 'area_high' | 'area_low' | 'price_high' | 'ppm2_low' | 'ppm2_high';
+export type Listing = ListingRow & { loc_key: string; quality_flags: QualityFlag[] };
+
+export const RatesSchema = z.object({
+  now_cl: z.string(), today_cl: z.string(),
+  uf_date: z.string().nullable(), uf_clp: z.number().nullable(),
+  usd_date: z.string().nullable(), usd_clp: z.number().nullable(),
+  tracking_start_date: z.string().nullable(), last_sync_at: z.string().nullable(),
+});
+export const PricePointSchema = z.object({
+  version: z.string(), price: z.number().nullable(), currency: CurrencySchema.nullable(),
+  price_clp: z.number().nullable(), price_uf: z.number().nullable(),
+});
+export const UserListingStateSchema = z.object({
+  property_id: z.string(), status: z.enum(['favorite', 'discarded']).nullable(),
+  note: z.string().nullable(), updated_at: z.string(),
+});
+
+export type LocationGroup = { key: string; lat: number; lon: number; ids: string[] };
+```
+
+Contract rules:
+- Row fields keep SQL names; nothing is renamed at the boundary.
+- `data/*` functions receive `unknown` from the API and parse row by row with `safeParse`. Invalid rows are dropped and counted, and the count shows in the footer.
+
+### 4.4 Data loading
+
+| Query key | Source | Options | Milestone |
+|---|---|---|---|
+| `['rates']` | `api.fetchRates` | `staleTime` 30 min, refetch on focus | 5 |
+| `['listings', 'active']` | `fetchAllPages(api.fetchActiveListingsPage)` | `staleTime` 30 min, `gcTime` 24 h, no refetch on focus | 5 |
+| `['cover-urls', userId, pathsKey]` | see 4.14 | `staleTime` Infinity | 5 (one cover), 8 (all) |
+| `['user-state', userId]` | `fetchAllPages(api.fetchUserStatePage)` | `staleTime` Infinity, refetch on focus | 13 |
+| `['listings', 'marked', idsKey]` | `api.fetchListingsByIds` for favourites and noted listings that are not in the active set | enabled when the id list is not empty | 13 |
+| `['price-history', id]` | `api.fetchPriceHistory` | enabled only while the detail panel shows `id` and `price_change_count >= 1`; `staleTime` 1 h | 16 |
+
+Derived data is computed once in `ListingsProvider` (React context, `useMemo` chain) and shared by every view:
+
+```
+active + marked           -> all: Listing[]        (adds loc_key = lat.toFixed(6)+','+lon.toFixed(6), quality_flags)
+all + filters + userState -> visible               (domain/filters.applyFilters)
+visible + sort            -> sorted                (domain/sort.sortListings: nulls last, ties by price then id)
+visible                   -> groups, groupByKey, featureCollection   (domain/locations)
+all (active, no flags)    -> colour breaks         (stable while filtering)
+visible                   -> stats                 (domain/marketStats)
+```
+
+Invariant: the map, the list, the table and the statistics always show the same `visible` set. E2E asserts it through `window.__test.featureCount()`.
+
+### 4.5 State model
+
+URL state (`state/urlState.ts`, one `useQueryStates` with `urlKeys`, `clearOnDefault` on):
+
+| Key | Type | Default | History |
+|---|---|---|---|
+| `v` | `'map' \| 'table'` | `map` | push |
+| `id` | selected listing id | null | push when the panel opens from closed, replace when switching listing |
+| `loc` | selected location key (group panel) | null | same rule as `id` |
+| `tab` | `'list' \| 'stats'` | `list` | replace |
+| `cmp` | array of listing ids (0 to 4) | `[]` | replace |
+| `cmpo` | comparator open | false | push |
+| `cur` | `'clp' \| 'uf'` display currency | `clp` | replace |
+| `color` | `'ppm2' \| 'none'` | `ppm2` | replace |
+| `sort` | `'<key>.<asc\|desc>'` | `listed_date.desc` | replace |
+| filters | `q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, age, drop, dropmin, mine, outl` (see 4.8) | | replace; `q` is debounced with `limitUrlUpdates` |
+
+- The pure helper `historyModeForSelection(prev, next): 'push' | 'replace'` implements the `id`/`loc` rule and is unit-tested.
+- Keys are added in the milestone that needs them: `v`, `id`, `loc` in milestone 6; filter keys and `sort` in 10; `mine` in 13; `tab`, `color` in 14; `cmp`, `cmpo` in 15; `drop`, `dropmin` in 16.
+
+Zustand store (`state/uiStore.ts`, nothing persisted):
+- `hover: { locKey: string | null; listingId: string | null; source: 'map' | 'list' | 'table' | null }`
+- `activeRowId: string | null` (keyboard position)
+
+Hover without re-rendering everything:
+- Rows and cards subscribe with a boolean selector: `useUiStore(s => s.hover.listingId === id || (s.hover.listingId === null && s.hover.locKey === locKey))`.
+- The map never re-renders on hover. `useMapHighlight` uses `useUiStore.subscribe(s => s.hover.locKey, (next, prev) => ...)` and calls `map.setFeatureState`.
+- `HoverPopup` is the only component subscribed to the whole `hover` object.
+- `useRowHover(listing, source)` sets hover on `pointermove` only. It ignores an event whose `clientX`/`clientY` equal the last seen position, and any event within 100 ms of a scroll event on the results container. Scrolling under a still pointer therefore never sweeps the hover. `pointerleave` clears it.
+- Selection lives in the URL. Rows get `isSelected` as a prop; the map reacts in a `useEffect` on `[id, loc]`.
+
+### 4.6 Map implementation (`features/map/`)
+
+Setup:
+- `mapSetup.ts` runs the worker and CSS snippet from section 0, then imports `./map.css`.
+- `map.css` holds the popup overrides as unlayered CSS with token variables, scoped with a class so order does not matter: `.listing-popup .maplibregl-popup-content { ... }`, `.listing-popup .maplibregl-popup-tip { ... }`, and `pointer-events: none`. Tailwind utilities cannot override MapLibre's unlayered CSS, so these rules must live here.
+- `ListingsMap` is loaded with `React.lazy`, so the login page does not download MapLibre or its CSS.
+- `<Map mapLib={maplibregl} mapStyle={styleUrl} initialViewState={{ bounds: DATA_BOUNDS, fitBoundsOptions: { padding: 40 } }} minZoom={10} maxZoom={19} dragRotate={false} touchPitch={false} interactiveLayerIds={['loc-hit']} onMouseMove onMouseLeave onMouseOut onClick onLoad>`, with `import * as maplibregl from 'maplibre-gl'`. In `onLoad`, call `map.touchZoomRotate.disableRotation()`.
+- `styleUrl = 'https://tiles.openfreemap.org/styles/positron'`. On a style load error, switch to an inline fallback style (background layer plus the same glyphs URL) so the points still render.
+- One map instance. `AppShell` moves it between grid areas (main in map view, dock in table view) with a CSS class and calls `map.resize()`. The main-view camera is saved in a ref when leaving map view and restored when returning.
+
+Source: `<Source id="locations" type="geojson" data={featureCollection} promoteId="key">`.
+- One Point feature per distinct coordinate among `visible`.
+- Properties:
+  - `key`
+  - `count`
+  - `ppm2` (median `price_uf_per_m2` of members)
+  - `label` (short price, "desde ..." for groups)
+  - `fav` (any member is a favourite; from milestone 13)
+  - `muted` (all members delisted; from milestone 13)
+- A property is omitted when it has no value, so `['has', ...]` works.
+- Member ids are looked up in `groupByKey`, not stored in properties.
+
+Layers, in order:
+
+| Layer | Type | Purpose and key paint |
+|---|---|---|
+| `loc-hit` | circle | Invisible hit target: visible radius + 6 px, `circle-opacity: 0`. The only interactive layer. |
+| `loc-circles` | circle | The visible markers (paint below). |
+| `loc-active` | circle | Same source, drawn above; visible only when feature-state `hover` or `selected` is true. Radius is base + 3; ink-colour stroke, 3 px selected, 2 px hover. Guarantees the highlighted marker is on top. |
+| `loc-count` | symbol | `filter: ['>', ['get', 'count'], 1]`, `text-field: ['to-string', ['get', 'count']]`, `text-font: ['Noto Sans Bold']`, `text-allow-overlap: true`, `minzoom: 12.5`. |
+| `loc-price` | symbol | `minzoom: 15`, `text-field: ['get', 'label']`, `text-font: ['Noto Sans Regular']`, anchor top with offset, white halo, collision enabled, `text-optional`. |
+| `cmp-letters` | symbol | Separate source `compare`; letters A to D at compared listings while `cmp` is not empty (milestone 15). |
+
+`loc-circles` paint:
+```ts
+'circle-radius': ['interpolate', ['linear'], ['zoom'],
+  10, ['case', ['>', ['get', 'count'], 1], 3.5, 2.5],
+  13, ['case', ['>', ['get', 'count'], 1], 6, 4.5],
+  16, ['case', ['>', ['get', 'count'], 1], 11, 8]],
+'circle-color': colorExpression(mode, breaks),
+'circle-opacity': ['case', ['has', 'muted'], 0.35, 0.9],
+'circle-stroke-color': ['case', ['has', 'fav'], FAV_COLOR, '#ffffff'],
+'circle-stroke-width': ['case', ['has', 'fav'], 2, 1],
+```
+`loc-active` opacity gate:
+```ts
+['case', ['any', ['boolean', ['feature-state', 'hover'], false],
+                 ['boolean', ['feature-state', 'selected'], false]], 1, 0]
+```
+
+Colour (`domain/colorScale.ts`):
+- Modes in v1: `ppm2` (quintile classes over all active, unflagged listings, in UF so they do not change with the currency toggle) and `none` (one neutral colour). Until milestone 14 the map uses `none`.
+- Breaks are de-duplicated and made strictly ascending before building the expression; the class list shrinks to match. MapLibre rejects a `step` expression with equal stops.
+- Expression: `['case', ['!', ['has', 'ppm2']], NO_DATA, ['step', ['get', 'ppm2'], c0, b1, c1, ...]]`.
+- Starting palette (the design may refine it; sequential, colour-blind-safe, darker means more expensive): `#c7e9b4 #7fcdbb #41b6c4 #2c7fb8 #253494`.
+- `MapLegend` shows class ranges in the display currency, a "sin dato" swatch, the favourite stroke, and one hint line while no furnished filter is set: "Los amoblados suelen costar más por m²".
+
+Interaction:
+- `onMouseMove`: pick the feature nearest to the pointer among `e.features`. Write to the store only when the key changes (`{ locKey, listingId: null, source: 'map' }`). When `e.features` is empty and the hover source is `map`, clear it.
+- `onMouseLeave` and `onMouseOut` both clear the hover when its source is `map`. `onMouseOut` is needed because react-map-gl does not fire `mouseleave` when the pointer leaves the canvas over a marker.
+- `onClick`: a location with one listing sets `id`; a location with several sets `loc` and clears `id`. A click on empty map does nothing, so the selection persists.
+- `useMapHighlight`:
+  - Sets `hover` and `selected` feature-state on the previous and next keys.
+  - **Hover never moves the camera,** whatever its source.
+  - On selection, pan with `easeTo({ center })` at the current zoom, and only when the marker is outside the padded viewport.
+  - When a group panel opens and the zoom is below 14, ease to zoom 14.
+  - Durations are 0 under `prefers-reduced-motion`.
+- Docked map (table view): `fitBounds(boundsOf(visible), { padding: 24, maxZoom: 15, duration: 0 })` on entering table view and, debounced 200 ms, whenever `visible` changes. Every row's marker is therefore on screen and hovering a row only adds the ring.
+- `HoverPopup`: `<Popup closeButton={false} closeOnClick={false} offset={12} maxWidth="280px" className="listing-popup">` with **no `anchor` prop**, so MapLibre keeps it inside the map container.
+  - Hover from the map, one listing: price in the display currency, original price, bedrooms, bathrooms, m², price per m², badges, and the cover in a fixed 160×100 box with a skeleton (the `<img>` mounts after 250 ms of hover, so the popup never changes size).
+  - Hover from the map, a group: "N propiedades en este punto", price range, first 5 rows, "+N más · clic para ver".
+  - Hover from the list or the table: a compact one-line label (price, plus "1 de N" for a group), no thumbnail. The row already shows the data.
+
+Co-located listings (up to 18):
+- **Shown** as one larger circle with a count label, coloured by the median of its visible members.
+- **Hovered:** the group popup appears and every row of that location is highlighted.
+- **Selected:** the side panel shows `GroupPanel` (sorted compact cards). Choosing one opens `DetailPanel` with a "‹ N en esta ubicación" back link and a "k de N" pager. The location keeps its ring throughout.
+
+Test hook (`app/testHook.ts`, installed when `import.meta.env.DEV || import.meta.env.VITE_USE_MOCKS === '1'`):
+```ts
+window.__test = {
+  map,                                         // the MapLibre instance
+  whenIdle(): Promise<void>,                   // resolves when loaded and not moving
+  featureCount(): Promise<number>,             // (await map.getSource('locations').getData()).features.length
+  screenPoint(locKey): { x: number; y: number } | null,  // PAGE coordinates (canvas rect + map.project)
+  hoverLocation(locKey): void,                 // synthetic mousemove on the canvas
+  clickLocation(locKey): void,                 // synthetic mousedown, mouseup, click
+  failNextWrite(): void,                       // mock mode only
+};
+```
+
+### 4.7 Table view with docked map (`features/table/`)
+
+Desktop grid in `AppShell`:
+- Map view: `"filters filters" / "main side"`.
+- Table view: `"filters filters" / "table dock" / "table side"`.
+- Columns `1fr 420px`; dock row 320 px.
+
+Table setup:
+```ts
+const features = tableFeatures({ rowSortingFeature });
+const columnHelper = createColumnHelper<typeof features, Listing>();
+const table = useTable({
+  features, columns, data: sorted, getRowId: (row) => row.id,
+  manualSorting: true,
+  state: { sorting },
+  onSortingChange,
+});
+```
+- `sorting` maps to the URL `sort` key.
+- Rows are virtualized with `useVirtualizer` (fixed 36 px rows, overscan 10), following the official v9 virtualized-rows example.
+- Columns (fixed in v1):
+  - status icon;
+  - Precio (display currency, original in muted text when different);
+  - $/m², Dorm., Baños, m², Amoblado;
+  - Publicado ("3 días", "~2 años", "visto hace 5 días", or "sin fecha");
+  - Δ precio;
+  - Título (truncated);
+  - actions (comparar, abrir aviso).
+- No thumbnails in rows.
+
+Behaviour:
+- Row hover (through `useRowHover`) rings the marker on the docked map and shows the compact label. The map does not move.
+- Row click sets `id`. The side column shows `DetailPanel` below the docked map.
+- A marker click in the docked map selects the listing and `scrollToIndex` brings its row into view.
+
+### 4.8 Filters (`domain/filters.ts`, `features/filters/`)
+
+Slider drags update local state and commit on release.
+
+| Filter (URL key) | Control | Default | Exact semantics |
+|---|---|---|---|
+| Texto (`q`) | search input | empty | Case- and accent-insensitive; every whitespace-separated term must appear in `title`, or the text equals the id. |
+| Precio (`pmin`, `pmax`) | range slider + inputs + mini histogram | open | Compared with `price_clp` when `cur=clp`, `price_uf` when `cur=uf`; inclusive. Null converted prices are excluded once a bound is set. Switching `cur` converts the bounds with today's UF and rounds them to the slider step (50.000 CLP or 0,5 UF). |
+| Dormitorios (`beds`) | chips 1, 2, 3, 4, 5+ (multi) | none | `bedrooms` in the set; 5+ means >= 5. |
+| Baños (`baths`) | 1+, 2+, 3+, 4+ (single) | any | `bathrooms >= n`; nulls excluded when set. |
+| Superficie (`amin`, `amax`) | range slider | open | On `area_m2`; rows without area are excluded only when a bound is set. |
+| Precio/m² (`ppmin`, `ppmax`) | range slider | open | Display currency per m²; nulls excluded when set. |
+| Amoblado (`furn`) | any / sí / no | any | `furnished` true or false. |
+| Publicado (`age`) | any, 3, 7, 30, 90 días | any | `listed_date_source != 'unknown'` and `days_on_market <= n`. The control shows "N sin fecha" for the listings it excludes. |
+| Bajó de precio (`drop`, `dropmin`) | switch + mínimo 1 / 5 / 10 % | off, 1 | `drop_from_peak_pct <= -dropmin`. The control shows its match count. While no listing has `price_change_count > 0`, it is disabled with the hint "Aún no hay cambios de precio registrados". Milestone 16. |
+| Mis marcas (`mine`) | default / favoritos / con nota / descartados / todo | default | See below. Milestone 13. |
+| Datos atípicos (`outl`) | switch | off | Off excludes listings with any quality flag. |
+
+`mine` semantics:
+- `default`: active listings that are not discarded.
+- `favoritos`: status favourite, whether active or delisted.
+- `con nota`: non-empty note, whether active or delisted.
+- `descartados`: discarded and still active.
+- `todo`: every active listing plus delisted favourites and noted listings.
+- Delisted listings are muted on the map and carry the badge "No visto desde dd-mm". The copy makes no claim about why.
+
+Outlier handling (`domain/quality.ts`):
+- A listing is flagged when any of these holds: `bedrooms > 10`, `bathrooms > 10`, `area_m2 > 2000`, `area_m2 < 15`, `price_uf > 1000`, `price_uf_per_m2 < 0.05`, `price_uf_per_m2 > 3`.
+- Flagged listings are excluded by default from results, statistics and colour breaks. The count line shows "N atípicos ocultos · ver".
+- Slider domains are the p1 to p99 of unflagged active listings; the top stop means "sin tope".
+- Mini histograms behind sliders are plain CSS bars over the set filtered by all the other filters.
+
+Bar extras: active-filter chips with remove buttons, "Limpiar filtros" (keeps `cur`, `v`, `color`), a live count "1.234 de 1.995" in an `aria-live="polite"` region.
+
+### 4.9 Detail panel (`features/detail/DetailPanel.tsx`)
+
+Renders immediately from the cached row. Contents, top to bottom:
+1. Header: back or close; "k / N" with previous and next in `sorted`; favourite and discard (milestone 13); compare (milestone 15); "Ver aviso" (`target="_blank" rel="noopener noreferrer"`).
+2. Cover (`CoverImage`, 16:10) with skeleton and a "Sin foto" placeholder.
+3. Title and id (monospace, copy button).
+4. Price block: large price in the display currency; "Publicado en UF 45,00 · UF del 04-12-2026: $41.467,45"; price per m².
+5. Badges:
+   - Amoblado.
+   - Nuevo (`listed_date_source != 'unknown'` and `days_on_market <= 3`).
+   - "Bajó 5,2 %" (when `drop_from_peak_pct <= -1`).
+   - "No visto desde dd-mm".
+   - Dato atípico, with its reason.
+6. Facts grid:
+   - bedrooms, bathrooms, useful and total area;
+   - publication ("~01-dic" with its source, or "Sin fecha · visto desde 04-12-2026 (≥ N días)");
+   - last seen.
+7. "N propiedades en esta ubicación" link when the location has more than one.
+8. `PriceHistory` (milestone 16):
+   - With `price_change_count >= 1`: a Recharts `Line type="stepAfter"` without animation in the display currency, the last point extended to today, and a change table (date, price, Δ %) below.
+   - Otherwise one text line and no chart: "Sin cambios de precio desde 04-12-2026 (seguimiento desde 04-12-2026)".
+   - `domain/priceSeries.ts` collapses consecutive versions with the same price and currency.
+9. `NoteEditor` (milestone 13).
+10. Footer: coordinates and "Ver en Google Maps".
+
+Edge cases:
+- The selected id is not in `visible` (filters changed): the panel stays with the notice "No coincide con los filtros actuales", "k / N" is hidden, and the ring is drawn only if the location still exists.
+- The selected id is not in `all` (stale link): "Esta propiedad ya no está disponible" with a close button. No extra request.
+
+### 4.10 Favourites, discard and notes (`data/userState.ts`)
+
+- `useUserState()` returns `Map<property_id, UserListingState>`.
+- `useSetListingState()` is one mutation with `scope: { id: 'user-state' }`, so all writes run in order.
+- Each write sends only the changed field (`status` or `note`). A status toggle and a note autosave therefore never overwrite each other.
+- Optimistic flow:
+  1. `onMutate` cancels the query, remembers the previous value of that one field and writes the patched map (pure helper `applyUserStatePatch`).
+  2. `onError` restores that field only if the cache still holds the optimistic value (`revertUserStatePatch`), and shows a toast with "Reintentar".
+  3. There is no refetch on success.
+- Favourite and discarded are mutually exclusive; setting one replaces the other.
+- Discarding removes the listing from the default view, shows a 5-second "Deshacer" toast, and closes the detail panel if it was showing that listing.
+- Notes autosave 800 ms after typing stops and on blur, with a "Guardando… / Guardado / Error" indicator.
+- Favourites get the favourite stroke on the map and a star icon in rows and cards.
+- The header menu has "Exportar notas (CSV)", built from the cached map.
+
+### 4.11 Comparator (`features/compare/`)
+
+- Add from a row, a card or the detail panel. Maximum 4; a fifth shows a toast.
+- `CompareTray` (sticky bottom bar when `cmp` has at least one id): chips with remove, "Comparar (n)" enabled from 2, "Vaciar".
+- `CompareDialog` (full-screen dialog, `cmpo=1`): one column per listing, labelled A to D.
+- Rows:
+  - cover;
+  - title and link;
+  - price (display and original);
+  - price per m²;
+  - bedrooms, bathrooms, useful and total area, furnished;
+  - days on market ("≥ N" when the date is unknown);
+  - price change (last change with date, and drop from peak);
+  - Ubicación (straight-line distance to A from `lib/geo.ts` haversine, "1,2 km", plus a Google Maps link);
+  - status;
+  - note (read-only).
+- "Ver en mapa" closes the dialog and runs `fitBounds` on the compared points. The `cmp-letters` layer shows A to D on the map while `cmp` is not empty.
+- `domain/compare.ts` marks the best value per row (lowest price and price per m², largest area) with bold text and a "mejor" tag, never colour alone.
+- An id that is not in `all` shows "Ya no disponible" with a remove button.
+
+### 4.12 Market analysis (`features/analysis/`, `domain/marketStats.ts`)
+
+- Map colouring by price per m² and the legend (4.6).
+- `AnalysisPanel` (side tab "Análisis"; shown in table view when nothing is selected), computed on `visible`:
+  - Stat cards:
+    - count;
+    - median and p25 to p75 of price, price per m² and area;
+    - median days on market among dated listings ("n con fecha");
+    - share furnished;
+    - share with a price drop (hidden while no price change exists).
+  - Histograms of price and of price per m² (24 bins over p1 to p99 plus an overflow bin), Recharts bars without animation.
+  - `SegmentTable`: rows are bedrooms (1, 2, 3, 4, 5+); column pairs are "Amoblado" and "Sin amoblar", each with n and the median price per m²; plus a total column. A cell with n < 15 is shown in muted text.
+- Medians are the headline numbers, because the data is skewed.
+- `segmentStats(listings, bedrooms, furnished)` is the shared pure function. The v1.1 per-listing market position will use it with the same bedrooms × furnished segment and the n < 15 fallback to bedrooms only.
+
+### 4.13 Login and session (`auth/`)
+
+- `lib/supabase.ts`: `createClient(env.supabaseUrl, env.publishableKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } })`.
+- `AuthProvider` uses `api.getSession()` and `api.onAuthChange()`; the callback only sets state. Status is `loading | signedOut | signedIn`.
+- `App.tsx` renders the shell skeleton, `LoginPage` or `AppShell`. There is no router.
+- `LoginPage`: `<input type="email" autocomplete="email">`, `<input type="password" autocomplete="current-password">`, submit with `api.signIn`. Errors are mapped to Spanish (wrong credentials, too many attempts, network). No sign-up or reset links.
+- Sign-out from the header menu calls `queryClient.clear()` and removes the cover-URL cache.
+- A failed token refresh ends signed out. The login page appears and the URL is untouched, so filters return after login.
+- `ApiError('forbidden')` shows a developer-oriented error ("Sin permisos: revisar grants y políticas").
+
+### 4.14 Signed picture URLs (`data/coverUrls.ts`)
+
+- After the listings load, collect every non-null `cover_path` in `all`.
+- Reuse cached entries that do not expire within 12 hours. Sign the rest with `api.signCoverUrls(paths, 604800)` in chunks of 500 (the server limit is 1,000 per request).
+- Keep one map `{ [path]: { url, expiresAt } }` in memory and in `localStorage` under `pi:cover-urls:v1:${import.meta.env.MODE}:${supabaseHost}`. The mode and host in the key keep mock and real data apart.
+- `useCoverUrl(path)` is a lookup in that map.
+- On an `<img>` error, drop the entry and re-sign that one path once.
+- The cache is removed on sign-out, because each URL gives 7-day access to its picture.
+- `lib/storage.ts` exports a storage wrapper with an in-memory fallback. It is injected, so no module under `domain/` or `lib/` touches `globalThis.localStorage` during unit tests.
+- Images load only where they are shown: the map-hover popup (after 250 ms), cards rendered by the virtualized list (`loading="lazy"`), the detail panel, the group panel and the comparator. Table rows have none.
+
+### 4.15 Formatting and language (`lib/format.ts`, `lib/dates.ts`, `i18n/es.ts`)
+
+- `LOCALE = 'es-CL'`; `<html lang="es-CL">`.
+- Formatters are built on `Intl.NumberFormat('es-CL', { useGrouping: 'always', ... })` plus a manual prefix. `style: 'currency'` with `CLF` is never used.
+
+| Function | Output |
+|---|---|
+| `formatClp(1866000)` | `$1.866.000` |
+| `formatUf(45, 'full')` | `UF 45,00` (always 2 decimals; detail and table) |
+| `formatUf(45.5, 'compact')` | `UF 45,5` (0 to 1 decimals; cards, chips, map labels) |
+| `formatUsd(3000)` | `US$3.000` (0 decimals) |
+| `formatCompactPrice(1866000, 'clp')` | `$1,9M` |
+| `formatArea(95)` | `95 m²` |
+| `formatPct(-5.2)` | `−5,2 %` |
+| `formatDate('2026-12-04')` | `04-12-2026` |
+| `formatDateShort('2026-12-04')` | `04-dic` |
+| `formatDistance(1234)` | `1,2 km` |
+
+- `formatPerM2` and `formatRelativeDays` complete the set.
+- Naive timestamps are parsed by hand into wall-clock parts, never with `new Date(string)`. "Now" and "today" always come from `rates.now_cl` and `rates.today_cl`.
+- All UI copy lives in `i18n/es.ts` as one typed object, in correct Spanish with accents ("Baños", "Análisis", "Bajó de precio", "atípicos", "ubicación", "Más", "Sí", "días", "Sup. útil"). Another language means another file of the same type and a different `LOCALE`.
+
+### 4.16 Loading, empty and error states
+
+| Situation | Behaviour |
+|---|---|
+| Session loading | Shell skeleton, no layout shift. |
+| Listings loading | Basemap visible with a "Cargando propiedades… 1.000 / 1.995" pill; skeleton rows. |
+| Listings error | `ErrorState` in the content area with message, "Reintentar" and collapsible details. |
+| No results | `EmptyState` "Ningún resultado con estos filtros" with "Limpiar filtros". |
+| Rates missing or `today_cl - uf_date > 3` | Banner; UF and USD listings show only their original price when there is no rate. |
+| `now_cl - last_sync_at > 36 h` | Header "Datos de hace N días" in the warning colour. |
+| No cover or image error | Neutral placeholder. |
+| No price changes yet | Text line instead of the chart; drop filter disabled with its hint; drop stat card hidden. |
+| Price history loading / error | Skeleton / inline retry. |
+| Mutation error | Field rollback and toast. |
+| WebGL2 unavailable or map error | Message in the map area; table view stays fully usable. |
+| Basemap unreachable | Fallback style; points still render; one toast. |
+| Offline | Banner. |
+
+### 4.17 Accessibility and keyboard
+
+- Everything the map shows is reachable through the list or the table. The map has `aria-label` and a skip link.
+- Landmarks: header, filters as a labelled search region, main, complementary side panel.
+- Both the card list and the table use the same pattern (`app/useGridKeyboard.ts`):
+  - The scroll container has `role="grid"`, `tabindex="0"` and `aria-activedescendant` pointing at the active row id.
+  - Rows are `role="row"` with `role="gridcell"` children; the card list is a one-column grid, so buttons inside cards are valid.
+  - The container handles Up, Down, Home, End, PageUp, PageDown and Enter.
+  - `virtualizer.scrollToIndex(index)` runs before the active row changes, so the referenced row is always in the DOM.
+  - Focus never sits on a virtualized row, so it is never lost on scroll.
+- Esc closes the top layer (dialog, sheet, then panel). After a panel closes, focus returns to the results container and the originating row is scrolled into view.
+- v1 keys are Up, Down, Home, End, PageUp, PageDown, Enter and Esc. Single-key shortcuts are v1.1 and will act only while focus is inside the results area or the panel.
+- The table header uses `aria-sort`; `aria-rowcount` and `aria-rowindex` are set on the grid and its rows.
+- State is never colour alone: badges carry text, favourites carry an icon, the legend carries ranges.
+- AA contrast, visible focus rings, `tabular-nums` for figures, 44 px touch targets on phone, `prefers-reduced-motion` respected.
+
+## 5. UX specification
+
+The wireframes show layout only. Copy comes from `i18n/es.ts`.
+
+### 5.1 Map view (desktop, 1440 px)
+
+```
++--------------------------------------------------------------------------------------------------+
+| Arriendos   [ Mapa | Tabla ]     UF hoy $41.467,45   Datos: hoy 08:12      [ CLP | UF ]   (menú) |
++--------------------------------------------------------------------------------------------------+
+| [Buscar título…] [Precio v] [Dorm 1 2 3 4 5+] [Baños v] [m² v] [$/m² v] [Amoblado v]             |
+| [Publicado v] [Bajó de precio] [Mis marcas v]                       1.234 de 1.995 · Limpiar     |
+| chips: Precio ≤ $2.000.000 x | 2–3 dorm x                           12 atípicos ocultos · ver    |
++-------------------------------------------------------------------+------------------------------+
+|                                                                   | [Lista] [Análisis]  Orden v  |
+|      o   o     o                                                  | +--------------------------+ |
+|   o     (8)        +-----------------------+                      | | [foto] $1.866.000  UF 45 | |
+|       o            | [foto] $1.866.000     |                      | | 2D · 2B · 70 m² · $26.657/m²|
+|          o   o     | UF 45 · 2D 2B 70 m²   |                      | | Hace 3 días  [Bajó 5 %]  | |
+|                    | $26.657/m² · Bajó 5 % |                      | | [*] [x] [+ comparar]     | |
+|                    +----------v------------+                      | +--------------------------+ |
+|                              (O)                                  | +--------------------------+ |
+|                                                                   | | [foto] $1.450.000        | |
+| +--------------------------------------------+                    | | 1D · 1B · 46 m² · sin fecha|
+| | Color: Precio/m² v                         |          [+]       | +--------------------------+ |
+| | [#]<0,33 [#]0,40 [#]0,47 [#]0,56 [#]>0,56  |          [-]       |  ...                         |
+| | UF/m²   [ ] sin dato   (O) favorito        |                    |                              |
+| +--------------------------------------------+  (c) OpenFreeMap   |                              |
++-------------------------------------------------------------------+------------------------------+
+| Comparar:  [A $1,9M x] [B UF 52 x]                              [ Comparar (2) ]  [ Vaciar ]     |
++--------------------------------------------------------------------------------------------------+
+```
+
+The popup opens above the marker by default and flips below or sideways near an edge.
+
+### 5.2 Table view (desktop)
+
+```
++--------------------------------------------------------------------------------------------------+
+| header and filter bar as above                                                                   |
++-------------------------------------------------------------------+------------------------------+
+|   | Precio v   | $/m²   | D | B | m²  | Amob | Publicado | Δ precio| docked map (320 px), fitted |
+|---+------------+--------+---+---+-----+------+-----------+---------| to the visible set          |
+| * | $1.866.000 | 26.657 | 2 | 2 |  70 | No   | 3 días    | −5,2 %  |      o   (O) $1.866.000  o   |
+|   |   UF 45,00 |        |   |   |     |      |           |         |   o          o               |
+|   | $1.450.000 | 31.521 | 1 | 1 |  46 | Sí   | ~2 años   |         +------------------------------+
+|>  | $2.300.000 | 20.909 | 3 | 2 | 110 | No   | sin fecha |         | [Análisis]                   |
+|   | ...        |        |   |   |     |      |           |         | 1.234 propiedades            |
+|   |                                                                | Mediana  $1.700.000          |
+|   |  (virtualized, 36 px rows, sticky header)                      | $/m²     $17.960             |
+|   |                                                                | [histograma precio]          |
+|   |                                                                | [tabla dormitorios × amoblado]|
++-------------------------------------------------------------------+------------------------------+
+```
+Hovering a row rings its marker and shows a one-line price label; the docked map does not move. When a row is selected, the lower right area shows the detail panel instead of the analysis.
+
+### 5.3 Detail panel (420 px)
+
+```
++----------------------------------------+
+| < Volver    12 / 1.234  [<] [>]    [X] |
+| [*] Favorito  [x] Descartar  [+] Comp. |
++----------------------------------------+
+| +------------------------------------+ |
+| |            cover 16:10             | |
+| +------------------------------------+ |
+| Departamento en Las Condes ...         |
+| MLC1525161537 [copiar]   [Ver aviso >] |
+|                                        |
+| $1.866.000 / mes                       |
+| Publicado en UF 45,00 · UF 04-12-2026  |
+| $26.657 / m²                           |
+| [Amoblado] [Nuevo] [Bajó 5,2 %]        |
+|                                        |
+| Dormitorios 2      Baños 2             |
+| Sup. útil 70 m²    Sup. total –        |
+| Publicado ~01-dic  Visto por últ. 04-dic|
+| Días en el mercado 3                   |
+| 8 propiedades en esta ubicación >      |
+|                                        |
+| Historial de precio                    |
+|  48 |____                              |
+|  45 |    |______________               |
+|     +--------------------- hoy         |
+|  02-dic  UF 45,00  −6,3 %              |
+|  04-nov  UF 48,00                      |
+|  (sin cambios: una línea de texto,     |
+|   sin gráfico)                         |
+|                                        |
+| Notas                        Guardado  |
+| [ textarea ........................ ]  |
+| -33.412345, -70.512345  Google Maps >  |
++----------------------------------------+
+```
+
+### 5.4 Comparator (full-screen dialog)
+
+```
++--------------------------------------------------------------------------------------------------+
+| Comparar 3 propiedades                                             [ Ver en mapa ]         [X]   |
++------------------+-------------------------+-------------------------+---------------------------+
+|                  | A  [cover]          [x] | B  [cover]          [x] | C  [cover]            [x] |
+| Título           | Depto Las Condes ... >  | Depto Vitacura ... >    | Depto Lo Barnechea ... >  |
+| Precio           | $1.866.000  (UF 45,00)  | $1.700.000   mejor      | $2.300.000  (US$2.240)    |
+| Precio / m²      | $26.657                 | $24.286                 | $20.909      mejor        |
+| Dormitorios      | 2                       | 2                       | 3                         |
+| Baños            | 2                       | 1                       | 2                         |
+| Sup. útil        | 70 m²                   | 70 m²                   | 110 m²       mejor        |
+| Sup. total       | –                       | 78 m²                   | 120 m²                    |
+| Amoblado         | No                      | Sí                      | No                        |
+| Días en mercado  | 3                       | 41                      | ≥ 12                      |
+| Cambio de precio | −5,2 % (02-dic)         | Sin cambios             | +2,0 % (20-nov)           |
+| Ubicación        | – · Google Maps >       | a 1,2 km de A · Maps >  | a 3,4 km de A · Maps >    |
+| Mi estado        | Favorito                | –                       | –                         |
+| Nota             | "Visitar sábado"        | –                       | –                         |
++------------------+-------------------------+-------------------------+---------------------------+
+```
+
+### 5.5 Phone (below 768 px)
+
+```
++--------------------------+   +--------------------------+   +--------------------------+
+| Arriendos  [Mapa|Lista]  |   | Arriendos  [Mapa|Lista]  |   | < Volver            [X]  |
+| [Filtros (3)]    [menú]  |   | [Filtros (3)]    [menú]  |   | +----------------------+ |
++--------------------------+   +--------------------------+   | |      cover 16:10     | |
+|                          |   |                          |   | +----------------------+ |
+|          mapa            |   |          mapa            |   | $1.866.000 / mes         |
+|    o   (8)    o          |   |          (O)             |   | UF 45,00 · $26.657/m²    |
+|        o                 |   | +----------------------+ |   | 2D · 2B · 70 m²          |
+|                          |   | | [foto] $1.866.000    | |   | ...                      |
+|   [leyenda compacta]     |   | | 2D · 2B · 70 m²    > | |   | (detalle a pantalla      |
++--------------------------+   | +----------------------+ |   |  completa, scroll propio)|
+| 1.234 resultados · Lista |   +--------------------------+   |                          |
++--------------------------+   | 1.234 resultados · Lista |   +--------------------------+
+```
+- `PhoneShell` has a [Mapa | Lista] toggle; each view is full-screen. There is no table on phone (`v=table` renders the list) and no draggable sheet.
+- Map: a fixed footer bar ("1.234 resultados · Lista"). No hover; a tap selects.
+- Tapping a marker shows `PhoneMapCard`, a fixed card above the footer. For a group it reads "8 propiedades aquí · Ver" and opens `GroupPanel` in a full-screen sheet.
+- Tapping a card, on the map or in the list, opens `DetailPanel` in a full-screen shadcn `Sheet` (`side="bottom"`, `h-dvh`, its own scroll). Back or X closes it.
+- Filters open as a full-screen `Sheet` with "Limpiar" and "Ver 1.234".
+- Polish milestone: the comparator scrolls horizontally with a sticky label column, and "Análisis" opens from the menu as a full-screen sheet.
+
+### 5.6 Interaction table
+
+| Element | Hover | Click or tap | Keyboard |
+|---|---|---|---|
+| Map marker, one listing | Ring on top, full popup at once, thumbnail after 250 ms, matching row highlighted (no list scrolling) | Select: detail in side panel, `id` in URL | Map focused: arrows pan, +/- zoom |
+| Map marker, several listings | Ring, group popup, all rows of that location highlighted | Group panel, `loc` in URL; zoom to 14 if below | Same |
+| Empty map | Clears map hover | Nothing (selection stays) | Esc closes the panel |
+| Pointer leaves the map | Clears map hover and popup | | |
+| List card (map view) | Marker ring and one-line label if the marker is on screen; **the map never moves** | Select; the map pans only if the marker is outside the padded viewport, zoom unchanged | Up/Down move the active card; Enter selects |
+| Table row | Ring and one-line label on the docked map; the map never moves | Select; detail below the docked map | Same plus Home/End, PageUp/PageDown |
+| Scrolling the list or table under a still pointer | Hover does not change | | |
+| Table header cell | | Toggle sort (asc, desc) | Enter or Space; `aria-sort` updates |
+| Group panel row | | Open detail, keeping `loc` | Up/Down, Enter; Esc back |
+| Detail panel | | Previous/next (URL replace), favourite, discard, compare, open listing | Esc closes |
+| Filter control | | Change, URL replace | Tab order |
+| Compare tray chip | | Remove; "Comparar" opens the dialog | Esc closes the dialog |
+
+### 5.7 Design brief for the interface
+
+> **Product.** A private, single-user tool for finding an apartment to rent in north-east Santiago: about 2,000 live listings on a map, in a table and in a side panel, with price history, personal marks and market statistics. The user is a data analyst who uses it daily on a desktop monitor and occasionally on a phone.
+>
+> **Direction.** Calm, dense, data-first. It should feel like a well-made analytical instrument, not a property portal and not a marketing page. No hero areas, no decorative illustration, no gradients, no card shadows beyond a hairline. The data is the interface.
+>
+> **Colour.** Neutral, slightly cool greys for all chrome. One restrained accent for interactive and selected states. Colour is otherwise reserved for data: the sequential scale on the map and legend, a single favourite colour, a muted treatment for delisted and discarded, and semantic colours only for price drop, price rise and warnings. Every state also has a text or icon cue. Light theme only. All colours are semantic tokens in Tailwind 4 `@theme` in `src/index.css`; components never use raw hex.
+>
+> **Typography.** One sans family with tabular numerals for every figure; a monospace only for ids. Base 13 px in dense areas, 12 px minimum, hierarchy by weight and size rather than colour. Prices are the most prominent text in any row, card or panel.
+>
+> **Density and layout.** 36 px table rows, 4 px spacing grid, a compact filter bar that never wraps to more than two lines at 1440 px, a fixed 420 px side panel, the map takes the rest. Borders are hairlines; radius is small and consistent.
+>
+> **Map.** Light, quiet basemap. Markers are small circles with a white stroke; the hovered or selected marker is larger with a dark ring and always on top. Popups are small, borderless cards with a soft shadow and a fixed-size photo box; they are styled in `features/map/map.css` with tokens, because Tailwind utilities cannot override MapLibre's own CSS.
+>
+> **States.** Design the loading skeletons, empty results, error, stale-data banner, missing photo, unknown publication date, "no price changes yet" and optimistic-save states with the same care as the main views.
+>
+> **Language and format.** Spanish (Chile) copy with correct accents, short labels, es-CL numbers ("$1.866.000", "UF 45,00", "70 m²").
+>
+> **Accessibility.** WCAG AA contrast, visible focus rings, 44 px touch targets on phone, reduced motion respected.
+>
+> **Deliverables.** Token set (colour, type scale, spacing, radius, shadow), the app shell at 1440×900 and 390×844, and specs for: filter bar, list card, table row, detail panel, popup, legend, compare dialog, badges, phone map card. Review the result against web design guidelines.
+
+## 6. Tooling and quality
+
+Version pins (exact in `package.json`, lockfile committed, npm, `"engines": {"node": "26.x"}`):
+
+| Area | Packages |
+|---|---|
+| Runtime | `react` 19.3.1, `react-dom` 19.3.1, `react-is` 19.3.1 (Recharts peer) |
+| Data | `@supabase/supabase-js` 2.120.0, `@tanstack/react-query` 5.108.4, `zod` 4.6.7 |
+| Map | `maplibre-gl` 6.20.0, `react-map-gl` 8.1.3 |
+| Table | `@tanstack/react-table` 9.3.1, `@tanstack/react-virtual` 3.14.32 |
+| State | `nuqs` 2.10.3, `zustand` 5.1.0 |
+| UI | `tailwindcss` 4.3.5, `@tailwindcss/vite` 4.3.5, `recharts` 3.11.3, `lucide-react` 1.87.0, `sonner` 2.0.8, shadcn CLI 4.24.0 through `npx` |
+| Build and checks | `vite` 8.4.1, `@vitejs/plugin-react` 6.3.1, `typescript` ~7.0.2, `@biomejs/biome` 2.6.10, `vitest` 5.1.2, `@playwright/test` 1.65.2, `@axe-core/playwright` 4.14.1, `@types/node` 26, `@types/react` 19 |
+
+Not installed: `vaul` (no shadcn `drawer`) and `next-themes`. The React Compiler stays off.
+
+Rules after any `npx shadcn add`:
+1. Diff `package.json`.
+2. Restore the pins with `npm install --save-exact recharts@3.11.3 react-is@19.3.1` (the `chart` item declares `recharts@3.8.0`).
+3. In `components/ui/sonner.tsx`, remove `next-themes`, pass `theme="light"`, and run `npm uninstall next-themes`.
+4. Run `npm run verify`.
+5. Never copy `baseUrl` from the shadcn docs.
+
+Scripts (`web/package.json`):
+
+| Script | Command |
+|---|---|
+| `dev` | `vite` |
+| `dev:mock` | `vite --mode mock` |
+| `build` | `tsc -b && vite build` |
+| `build:mock` | `tsc -b && vite build --mode mock` |
+| `preview` | `vite preview --port 4173` |
+| `typecheck` | `tsc -b` |
+| `check` | `biome check .` (CI uses `biome ci .`) |
+| `check:fix` | `biome check --write .` |
+| `test` | `vitest run` |
+| `e2e` | `playwright test` |
+| `fixtures` | `node scripts/make-fixtures.ts` |
+| `check:bundle` | `node scripts/check-bundle.mjs` |
+| `verify` | `npm run check && npm run typecheck && npm run test && npm run build && npm run check:bundle` |
+
+Configuration that must be exactly right:
+- `vite.config.ts`: first line `/// <reference types="vitest/config" />`; `test: { environment: 'node', include: ['src/**/*.test.ts'] }`; an explicit `@` alias. Never set `envDir`, never call `loadEnv` with an empty prefix, never `define` environment values.
+- `playwright.config.ts`: `testDir: 'tests/e2e'`; `webServer` runs `npm run build:mock && npm run preview`; projects `desktop` (1440×900) and `phone` (Pixel-class viewport).
+- `tsconfig.app.json`: `strict`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`, `erasableSyntaxOnly`, `types: ["vite/client"]`, `paths` without `baseUrl`.
+- `tsconfig.node.json`: includes `vite.config.ts`, `playwright.config.ts`, `scripts/**/*.ts` and `tests/e2e/**/*.ts`, with `types: ["node"]`, `allowImportingTsExtensions`, `noEmit`.
+- `biome.json`:
+  - `vcs: { enabled: true, clientKind: "git", useIgnoreFile: true }`.
+  - `files.includes: ["**", "!src/components/ui/**", "!src/mocks/fixtures/**", "!dist/**", "!playwright-report/**", "!test-results/**"]`.
+  - Formatter `lineEnding: "lf"`; `css.parser.tailwindDirectives: true`.
+  - Recommended rules plus the a11y group.
+  - One global `noRestrictedImports` rule for the boundaries in 4.1, with `overrides` entries that re-declare the rule with a reduced path list for the allowed files.
+- `scripts/make-fixtures.ts` is self-contained: it imports only npm packages, never `src/` modules. The unit test `data/schema.test.ts` checks that the generated fixtures parse.
+- `scripts/check-bundle.mjs` scans `dist/` and fails on `sb_secret_`, `postgres://`, `postgresql://` or `service_role`.
+
+Unit tests (Vitest, `environment: 'node'`, pure functions only), each written in the milestone of the feature that uses the module:
+- `api/paging`: 1,995 rows in two pages, de-duplication, a failing page, a count mismatch with one retry.
+- `data/schema`: fixture rows parse; malformed rows are rejected; an `unknown` date row parses with null `days_on_market`.
+- `domain/filters`: every row of the filter table, including nulls, bounds, unknown dates excluded by `age`, discarded hidden by default, delisted favourites under `favoritos`.
+- `domain/quality`: each threshold.
+- `domain/locations`: an 18-member group, key stability, medians, omitted properties.
+- `domain/colorScale`: breaks, tied quantiles collapsed, expression shape, no-data branch.
+- `domain/marketStats`: quantiles, histogram overflow bin, empty set, `segmentStats` with the n < 15 fallback.
+- `domain/sort`: nulls last in both directions, stability.
+- `domain/compare`: best-value marking.
+- `domain/priceSeries`: collapsing non-price versions.
+- `lib/format` and `lib/dates`: exact expected strings, naive timestamp parsing, day differences.
+- `lib/geo`: haversine.
+- `state/urlState`: parser round trips, defaults, `historyModeForSelection`.
+- `data/userState`: `applyUserStatePatch`, `revertUserStatePatch`.
+- `data/coverUrls`: reuse, expiry, chunking (pure part, with an injected storage).
+
+Mock mode:
+- `.env.mock` sets `VITE_USE_MOCKS=1`. `loadApi()` then imports `mockApi.ts`; supabase-js is not loaded at all.
+- Fixtures: 1,200 synthetic listings from a seeded generator. No real data is committed. They include:
+  - groups of 18 and 12, and all three currencies;
+  - the known outliers, missing areas and bathrooms;
+  - 40 listings with 2 to 4 price versions, including one that dropped and then rose;
+  - 30 undated listings first seen on the tracking start date;
+  - 20 delisted listings, 3 of them favourites.
+
+E2E (Playwright, run locally against mock mode; not in CI in v1):
+- `tests/e2e/helpers.ts` routes the OpenFreeMap style to `assets/blank-style.json` (same `glyphs` template) and font requests to `assets/fonts/`, so runs are deterministic and offline. The two glyph files (0-255 for Noto Sans Regular and Bold, OFL) are downloaded once at setup and committed.
+- Marker interaction uses real pointer events at `await page.evaluate(() => __test.screenPoint(key))` after `__test.whenIdle()`.
+- Specs:
+
+| Spec | Milestone | Asserts |
+|---|---|---|
+| `smoke` | 4 | The page renders with no console errors. |
+| `auth` | 6 | Wrong password error, login, reload keeps the session, logout. |
+| `data` | 7 | The count equals the fixture; `__test.featureCount()` equals the number of distinct locations. |
+| `map-hover` | 8 | Row hover sets feature-state `hover` and leaves `map.getCenter()` unchanged; a marker within 20 px of the top edge shows a popup whose box lies inside the map container; moving the pointer to the side panel removes the popup. |
+| `selection` | 8 | Marker click opens detail; the 18-group opens the group panel, a row opens detail, back returns; Back closes the panel in one step after several next clicks. |
+| `filters` | 10 | Filters change the count and the URL and survive reload; the list count equals the map feature count. |
+| `phone` | 11 | Toggle, marker tap, card, full-screen detail, filter sheet. |
+| `table` | 12 | Docked map fitted, sort, `aria-sort`, keyboard Up/Down/Enter. |
+| `user-state` | 13 | Optimistic favourite; rollback on a forced error; a note autosave followed by a status toggle keeps both; a delisted favourite shows under "favoritos". |
+| `compare` | 15 | Two listings, the distance row, "Ver en mapa". |
+| `price-history` | 16 | The chart appears for a multi-version fixture and the text line for a single-version one; the drop filter count matches. |
+| `a11y` | 17 | axe scan with no serious or critical violations. |
+
+- Screenshots are saved as artifacts; no pixel-diff assertions.
+
+CI (`.github/workflows/web-ci.yml`):
+- Triggers: `push` and `pull_request` with `paths: ['web/**', '.github/workflows/web-ci.yml']`; `defaults.run.working-directory: web`.
+- Steps: `actions/checkout@v7`; `actions/setup-node@v7` (`node-version-file: web/.nvmrc`, npm cache on `web/package-lock.json`); `npm ci`; `npx biome ci .`; `npm run typecheck`; `npm run test`; `npm run build`; `npm run check:bundle`.
+- E2E joins CI later, first behind `workflow_dispatch`, once it has been stable locally.
+
+How the work is verified:
+1. `npm run verify` after each change set.
+2. `npm run e2e` for the specs of the current and earlier milestones.
+3. `npm run dev:mock` in the background, driven with Playwright:
+   - log in with the mock credentials and take an accessibility snapshot;
+   - call `__test.whenIdle()`;
+   - hover and click markers with `__test.hoverLocation(key)` and `__test.clickLocation(key)`, or with the coordinate tools when the browser runs with `--caps=vision`;
+   - read feature-state with evaluate and check console messages;
+   - take screenshots at 1440×900 and 390×844.
+4. Run the web-design-guidelines review on changed UI files.
+5. Real-data checks need the user: they log in at `npm run dev` or on the production URL and confirm the milestone check.
+
+Project conventions outline (repo root, about 170 lines):
+1. What this repo is; the two halves (Python pipeline at root, web app in `web/`).
+2. Commands for each half.
+3. Conventions:
+   - English code, identifiers and comments; Spanish UI copy only in `web/src/i18n/es.ts`. The wireframes in the design are layout sketches, not copy.
+   - Python: `logging`, never `print`; pipeline tables in `database.py`; web-only objects in `sql/migrations`.
+   - Timestamps are naive Chile time; "now" and "today" come from `current_rates_v`.
+   - Row fields keep SQL names; domain logic is pure functions in `web/src/domain` with tests; the import boundaries of 4.1.
+   - A milestone may only use data contracts that are already delivered.
+4. Database rules:
+   - Never read or print `.env`. Ask before any DDL or DML.
+   - Changes only through a new `sql/migrations/NNN_*.sql`, then `python migrate.py` and `python verify_db.py`.
+   - Do not run `migrate.py` while "Daily sync" is running.
+   - Every new table or view needs explicit grants plus RLS; never `FORCE ROW LEVEL SECURITY`.
+   - Every new function gets `revoke execute ... from public, anon, authenticated` and an explicit grant only if the app calls it.
+   - A view change needs drop + create + grants.
+5. Secrets: only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` reach `web/`; never set `envDir`; `check:bundle` must pass.
+6. Version pins (the table above); read the current docs before using MapLibre, react-map-gl, TanStack Table, nuqs, Vitest or Recharts APIs; the shadcn rules above.
+7. API pitfalls:
+   - **MapLibre 6:** named or namespace imports only; `setWorkerUrl` with `?worker&url`; import `maplibre-gl/dist/maplibre-gl.css`; popup styling in `map.css`, not Tailwind classes; `setData(data)` with one argument; WebGL2 only; feature-state works in paint but not layout properties; string ids need `promoteId`; counts come from `getData()`, never `querySourceFeatures`; `step` stops must be strictly ascending.
+   - **react-map-gl:** import from `react-map-gl/maplibre`; pass `mapLib`; memoize `data`; never one `<Marker>` per listing; no `anchor` on the hover popup; handle `onMouseOut`.
+   - **TanStack Table 9:** `useTable`, `features`, `sortFn`, no destructuring of row/cell/column methods, `createColumnHelper<typeof features, T>()`; ignore any v8 snippet.
+   - **Tailwind 4:** `@import "tailwindcss"`, tokens in `@theme`, no `tailwind.config.js`; unlayered third-party CSS beats utilities.
+   - **TypeScript 7:** no `baseUrl`, explicit `types`, no compiler API; `npm run typecheck` is the source of truth, not editor diagnostics.
+   - **Supabase:** 1,000-row cap, so always page through `fetchAllPages`; `.range()` is sent as `offset` and `limit` and the count arrives in `Content-Range`; `createSignedUrls` takes at most 1,000 paths and returns per-item errors; upserts send only the changed columns; no Supabase calls inside `onAuthStateChange`.
+   - **nuqs:** adapter `nuqs/adapters/react`; `limitUrlUpdates`, not `throttleMs`; history mode per call.
+   - **Zustand 5:** `useShallow` for object selectors.
+   - **Vitest:** `include` is limited to `src/**/*.test.ts`; never touch `globalThis.localStorage` in `domain/` or `lib/`.
+8. Verification routine (as above) and "commit only when asked".
+9. Design system pointer: the tokens file and the design brief.
+
+`web/README.md` (owner runbook, about 60 lines):
+1. The six commands: `npm ci`, `npm run dev`, `npm run dev:mock`, `npm run verify`, `python migrate.py --status`, `python verify_db.py`.
+2. Troubleshooting table:
+   - "Sin permisos" (42501): run `verify_db.py`.
+   - Rates banner: check the last "Daily sync" log.
+   - A dropped-rows count above 0 in the footer: a view column changed.
+   - Empty map: WebGL or basemap.
+   - "Build skipped" on Vercel: expected for Python-only commits.
+3. The "add a column end to end" checklist: new migration (drop view, create view, grants), `schema.ts`, fixtures, `verify_db.py`.
+4. Updating Node (`winget upgrade OpenJS.NodeJS.LTS`) and dependencies (`npm outdated`, one package group at a time, `npm run verify`).
+5. Backups: `python export_user_state.py`.
+
+## 7. Deployment (Vercel Hobby; repository on a personal GitHub account)
+
+`web/vercel.json`:
+```json
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "ignoreCommand": "git diff --quiet ${VERCEL_GIT_PREVIOUS_SHA:-HEAD^} HEAD -- .",
+  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }],
+  "headers": [
+    { "source": "/assets/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ] }
+  ]
+}
+```
+
+- **Python-only commits:** the ignore command runs inside `web/`. No change under `web/` exits 0 and the build is cancelled; a change, or a git error from the shallow clone, is non-zero and builds. The daily sync does not commit.
+- **Switching host:** nothing in `src/` is host-specific. Cloudflare needs a `web/wrangler.jsonc` with a static-assets block (SPA fallback), build watch path `web/**` and the same two variables; details to confirm at that time.
+
+Steps the user does by hand, in this order:
+
+| When | Where | Step |
+|---|---|---|
+| Milestone 1 | Supabase, Authentication, Sign In / Providers | Turn off "Allow new users to sign up"; confirm "Allow anonymous sign-ins" is off. |
+| Milestone 1 | Supabase, Authentication, Users | "Add user", email plus a long random password, "Auto Confirm User" on. |
+| Milestone 1 | Supabase, Settings, API Keys | Copy the project URL and the publishable key (`sb_publishable_...`) into `web/.env.local` as `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. |
+| Milestone 4 | Windows | `winget install OpenJS.NodeJS.LTS`, open a new terminal, `node -v` (26.x). |
+| Milestone 5 | Vercel | New project from the GitHub repo; Framework Vite; Root Directory `web`; Node 26.x; add the two variables for Production and Preview; deploy. |
+| Milestone 5 | Vercel, Deployment Protection | Leave the default (previews behind Vercel Authentication, production open with the app's own login). |
+| Milestone 5 | Supabase, Authentication, URL Configuration | Site URL = the production URL; Redirect URLs = `http://localhost:5173/**` and the Vercel preview pattern. Not used by password login; set for completeness. |
+| Any | GitHub | Nothing new; `web-ci.yml` needs no secrets. |
+
+The rest: `vercel.json`, the workflow, and a post-deploy check through Playwright on the production URL (login page renders, no console errors).
+
+## 8. Implementation sequence
+
+Each milestone builds only the modules its feature uses, with their unit tests.
+
+**Phase 0: no Node needed**
+
+| # | Milestone | Concrete check | User action |
+|---|---|---|---|
+| 0 | Repo hygiene: `.gitattributes`, renormalize, root `.gitignore` additions | `git ls-files --eol` shows `i/lf` for every text file; `git status` is clean after the commit | Approve the renormalize commit |
+| 1 | Dashboard lockdown, before any grant | `curl -s "$URL/auth/v1/settings" -H "apikey: $KEY"` shows `"disable_signup":true` and `"anonymous_users":false`; `web/.env.local` exists and `git status` does not list it | The three Supabase steps in section 7 |
+| 2 | Pipeline: `database.py`, `exchange_rates.py`, `fetch_data.py`, the write-once date in `listing_details.py`, optional cache-control header | `python exchange_rates.py`, then `select currency, count(*), max(rate_date) from exchange_rates group by 1` shows CLF and USD up to today; the next "Daily sync" run is green and its log shows the rates line after "Sync done" | Approve the run (DML) and the header change |
+| 3 | `migrate.py`, `verify_db.py`, `export_user_state.py`, `sql/README.md`, migrations 001 to 005 | `python migrate.py --status` lists 5 pending; after `python migrate.py`, `python verify_db.py` prints PASS for V1 to V7 (including the anon REST check) and `python verify_db.py --write-checks` prints PASS for V8; the next "Daily sync" run is green | Approve the DDL and the write checks |
+
+**Phase 1: base app**
+
+| # | Milestone | Concrete check | User action |
+|---|---|---|---|
+| 4 | Node and scaffold: Vite into a temporary folder merged into `web/` (so `.env.local` is kept), Tailwind 4, shadcn init, Biome, Vitest, Playwright, stub tokens, `web/README.md`, `web-ci.yml`, one unit test (`lib/format`), `smoke` spec | `npm run verify` is green; `npm run e2e` passes `smoke`; the lockfile contains `@rolldown/binding-linux-x64-gnu` and `@typescript/typescript-linux-x64`; CI is green on push | Install Node; approve `npm` installs; register the Playwright |
+| 5 | Walking skeleton on real data, deployed: `lib/env`, `lib/supabase`, `api/types`, `api/paging`, `supabaseApi` (auth, rates, listing pages, sign), `AuthProvider`, `LoginPage`, `schema.ts`, an unstyled count and 50-row table, one signed cover, `vercel.json` | See the list below this table | Log in locally and on a phone; Vercel steps in section 7 |
+| 6 | Mock mode and URL skeleton: `make-fixtures.ts`, `mockApi` (auth, rates, listings, covers), `urlState.ts` with `v`, `id`, `loc`, `testHook.ts` | `npm run dev:mock` logs in with the demo user through Playwright; `auth` spec passes; `dist/` of a normal build contains no fixture data | |
+| 7 | Map base: worker, CSS, style with fallback, `locations` source, `loc-hit`, `loc-circles` (neutral colour), `loc-count`, `loc-price` | `data` spec passes; the real map shows about 1,400 markers; console is clean | Look at the map |
+| 8 | Hover and selection: `uiStore`, `useRowHover`, `useMapHighlight`, `HoverPopup`, `SidePanel` with `ResultsList`, `GroupPanel`, basic `DetailPanel`, all cover URLs, `useGridKeyboard` | `map-hover` and `selection` specs pass | Try hover and click |
+| 9 | Design direction on the real components: tokens in `index.css`, shell, card, popup, panel | Screenshots at 1440×900 and 390×844; web-design-guidelines review of the changed files | Approve the look |
+| 10 | Filters: `domain/filters`, `quality`, `sort`, filter URL keys, `FilterBar`, chips, outlier switch | `filters` spec passes; a copied URL reproduces the view | Try filters |
+| 11 | Minimal phone layout: `PhoneShell`, `PhoneMapCard`, detail and filter sheets | `phone` spec passes; it works on a real phone through the production URL | Try it on the phone |
+| 12 | Table view: `ListingsTable`, `columns`, docked map fitted to the visible set | `table` spec passes | Try the table |
+
+Milestone 5 checks:
+- The count equals `select count(*) from property_data where delisted_at is null`.
+- The network panel shows `ceil(count / 1000)` range requests.
+- The responses carry `content-encoding`.
+- The cover request returns HTTP 200 and `storage.from('property-pictures').list()` returns nothing.
+- The production URL logs in from a phone.
+- A commit touching only a `.py` file shows a cancelled build.
+
+The base app is complete after milestone 12.
+
+**Phase 2: extras, in order of usefulness on today's data**
+
+| # | Milestone | Concrete check | User action |
+|---|---|---|---|
+| 13 | Favourites, discard, notes: `userState.ts`, `StatusButtons`, `NoteEditor`, `mine` filter, `fav` and `muted` map properties, marked-listing query, CSV export, mock methods | `user-state` spec passes; after a real favourite, `select * from user_listing_state` shows the row; a note then a favourite keeps both columns | Mark one favourite and write one note |
+| 14 | Market analysis: `colorScale`, `ppm2` colour mode, `MapLegend`, `marketStats`, `AnalysisPanel`, `tab` and `color` keys | The median price and median price per m² in the panel match a SQL `percentile_cont(0.5)` over the same filter | Compare one median |
+| 15 | Comparator: `compare.ts`, `geo.ts`, `CompareTray`, `CompareDialog`, `cmp-letters` layer | `compare` spec passes | |
+| 16 | Price history: `priceSeries.ts`, `PriceHistory`, drop badge, `drop` filter | `price-history` spec passes; on real data either a listing with `price_change_count >= 1` shows a chart that matches its history rows, or the disabled-filter hint shows | Open one changed listing, if any exist |
+
+**Phase 3**
+
+| # | Milestone | Concrete check | User action |
+|---|---|---|---|
+| 17 | Polish: `a11y` spec, full state pass (4.16), comparator and analysis on phone, design review of every view | `a11y` spec passes; the web-design-guidelines review has no open items; all specs pass together | Final look on desktop and phone |
+| 18 | v1.1 backlog (each item on request) | Per item | Decide |
+
+v1.1 backlog:
+- delisted layer with a 90-day window;
+- "Buscar en esta zona";
+- `price` and `age` colour modes;
+- 7-day and 30-day drop windows;
+- scatter plot;
+- per-listing market position;
+- comparator sparklines;
+- column visibility menu;
+- single-key shortcuts;
+- edge arrow for an off-screen hovered listing;
+- CSP header;
+- thumbnails;
+- `details_checked_at`;
+- E2E in CI.
+
+Milestones 0 to 3 can start immediately.
+
+## 9. Risks and open questions
+
+Risks:
+- **Strict storage policy.** The operation names and the helper are verified, but the policy has not been exercised. Milestone 5 tests it; the fallback is migration 006 (2.6).
+- **Single trusted user.** Read policies are `using (true)` for `authenticated`. This holds only while sign-ups stay off; anonymous sessions are blocked by policy either way. `verify_db.py` re-checks the setting on every run. If a second person is ever added, switch to an allow-list table of user ids.
+- **Objects created by another role.** The defaults of `supabase_admin` in `public` still auto-grant to `anon` and `authenticated`, and cannot be changed by `postgres`. V1 and V2 fail on any unexpected relation, which catches a table created through a dashboard feature.
+- **Delisting flaps.** 202 listings were marked delisted by reruns on the first day, and the pipeline reactivates a listing when it reappears. The app therefore says "No visto desde" and keeps favourites and notes visible.
+- **Unknown listing ages.** About half the active listings are undated until the backfill finishes; after that, about 0.5% stay undated. A listing that enters the data only because the search filters were widened will be labelled `first_seen` with a fresh date unless its page gives one.
+- **Approximate ages.** `published_date_approx` is coarse ("hace 2 años" becomes 730 days). The UI marks approximate values with "~".
+- **No price history yet.** Drop features can only be checked on real data after some daily runs. The mock fixtures cover them, and the empty states are designed.
+- **Young library majors.** MapLibre 6, Table 9, Vitest 5 and TypeScript 7 are newer than most training data. The mitigations are the notes on pitfalls, the current docs, the early walking skeleton and E2E.
+- **TypeScript 7.** If any tool misbehaves, pin `typescript@~6.0.3`; the tsconfig is valid for both.
+- **OpenFreeMap has no SLA.** The fallback style keeps points visible. Self-hosted PMTiles is the long-term option.
+- **Egress.** A full load is about 1.6 MB of JSON before compression; covers are about 100 kB each and load in list cards. Watch the Supabase usage page in the first week; dropping card thumbnails is the first lever.
+- **E2E is local only.** A regression in map interaction is caught when somebody runs `npm run e2e`, not by CI.
+- **Free-plan pausing.** The daily sync keeps the project active. A week of failed runs could pause it and take the app down with it.
+- **`migrate.py` locks.** DDL waits at most 5 s for a lock and then fails cleanly; rerun it outside the sync window.
+
+Open questions for the user:
+1. Confirm hosting (Vercel Hobby, non-commercial) and that the GitHub repo is under a personal account.
+2. Confirm Spanish UI.
+3. Confirm the default sort: newest first, with undated listings last. The alternative is cheapest first.
+4. Are the outlier thresholds in 4.8 acceptable as a starting point?
+5. Should discarded listings also disappear from the statistics? The design says yes: statistics follow the visible set.
+6. Is "price drop" as "current price below the highest price ever seen" the wanted definition for the badge and filter?
+7. Is the pipeline tweak (long cache-control on cover uploads) approved?
+8. Which v1.1 items, if any, should move into version 1?
+9. Is light theme only acceptable for version 1?
+
+## Appendix A. Findings rejected or resolved differently
+
+| Finding | Decision | Why |
+|---|---|---|
+| UX: make the default sort independent of dates | Kept `listed_date.desc`, with unknown dates always last | With undated rows last, they no longer bury the new listings. Visited listings get a date 99.5% of the time, so coverage will be near complete after the backfill. Left as open question 3. |
+| Feasibility: make `mockFetch` follow the PostgREST and auth wire contracts | Not built; replaced by the `Api` seam the scope reviewer asked for | The two reviewers contradicted each other. An interface-level mock removes the protocol emulation and its risks. The wire facts are kept in the conventions, and the real protocol is proven in milestone 5. |
+| Feasibility: a custom three-height phone sheet with a drag handle | Not built; the UX reviewer's layout is used (full-screen views, fixed card, shadcn `Sheet`) | It needs no drag code and no gesture conflict with the map, and it matches the scope reviewer's "simplified" phone milestone. |
+| UX: fix the per-listing market position (major), against scope: defer it | Deferred to v1.1 with the corrected bedrooms × furnished segment recorded | It is not in the user's feature list. The confound itself is fixed in what ships: `SegmentTable` splits by furnished, and the legend carries the hint. |
+| Security: scripted `POST /auth/v1/signup` check | Replaced by `GET /auth/v1/settings` | The POST would create a junk user exactly when the check fails. The GET reports `disable_signup` and `anonymous_users` without side effects. |
+| Security: `details_checked_at` so picture-less listings are not revisited daily | Deferred to v1.1 | The data bug (date drift) is fixed by the write-once condition. The revisit costs one request per such listing per day and can still pick up a missing date. The column would need an `ALTER` on the core table and an entry in the `DATA_COLUMNS` exclusion list. |
+| Security: `price_history_v` returning both version-date and current-rate conversions | Only current-rate conversion is kept | One convention everywhere removes the disagreement between chart and badge, and removes the historical rate backfill. |
+| Security: mutation scope per listing (`'uls:' + property_id`) | One global scope `'user-state'` | Simpler and strictly ordered; a single user's writes are rare. |
+| UX: edge arrow pointing to an off-screen hovered listing | The reviewer's alternative, "nothing", is used; the arrow is in the v1.1 backlog | The table view always has the marker on screen; in map view a click pans. |
+| Scope: cut "roving tabindex with focus restoration" | Replaced by the `aria-activedescendant` grid pattern with the v1 keys | The UX reviewer showed roving tabindex breaks under virtualization. The replacement is one small hook. |
+| Feasibility: SwiftShader flags for CI | Not applied in v1 | E2E does not run in CI (scope finding). The flags are noted in Appendix B as the local fallback. |
+
+Every other blocker, major and minor finding is applied as described in the sections above.
+
+## Appendix B. Not verified; check these first
+
+| # | Assumption | How to check, and when |
+|---|---|---|
+| 1 | The strict storage policy lets `createSignedUrls` work | Milestone 5: sign one path, load the image (HTTP 200), and confirm `.list()` returns nothing. On failure apply migration 006. |
+| 2 | `alter default privileges for role postgres revoke execute on functions from public` is allowed for `postgres` on this project | Milestone 3: migration 001 applies and V4a passes. |
+| 3 | Revoking EXECUTE on `rls_auto_enable()` does not stop the event trigger | Milestone 3: migration 002 creates a table afterwards; V1 shows `relrowsecurity = t` for `user_listing_state`. |
+| 4 | `GET /auth/v1/settings` is reachable through the gateway with the publishable key | Milestone 1 curl. If it is blocked, check the two toggles by eye and try one manual sign-up from the browser console. |
+| 5 | Partial upsert through supabase-js keeps the other column (verified in PostgREST source, not end to end) | Milestone 3 V8 (SQL level) and milestone 13 (`user-state` spec plus one real note and favourite). |
+| 6 | The PostgREST gateway compresses JSON responses | Milestone 5: the network panel shows `content-encoding` and a transferred size well below 1.6 MB. |
+| 7 | The shadcn CLI, Vite 8 and Biome work in a TypeScript 7 project | Milestone 4: `npm run verify`. On failure pin `typescript@~6.0.3`. |
+| 8 | Biome reads `web/.gitignore` with the git root one level up, and the `noRestrictedImports` override shape is accepted | Milestone 4: `npx biome check .` on a file with a deliberate forbidden import must fail, and must not scan `dist/`. |
+| 9 | The lockfile generated on Windows contains the Linux optional packages | Milestone 4: search `package-lock.json` for the two names before the first push; regenerate from a clean state if missing. |
+| 10 | Node 26's Web Storage global does not disturb Vitest in the node environment | Milestone 4: the first unit test run. Storage is injected, so no test should touch the global. |
+| 11 | Synthetic mouse events on the MapLibre canvas trigger hover and click | Milestone 8: `__test.hoverLocation(key)` sets feature-state. Otherwise register the browser with `--caps=vision` and use `screenPoint`. |
+| 12 | Headless Chromium on the Windows machine provides WebGL2 | Milestone 7: the `data` spec. On `GPUInitializationError` add `--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`. |
+| 13 | `role="grid"` with `aria-activedescendant` on virtualized rows passes axe and reads well | Milestone 8 by snapshot, milestone 17 `a11y` spec. |
+| 14 | The popup's dynamic anchor keeps it inside the 420×320 docked map | Milestone 8: the `map-hover` edge assertion; repeat in table view at milestone 12. |
+| 15 | `Intl` in es-CL produces the exact strings in 4.15 | Milestone 4: `lib/format.test.ts` with the expected strings. |
+| 16 | The shadcn `chart` component written for Recharts 3.8.0 works with 3.11.3 | Milestone 14: `npm run verify` after restoring the pin, plus a look at the histograms. |
+| 17 | Vercel's ignore command behaves as documented on this repo's shallow clone | Milestone 5: a `.py`-only commit shows a cancelled build and a `web/` commit builds. |
+| 18 | `git add --renormalize .` changes line endings only | Milestone 0: `git diff --cached --stat` and `git diff --cached -w` (the second must be empty). |
+| 19 | The cache-control header is stored for raw-body uploads | Milestone 2: a HEAD request on a newly uploaded cover (through a signed URL) shows `max-age=31536000`. |
+| 20 | Queries over the pooler count as activity against free-plan pausing | Not checkable in advance; watch for Supabase's warning email. |
+
+### Critical Files for Implementation
+- C:/Users/c-wie/Python Projects/portal-inmobiliario/sql/migrations/003_views.sql
+- C:/Users/c-wie/Python Projects/portal-inmobiliario/sql/migrations/004_grants_and_policies.sql
+- C:/Users/c-wie/Python Projects/portal-inmobiliario/fetch_data.py
+- C:/Users/c-wie/Python Projects/portal-inmobiliario/web/src/api/types.ts
+- C:/Users/c-wie/Python Projects/portal-inmobiliario/web/src/features/map/ListingsMap.tsx
