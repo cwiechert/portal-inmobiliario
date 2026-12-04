@@ -24,6 +24,8 @@ export const DEFAULT_BOUNDS: [[number, number], [number, number]] = [
   [-70.45, -33.3],
 ];
 
+export const SEARCH_AREA_SOURCE = 'search-area';
+export const SEARCH_AREA_LAYER = 'search-area-outline';
 export const LOCATIONS_SOURCE = 'locations';
 export const CLUSTERS_LAYER = 'clusters';
 export const HIT_LAYER = 'loc-hit';
@@ -43,6 +45,18 @@ const MARKER = '#3d6b8c';
 const WHITE = '#ffffff';
 const BOLD = ['Noto Sans Bold'];
 const REGULAR = ['Noto Sans Regular'];
+
+/** The rectangle the pipeline searched: a dashed line under the markers. */
+export const searchAreaOutline: LayerProps = {
+  id: SEARCH_AREA_LAYER,
+  type: 'line',
+  paint: {
+    'line-color': INK,
+    'line-width': 1.5,
+    'line-opacity': 0.7,
+    'line-dasharray': [3, 2],
+  },
+};
 
 const clusters: LayerProps = {
   id: CLUSTERS_LAYER,

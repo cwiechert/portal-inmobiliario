@@ -136,6 +136,19 @@
 >       1,132 locations.
 >     - Interim layout until the side panel (milestone 8): the map on top, the selection and the
 >       paged table below.
+> 13. **Owner requests on 2026-12-04, built right after milestone 7:**
+>     - **Prices in pesos.** Every price is shown in CLP (`price_clp` of `listings_v`, converted
+>       with the day's UF or dollar). A listing published in UF or dollars keeps its published
+>       price next to it in small type; without a rate only the published price shows. The rule is
+>       `domain/price.ts` (`displayPrice`), rendered by `components/PriceText.tsx`. The CLP | UF
+>       switch of sections 4.5 and 5 (`cur` key) is not built unless the owner asks for it.
+>     - **Search area outline.** Each pipeline run saves the rectangle it searched in
+>       `search_runs` (defined in `database.py`, written by `scripts/fetch_data.py` in the same
+>       transaction as the listings; read access for `authenticated` in migration 007). The app
+>       reads the latest row (`api.fetchSearchArea`, `data/searchArea.ts`) and the map draws it
+>       as a dashed line under the markers (source `search-area`, layer `search-area-outline`),
+>       with a caption. The first view frames the area and every listing. No row yet, or a
+>       failed read, means no outline.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ListingRowSchema, parseRows, RatesSchema } from '@/data/schema';
-import { generateListings, MOCK_LISTING_COUNT, MOCK_RATES } from './generate';
+import { ListingRowSchema, parseRows, RatesSchema, SearchAreaSchema } from '@/data/schema';
+import { generateListings, MOCK_LISTING_COUNT, MOCK_RATES, MOCK_SEARCH_AREA } from './generate';
 
 const rows = generateListings();
 
@@ -12,6 +12,14 @@ describe('mock data', () => {
   it('parses with the same schemas as real data', () => {
     expect(parseRows(ListingRowSchema, rows)).toMatchObject({ dropped: 0 });
     expect(RatesSchema.parse(MOCK_RATES)).toEqual(MOCK_RATES);
+  });
+
+  it('has a search area that contains every listing', () => {
+    const area = SearchAreaSchema.parse(MOCK_SEARCH_AREA);
+    for (const row of rows) {
+      expect(row.lat > area.lat_min && row.lat < area.lat_max).toBe(true);
+      expect(row.lon > area.lon_min && row.lon < area.lon_max).toBe(true);
+    }
   });
 
   it('is the same on every run', () => {

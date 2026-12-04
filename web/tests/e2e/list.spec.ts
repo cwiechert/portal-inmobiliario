@@ -13,6 +13,17 @@ test('the table shows 100 listings per page and keeps the page in the URL', asyn
   await expect(pager.getByText('Page 1 of 12')).toBeVisible();
   await expect(pager.getByRole('button', { name: 'Previous' })).toBeDisabled();
 
+  // The page never scrolls sideways; on a phone the table scrolls inside its own box.
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+
+  // Prices are shown in pesos; a UF or dollar price keeps its published value next to it.
+  const firstPrice = table.locator('tbody tr').first().locator('td').nth(1);
+  await expect(firstPrice).toContainText('$1.285.491');
+  await expect(firstPrice).toContainText('UF 31,00');
+
   await pager.getByRole('button', { name: 'Next' }).click();
   await expect(page).toHaveURL(/\?p=2$/);
   await expect(table.locator('caption')).toContainText('Listings 101 to 200 of 1.180');

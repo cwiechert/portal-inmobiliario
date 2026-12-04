@@ -5,16 +5,19 @@ import { useApi } from '@/api';
 import { ApiError, type ApiErrorCode } from '@/api/types';
 import { ErrorBoundary } from '@/app/ErrorBoundary';
 import { useSession } from '@/auth/AuthProvider';
+import { PriceText } from '@/components/PriceText';
 import { useCoverUrl } from '@/data/coverUrls';
 import { useActiveListings } from '@/data/listings';
 import { useRates } from '@/data/rates';
-import type { ListingRow } from '@/data/schema';
+import type { ListingRow, SearchArea } from '@/data/schema';
+import { useSearchArea } from '@/data/searchArea';
 import {
   boundsOf,
   groupByLocation,
   type LocationGroup,
   toLocationCollection,
 } from '@/domain/locations';
+import { areaBounds, toAreaOutline, unionBounds } from '@/domain/searchArea';
 import { setCurrentMap } from '@/features/map/mapInstance';
 import { en } from '@/i18n/en';
 import {
@@ -22,7 +25,6 @@ import {
   formatCompactPrice,
   formatDate,
   formatInteger,
-  formatPrice,
   formatRate,
 } from '@/lib/format';
 import { clampPage, LIST_PAGE_SIZE, useUrlState } from '@/state/urlState';
@@ -97,8 +99,11 @@ function RatesLine() {
 
 function Listings() {
   const listings = useActiveListings();
+  // Asked for together with the listings, so the map can frame both from its first draw. If it
+  // cannot be read, the map simply has no outline.
+  const searchArea = useSearchArea();
 
-  if (listings.isPending) {
+  if (listings.isPending || searchArea.isPending) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
         {en.shell.loadingListings}
@@ -120,7 +125,13 @@ function Listings() {
     );
   }
 
-  return <ListingsView rows={listings.data.rows} dropped={listings.data.dropped} />;
+  return (
+    <ListingsView
+      rows={listings.data.rows}
+      dropped={listings.data.dropped}
+      searchArea={searchArea.data ?? null}
+    />
+  );
 }
 
 function priceLabel(lowestPriceClp: number, count: number): string {
@@ -128,19 +139,27 @@ function priceLabel(lowestPriceClp: number, count: number): string {
   return count > 1 ? en.map.from(price) : price;
 }
 
-function ListingsView({ rows, dropped }: { rows: ListingRow[]; dropped: number }) {
+function ListingsView(props: {
+  rows: ListingRow[];
+  dropped: number;
+  searchArea: SearchArea | null;
+}) {
+  const { rows, dropped, searchArea } = props;
   const { select } = useUrlState();
   // Derived once per load and shared by the map and the panels below.
-  const { byId, groupByKey, locations, bounds } = useMemo(() => {
+  const { byId, groupByKey, locations, dataBounds } = useMemo(() => {
     const groups = groupByLocation(rows);
     const byId = new Map(rows.map((row) => [row.id, row]));
     return {
       byId,
       groupByKey: new Map(groups.map((group) => [group.key, group])),
       locations: toLocationCollection(groups, byId, priceLabel),
-      bounds: boundsOf(groups),
+      dataBounds: boundsOf(groups),
     };
   }, [rows]);
+  const outline = useMemo(() => toAreaOutline(searchArea), [searchArea]);
+  // The first view shows the whole searched area and every listing.
+  const bounds = unionBounds(dataBounds, searchArea && areaBounds(searchArea));
 
   // One listing at the point opens it; several open the list of that location.
   const handleLocationClick = (key: string) => {
@@ -157,7 +176,7 @@ function ListingsView({ rows, dropped }: { rows: ListingRow[]; dropped: number }
     <>
       <section
         aria-label={en.map.label}
-        className="h-[60svh] min-h-80 overflow-hidden rounded-md border bg-muted"
+        className="relative h-[60svh] min-h-80 overflow-hidden rounded-md border bg-muted"
       >
         {/* If the map's code cannot be downloaded (connection lost, or a tab older than the last
             deployment), only this area shows a message; the rest of the app keeps working. */}
@@ -181,11 +200,17 @@ function ListingsView({ rows, dropped }: { rows: ListingRow[]; dropped: number }
           >
             <ListingsMap
               locations={locations}
+              searchArea={outline}
               bounds={bounds}
               onLocationClick={handleLocationClick}
             />
           </Suspense>
         </ErrorBoundary>
+        {searchArea && (
+          <p className="pointer-events-none absolute top-2 left-2 rounded bg-background/90 px-2 py-1 text-xs text-muted-foreground">
+            {en.map.searchArea}
+          </p>
+        )}
       </section>
       <p className="text-sm tabular-nums">
         <strong className="font-semibold">
@@ -233,12 +258,8 @@ function Selected(props: {
                   className="text-left underline"
                 >
                   {member.title ?? member.id}
-                  {member.price !== null && member.currency !== null && (
-                    <span className="tabular-nums">
-                      {' '}
-                      · {formatPrice(member.price, member.currency)}
-                    </span>
-                  )}
+                  {' · '}
+                  <PriceText listing={member} layout="inline" />
                 </button>
               </li>
             ))}
@@ -262,9 +283,9 @@ function Selected(props: {
           <Cover listing={listing} />
           <div className="flex flex-col gap-1 text-sm">
             <h2 className="font-semibold">{listing.title ?? listing.id}</h2>
-            {listing.price !== null && listing.currency !== null && (
-              <p className="tabular-nums">{formatPrice(listing.price, listing.currency)}</p>
-            )}
+            <p>
+              <PriceText listing={listing} layout="inline" />
+            </p>
             {listing.url && (
               <a href={listing.url} target="_blank" rel="noreferrer" className="underline">
                 {en.shell.openOnPortal}
@@ -326,66 +347,67 @@ function ListingsTable({ rows: allRows }: { rows: ListingRow[] }) {
   return (
     <div className="flex w-full max-w-5xl flex-col gap-3">
       <Pager page={page} pages={pages} onPage={setPage} />
-      <table className="w-full border-collapse text-left text-sm tabular-nums">
-        <caption className="pb-2 text-left text-muted-foreground">
-          {en.shell.rowRange(
-            formatInteger(rows.length === 0 ? 0 : start + 1),
-            formatInteger(start + rows.length),
-            formatInteger(allRows.length),
-          )}
-        </caption>
-        <thead>
-          <tr className="border-b">
-            <th scope="col" className="py-2 pr-4 font-medium">
-              {columns.listing}
-            </th>
-            <th scope="col" className="py-2 pr-4 text-right font-medium">
-              {columns.price}
-            </th>
-            <th scope="col" className="py-2 pr-4 text-right font-medium">
-              {columns.bedrooms}
-            </th>
-            <th scope="col" className="py-2 pr-4 text-right font-medium">
-              {columns.bathrooms}
-            </th>
-            <th scope="col" className="py-2 pr-4 text-right font-medium">
-              {columns.area}
-            </th>
-            <th scope="col" className="py-2 font-medium">
-              {columns.listed}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id} className="border-b">
-              <td className="max-w-md truncate py-1.5 pr-4">
-                <button
-                  type="button"
-                  aria-pressed={row.id === selectedId}
-                  onClick={() => select({ id: row.id, loc: null })}
-                  className="max-w-full truncate text-left underline aria-pressed:font-semibold"
-                >
-                  {row.title ?? row.id}
-                </button>
-              </td>
-              <td className="py-1.5 pr-4 text-right">
-                {row.price !== null && row.currency !== null
-                  ? formatPrice(row.price, row.currency)
-                  : missing}
-              </td>
-              <td className="py-1.5 pr-4 text-right">{row.bedrooms ?? missing}</td>
-              <td className="py-1.5 pr-4 text-right">{row.bathrooms ?? missing}</td>
-              <td className="py-1.5 pr-4 text-right">
-                {row.area_m2 !== null ? formatArea(row.area_m2) : missing}
-              </td>
-              <td className="py-1.5">
-                {row.listed_date !== null ? formatDate(row.listed_date) : missing}
-              </td>
+      {/* On a narrow screen the table scrolls sideways inside this box, not the whole page. */}
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse whitespace-nowrap text-left text-sm tabular-nums">
+          <caption className="pb-2 text-left text-muted-foreground">
+            {en.shell.rowRange(
+              formatInteger(rows.length === 0 ? 0 : start + 1),
+              formatInteger(start + rows.length),
+              formatInteger(allRows.length),
+            )}
+          </caption>
+          <thead>
+            <tr className="border-b">
+              <th scope="col" className="py-2 pr-4 font-medium">
+                {columns.listing}
+              </th>
+              <th scope="col" className="py-2 pr-4 text-right font-medium">
+                {columns.price}
+              </th>
+              <th scope="col" className="py-2 pr-4 text-right font-medium">
+                {columns.bedrooms}
+              </th>
+              <th scope="col" className="py-2 pr-4 text-right font-medium">
+                {columns.bathrooms}
+              </th>
+              <th scope="col" className="py-2 pr-4 text-right font-medium">
+                {columns.area}
+              </th>
+              <th scope="col" className="py-2 font-medium">
+                {columns.listed}
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id} className="border-b">
+                <td className="max-w-md truncate py-1.5 pr-4">
+                  <button
+                    type="button"
+                    aria-pressed={row.id === selectedId}
+                    onClick={() => select({ id: row.id, loc: null })}
+                    className="max-w-full truncate text-left underline aria-pressed:font-semibold"
+                  >
+                    {row.title ?? row.id}
+                  </button>
+                </td>
+                <td className="py-1.5 pr-4 text-right">
+                  <PriceText listing={row} layout="stacked" />
+                </td>
+                <td className="py-1.5 pr-4 text-right">{row.bedrooms ?? missing}</td>
+                <td className="py-1.5 pr-4 text-right">{row.bathrooms ?? missing}</td>
+                <td className="py-1.5 pr-4 text-right">
+                  {row.area_m2 !== null ? formatArea(row.area_m2) : missing}
+                </td>
+                <td className="py-1.5">
+                  {row.listed_date !== null ? formatDate(row.listed_date) : missing}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

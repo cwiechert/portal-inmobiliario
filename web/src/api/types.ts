@@ -38,6 +38,8 @@ export interface Api {
   /** Calls back on every sign-in, sign-out and token refresh. Returns the unsubscribe function. */
   onAuthChange(callback: (session: Session | null) => void): () => void;
   fetchRates(): Promise<unknown>;
+  /** The area the pipeline searched in its last run, or null before the first recorded run. */
+  fetchSearchArea(): Promise<unknown>;
   fetchActiveListingsPage: FetchPage;
   /** Signs storage paths; `url` is null for a path that could not be signed. */
   signCoverUrls(paths: string[], expiresInSeconds: number): Promise<SignedUrl[]>;

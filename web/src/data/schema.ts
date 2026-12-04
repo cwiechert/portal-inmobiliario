@@ -57,6 +57,17 @@ export const RatesSchema = z.object({
 export type Rates = z.infer<typeof RatesSchema>;
 export const RATES_COLUMNS = Object.keys(RatesSchema.shape).join(',');
 
+/** One row of search_runs: when the pipeline ran and the rectangle it searched. */
+export const SearchAreaSchema = z.object({
+  run_at: z.string(),
+  lat_min: z.number(),
+  lat_max: z.number(),
+  lon_min: z.number(),
+  lon_max: z.number(),
+});
+export type SearchArea = z.infer<typeof SearchAreaSchema>;
+export const SEARCH_AREA_COLUMNS = Object.keys(SearchAreaSchema.shape).join(',');
+
 /** Parses rows one by one. Invalid rows are dropped and counted, so one bad row hides nothing else. */
 export function parseRows<T>(
   schema: z.ZodType<T>,

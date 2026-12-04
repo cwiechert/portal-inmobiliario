@@ -1,6 +1,6 @@
 // The Api on top of Supabase. Every request runs as the signed-in user (role `authenticated`);
 // what it may read or write is decided by the grants and policies in sql/migrations/.
-import { LISTING_COLUMNS, RATES_COLUMNS } from '@/data/schema';
+import { LISTING_COLUMNS, RATES_COLUMNS, SEARCH_AREA_COLUMNS } from '@/data/schema';
 import {
   isAuthApiError,
   isAuthRetryableFetchError,
@@ -87,6 +87,19 @@ export const supabaseApi: Api = {
       .from('current_rates_v')
       .select(RATES_COLUMNS)
       .single();
+    if (error) {
+      throw fromDataError(error, status);
+    }
+    return data;
+  },
+
+  async fetchSearchArea() {
+    const { data, error, status } = await supabase
+      .from('search_runs')
+      .select(SEARCH_AREA_COLUMNS)
+      .order('run_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
     if (error) {
       throw fromDataError(error, status);
     }

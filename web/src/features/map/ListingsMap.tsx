@@ -9,6 +9,7 @@ import {
   Source,
 } from 'react-map-gl/maplibre';
 import type { Bounds, LocationCollection } from '@/domain/locations';
+import type { AreaOutline } from '@/domain/searchArea';
 import { en } from '@/i18n/en';
 import {
   CLUSTER_OPTIONS,
@@ -18,13 +19,17 @@ import {
   HIT_LAYER,
   LOCATION_LAYERS,
   LOCATIONS_SOURCE,
+  SEARCH_AREA_SOURCE,
   STYLE_URL,
+  searchAreaOutline,
 } from './layers';
 import { setCurrentMap } from './mapInstance';
 import './mapSetup';
 
 type Props = {
   locations: LocationCollection;
+  /** The outline of the area the pipeline searched; empty when it is not known. */
+  searchArea: AreaOutline;
   /** The area to show at first; the map does not follow later changes. */
   bounds: Bounds | null;
   onLocationClick: (key: string) => void;
@@ -36,7 +41,7 @@ function animationMs(): number {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 400;
 }
 
-export function ListingsMap({ locations, bounds, onLocationClick }: Props) {
+export function ListingsMap({ locations, searchArea, bounds, onLocationClick }: Props) {
   const [mapStyle, setMapStyle] = useState<MapProps['mapStyle']>(STYLE_URL);
   const [failed, setFailed] = useState(false);
   const [cursor, setCursor] = useState('');
@@ -122,6 +127,10 @@ export function ListingsMap({ locations, bounds, onLocationClick }: Props) {
       style={{ width: '100%', height: '100%' }}
     >
       <NavigationControl showCompass={false} position="top-right" />
+      {/* First, so its line is drawn under the markers. */}
+      <Source id={SEARCH_AREA_SOURCE} type="geojson" data={searchArea}>
+        <Layer {...searchAreaOutline} />
+      </Source>
       <Source
         id={LOCATIONS_SOURCE}
         type="geojson"

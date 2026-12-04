@@ -51,6 +51,7 @@ export const en = {
     notLoaded:
       'The map could not be loaded. Reload the page to try again. The table below still works.',
     from: (price: string) => `from ${price}`,
+    searchArea: 'Dashed line: the area the pipeline searches',
   },
   errors: {
     invalid_credentials: 'Wrong email or password.',

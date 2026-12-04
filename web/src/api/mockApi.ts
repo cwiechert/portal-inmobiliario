@@ -1,7 +1,7 @@
 // The Api in mock mode (`npm run dev:mock`, end-to-end tests): synthetic data held in memory, one
 // fixed account, no network. Loaded only through the dynamic import in api/index.ts, so a normal
 // build contains none of it.
-import { generateListings, MOCK_RATES } from '../mocks/generate';
+import { generateListings, MOCK_RATES, MOCK_SEARCH_AREA } from '../mocks/generate';
 import { type Api, ApiError, type Session } from './types';
 
 export const MOCK_EMAIL = 'demo@example.com';
@@ -98,6 +98,12 @@ export const mockApi: Api = {
     await wait();
     requireSession();
     return MOCK_RATES;
+  },
+
+  async fetchSearchArea() {
+    await wait();
+    requireSession();
+    return MOCK_SEARCH_AREA;
   },
 
   async fetchActiveListingsPage(afterId, limit) {

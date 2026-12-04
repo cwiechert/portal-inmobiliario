@@ -1,7 +1,7 @@
 // Synthetic data for mock mode and end-to-end tests. Nothing here comes from the real database.
 // The generator is seeded, so every run produces the same 1,200 listings. Derived columns follow
 // the formulas of listings_v (sql/migrations/003_views.sql), so the rows look like real ones.
-import type { Currency, ListingRow, Rates } from '@/data/schema';
+import type { Currency, ListingRow, Rates, SearchArea } from '@/data/schema';
 
 /** check-bundle.mjs fails a normal build that contains `41467.45`, this module's UF value. */
 export const MOCK_RATES: Rates = {
@@ -13,6 +13,15 @@ export const MOCK_RATES: Rates = {
   usd_clp: 1026.1,
   tracking_start_date: '2026-11-30',
   last_sync_at: '2026-12-04T08:12:03',
+};
+
+/** A rectangle around every mock listing, like the one the real pipeline records per run. */
+export const MOCK_SEARCH_AREA: SearchArea = {
+  run_at: '2026-12-04T08:12:03',
+  lat_min: -33.455,
+  lat_max: -33.33,
+  lon_min: -70.635,
+  lon_max: -70.495,
 };
 
 export const MOCK_LISTING_COUNT = 1200;

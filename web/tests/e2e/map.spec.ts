@@ -206,3 +206,20 @@ test('when the base map is unreachable, the markers are drawn on a plain backgro
   );
   expect(await drawnBy(page, 'clusters')).not.toEqual([]);
 });
+
+test('the area the pipeline searched is outlined on the map', async ({ page }) => {
+  await page.goto('/');
+  await signIn(page);
+  await whenIdle(page);
+
+  const drawn = await page.evaluate(
+    () =>
+      (window as unknown as TestWindow).__test.map.queryRenderedFeatures({
+        layers: ['search-area-outline'],
+      }).length,
+  );
+  expect(drawn).toBeGreaterThan(0);
+  await expect(
+    page.getByRole('region', { name: 'Map of listings' }).getByText('Dashed line'),
+  ).toBeVisible();
+});
