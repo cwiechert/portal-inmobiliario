@@ -1,11 +1,15 @@
 name: Daily sync
 
+# Paused since 2026-12-04: the schedule was removed, so this only runs when started by hand.
+# Portal Inmobiliario answers GitHub's servers with a verification page instead of listings, so
+# a GitHub-hosted runner cannot scrape. Until this job runs on a self-hosted runner on a home
+# connection, the pipeline is run by hand from there: python scripts/fetch_data.py
+#
+# To resume: install a self-hosted runner, change "runs-on" to self-hosted and put back
+#   schedule:
+#     - cron: '0 11 * * *'   # 11:00 UTC = 08:00 in Chile's summer time, 07:00 in winter time
 on:
-  schedule:
-    # GitHub schedules in UTC: 11:00 UTC = 08:00 in Chile's summer time (UTC-3)
-    # and 07:00 in winter time (UTC-4). Runs can start a few minutes late.
-    - cron: '0 11 * * *'
-  workflow_dispatch: # allows running it manually from the Actions tab
+  workflow_dispatch:
 
 concurrency:
   group: daily-sync

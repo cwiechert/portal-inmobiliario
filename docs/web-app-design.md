@@ -22,6 +22,12 @@
 >    `scripts/import_geo_data.py`), column `property_data.location_id` (set by `locations.py` in
 >    the daily run) and migration 006. No view or web feature reads them yet. Also,
 >    `check_rates_fresh` covers the dollar as well as the UF.
+> 7. **The scheduled run is paused (2026-12-04).** Portal Inmobiliario answers GitHub-hosted
+>    runners with a verification page instead of listings, so the pipeline is run by hand from
+>    a home connection until it moves to a self-hosted runner. For the web app this means the
+>    data is as fresh as the last manual run: the sync time in the header and the stale-data
+>    banner are what tell the user. A stale exchange rate no longer produces a GitHub failure
+>    email; it only fails the manual run.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

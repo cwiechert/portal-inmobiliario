@@ -1,6 +1,6 @@
 # portal-inmobiliario
 
-Rental listings from Portal Inmobiliario (north-east Santiago), scraped every day into Supabase,
+Rental listings from Portal Inmobiliario (north-east Santiago), scraped into Supabase,
 plus a private web app to explore them on a map.
 
 ## Layout
@@ -23,7 +23,7 @@ plus a private web app to explore them on a map.
 ├── data/geo/                  zoning blocks, one GeoJSON file per commune
 ├── docs/                      design of the web app
 ├── web/                       the React app (Vite), deployed on Vercel
-└── .github/workflows/         the scheduled daily run
+└── .github/workflows/         the pipeline as a GitHub Actions job (paused, see below)
 ```
 
 ## Setup
@@ -57,8 +57,9 @@ Run them from any folder; paths are resolved from the repository.
 
 Do not apply migrations while a pipeline run is in progress.
 
-The daily run is scheduled in `.github/workflows/daily-sync.yml` and reads its secrets from the
-repository settings.
+The pipeline is run by hand, from a home connection: Portal Inmobiliario answers GitHub's
+servers with a verification page instead of listings, so the scheduled GitHub Actions run is
+paused. `.github/workflows/daily-sync.yml` says how to resume it on a self-hosted runner.
 
 ## More
 
