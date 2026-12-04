@@ -57,6 +57,27 @@
 >      `index.html` and status 200; `preview` uses `--strictPort`.
 >    - `<html lang="en">` (section 4.15 said `es-CL`): the copy is English; `LOCALE = 'es-CL'`
 >      applies only to numbers and dates in `lib/format.ts`.
+> 9. **Milestone 5 as built (2026-12-04).** Where the walking skeleton differs from 4.2, 4.4, 4.13
+>    and 7, after an independent review:
+>    - Paging is keyset, not offsets: `fetchActiveListingsPage(afterId, limit)` sends
+>      `.gt('id', afterId).order('id').limit(limit)`, and pages are read one after another. With
+>      offsets, a sync commit between two requests (delistings plus new listings in one
+>      transaction) can push unchanged rows past the page already read, and the count check does
+>      not notice when the numbers balance. The count check with one retry stays as a backstop.
+>    - The `Api` interface holds only the methods milestone 5 uses; later milestones add theirs.
+>      `ApiError` declares its `code` field explicitly (`erasableSyntaxOnly` forbids parameter
+>      properties).
+>    - Sign-out uses `scope: 'local'`, so a phone stays signed in when the computer signs out.
+>      supabase-js removes the local session before calling the server, so `queryClient.clear()`
+>      runs in `AuthProvider` whenever a signed-in session ends or changes user, not in the
+>      sign-out handler.
+>    - `lib/env.ts` validates the two variables at startup (an https origin, a key starting
+>      `sb_publishable_`, an explicit error for a secret key); a bad `web/.env.local` shows a
+>      startup message instead of a blank page.
+>    - `data/coverUrls.ts` signs one cover per query for now; the batched cache with
+>      `localStorage` is milestone 8. No `queryKeys.ts` yet.
+>    - `vercel.json` adds `"buildCommand": "npm run build && npm run check:bundle"`, so a leaked
+>      secret fails the deployment, and `check-bundle.mjs` also rejects any JWT.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

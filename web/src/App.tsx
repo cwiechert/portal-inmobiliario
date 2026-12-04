@@ -1,10 +1,12 @@
-import { en } from '@/i18n/en';
+import { AppShell } from '@/app/AppShell';
+import { useAuth } from '@/auth/AuthProvider';
+import { LoginPage } from '@/auth/LoginPage';
 
+/** No router: the URL only carries view state, so the login page leaves it untouched. */
 export function App() {
-  return (
-    <main className="flex min-h-svh flex-col items-center justify-center gap-2 p-6">
-      <h1 className="text-2xl font-semibold">{en.app.name}</h1>
-      <p className="text-muted-foreground">{en.app.tagline}</p>
-    </main>
-  );
+  const auth = useAuth();
+  if (auth.status === 'loading') {
+    return <div className="min-h-svh" aria-busy="true" />;
+  }
+  return auth.status === 'signedIn' ? <AppShell /> : <LoginPage />;
 }

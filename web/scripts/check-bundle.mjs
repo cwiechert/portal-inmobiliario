@@ -12,6 +12,9 @@ const MARKERS = [
   { name: 'postgres://', pattern: /postgres:\/\// },
   { name: 'postgresql://', pattern: /postgresql:\/\// },
   { name: 'service_role', pattern: /service_role/ },
+  // The app uses the new key format only, so no JWT belongs in the bundle (this also catches the
+  // legacy anon and service_role keys).
+  { name: 'JWT', pattern: /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}/ },
 ];
 const distDir = join(import.meta.dirname, '..', 'dist');
 

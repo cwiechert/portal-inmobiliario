@@ -35,6 +35,22 @@ export function formatUsd(value: number): string {
   return `US$${digits(integer, value)}`;
 }
 
+/** A price in the currency it was published in: `$1.866.000`, `UF 45,00`, `US$3.000`. */
+export function formatPrice(value: number, currency: 'CLP' | 'CLF' | 'USD'): string {
+  if (currency === 'CLF') return formatUf(value, 'full');
+  if (currency === 'USD') return formatUsd(value);
+  return formatClp(value);
+}
+
+/** The peso value of one UF or one dollar, with cents: `$41.467,45`. */
+export function formatRate(value: number): string {
+  return `$${digits(twoDecimals, value)}`;
+}
+
+export function formatInteger(value: number): string {
+  return digits(integer, value);
+}
+
 export function formatCompactPrice(value: number, currency: 'clp' | 'uf'): string {
   if (currency === 'uf') return formatUf(value, 'compact');
   if (Math.round(value) < 1_000_000) return formatClp(value);

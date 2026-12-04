@@ -6,7 +6,10 @@ import {
   formatDate,
   formatDateShort,
   formatDistance,
+  formatInteger,
   formatPct,
+  formatPrice,
+  formatRate,
   formatUf,
   formatUsd,
 } from './format';
@@ -33,6 +36,19 @@ describe('prices', () => {
 
   it('formats dollars without decimals', () => {
     expect(formatUsd(3000)).toBe('US$3.000');
+  });
+
+  it('formats a price in the currency it was published in', () => {
+    expect(formatPrice(1866000, 'CLP')).toBe('$1.866.000');
+    expect(formatPrice(45, 'CLF')).toBe('UF 45,00');
+    expect(formatPrice(3000, 'USD')).toBe('US$3.000');
+  });
+
+  it('formats exchange rates with cents and counts without decimals', () => {
+    expect(formatRate(41467.45)).toBe('$41.467,45');
+    expect(formatRate(950.1)).toBe('$950,10');
+    expect(formatInteger(1987)).toBe('1.987');
+    expect(formatInteger(50)).toBe('50');
   });
 
   it('formats compact prices', () => {

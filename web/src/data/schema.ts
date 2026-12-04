@@ -1,0 +1,73 @@
+// Data contracts: the columns the app reads from the views, with their SQL names.
+// The column lists sent to the server are derived from these schemas, so a field added here is
+// requested automatically. A view change needs a migration first (see sql/README.md).
+import { z } from 'zod';
+
+export const CurrencySchema = z.enum(['CLF', 'CLP', 'USD']);
+export type Currency = z.infer<typeof CurrencySchema>;
+
+export const ListedDateSourceSchema = z.enum(['published', 'first_seen', 'unknown']);
+
+export const ListingRowSchema = z.object({
+  id: z.string(),
+  title: z.string().nullable(),
+  url: z.string().nullable(),
+  lat: z.number(),
+  lon: z.number(),
+  price: z.number().nullable(),
+  currency: CurrencySchema.nullable(),
+  price_clp: z.number().nullable(),
+  price_uf: z.number().nullable(),
+  bedrooms: z.number().int().nullable(),
+  bathrooms: z.number().int().nullable(),
+  useful_area_m2: z.number().nullable(),
+  total_area_m2: z.number().nullable(),
+  area_m2: z.number().nullable(),
+  price_clp_per_m2: z.number().nullable(),
+  price_uf_per_m2: z.number().nullable(),
+  furnished: z.boolean().nullable(),
+  first_seen_at: z.string(),
+  last_seen_at: z.string().nullable(),
+  delisted_at: z.string().nullable(),
+  listed_date: z.string().nullable(),
+  listed_date_source: ListedDateSourceSchema,
+  days_on_market: z.number().int().nullable(),
+  min_days_on_market: z.number().int(),
+  cover_path: z.string().nullable(),
+  price_changed_at: z.string().nullable(),
+  prev_price: z.number().nullable(),
+  prev_currency: CurrencySchema.nullable(),
+  price_change_pct: z.number().nullable(),
+  drop_from_peak_pct: z.number().nullable(),
+  price_change_count: z.number().int(),
+});
+export type ListingRow = z.infer<typeof ListingRowSchema>;
+export const LISTING_COLUMNS = Object.keys(ListingRowSchema.shape).join(',');
+
+export const RatesSchema = z.object({
+  now_cl: z.string(),
+  today_cl: z.string(),
+  uf_date: z.string().nullable(),
+  uf_clp: z.number().nullable(),
+  usd_date: z.string().nullable(),
+  usd_clp: z.number().nullable(),
+  tracking_start_date: z.string().nullable(),
+  last_sync_at: z.string().nullable(),
+});
+export type Rates = z.infer<typeof RatesSchema>;
+export const RATES_COLUMNS = Object.keys(RatesSchema.shape).join(',');
+
+/** Parses rows one by one. Invalid rows are dropped and counted, so one bad row hides nothing else. */
+export function parseRows<T>(
+  schema: z.ZodType<T>,
+  rows: unknown[],
+): { rows: T[]; dropped: number } {
+  const parsed: T[] = [];
+  for (const row of rows) {
+    const result = schema.safeParse(row);
+    if (result.success) {
+      parsed.push(result.data);
+    }
+  }
+  return { rows: parsed, dropped: rows.length - parsed.length };
+}
