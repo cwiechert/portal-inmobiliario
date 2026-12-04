@@ -1,0 +1,33 @@
+name: Daily sync
+
+on:
+  schedule:
+    # GitHub schedules in UTC: 11:00 UTC = 08:00 in Chile's summer time (UTC-3)
+    # and 07:00 in winter time (UTC-4). Runs can start a few minutes late.
+    - cron: '0 11 * * *'
+  workflow_dispatch: # allows running it manually from the Actions tab
+
+concurrency:
+  group: daily-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TZ: America/Santiago # timestamps are stored in Chile's local time
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - run: python fetch_data.py
