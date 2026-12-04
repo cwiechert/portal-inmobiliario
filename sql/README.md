@@ -1,0 +1,44 @@
+# SQL migrations
+
+Objects the web app needs and the pipeline does not write: grants, RLS policies, views and the
+per-user table. Tables written by the pipeline (`exchange_rates`, `schema_migrations` and the
+three `property_*` tables) are defined in `database.py`, not here.
+
+## Rules
+
+- One file per change, named `NNN_name.sql`. Never edit a file that has been applied: add a new
+  one. `python migrate.py --status` warns when an applied file changed.
+- Apply with `python migrate.py`, then check with `python verify_db.py`.
+- Do not run `migrate.py` while a pipeline run is in progress: the "Daily sync" workflow
+  (scheduled or started by hand) or a local `python fetch_data.py` / `python listing_details.py`.
+  DDL waits at most half a second for a lock and then fails cleanly, so run it again later. That
+  timeout protects the migration; the rule is what protects the pipeline run.
+- A view change is a new migration with `drop view`, `create view` and the grants from 004 again.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `001_default_privileges.sql` | New tables, sequences and functions are no longer granted to the browser roles by default |
+| `002_user_listing_state.sql` | Per-user favorite / discarded / note |
+| `003_views.sql` | `current_rates_v`, `listings_v`, `price_history_v` |
+| `004_grants_and_policies.sql` | `anon` gets nothing; `authenticated` reads data and writes its own state rows |
+| `005_storage_policy.sql` | Signed-in users may sign picture URLs, nothing else |
+
+## Rollback
+
+Roll back in reverse order (005, 004, 003, 002, 001) with the statements in the comment at the end
+of each file. After each one:
+
+```sql
+delete from public.schema_migrations where version = 'NNN';
+```
+
+Before rolling back 002, run `python export_user_state.py`: dropping the table loses favorites and
+notes.
+
+Dropping `exchange_rates` takes three steps, in this order:
+
+1. Roll back 003 (the views depend on the table).
+2. Remove the table from `database.py` and the calls from `fetch_data.py`.
+3. `drop table public.exchange_rates;`

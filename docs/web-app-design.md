@@ -125,12 +125,12 @@ Deferred to v1.1 (specified but not built in v1):
   - `python migrate.py` does the following:
     1. Calls `create_missing_tables(engine)`.
     2. Runs each pending file in name order, one `engine.begin()` transaction per file.
-    3. In each transaction: `set local lock_timeout = '5s'`, then the file text through the driver cursor (`conn.connection.cursor().execute(sql)`, no parameters, so `%` is never interpolated), then an insert of `(version, filename, checksum, applied_at)`.
+    3. In each transaction: `set local lock_timeout = '500ms'` (below the server's 1 s `deadlock_timeout`, so the migration and not the pipeline gives up), then the file text through the driver cursor (`conn.connection.cursor().execute(sql)`, no parameters, so `%` is never interpolated), then an insert of `(version, filename, checksum, applied_at)`.
   - Files are read with `Path.read_text(encoding='utf-8')`. The checksum is sha256 over `text.replace('\r\n', '\n').encode('utf-8')`.
 - New `verify_db.py`: runs the checks in 2.7 and prints PASS, FAIL or SKIP per check; exits 1 on any FAIL.
-- New `export_user_state.py`: writes `user_listing_state` to `backups/user_listing_state_YYYYMMDD.csv` (the folder is gitignored).
+- New `export_user_state.py`: writes `user_listing_state` to `backups/user_listing_state_YYYYMMDD.csv` (the folder is gitignored). It never replaces an existing backup: a second export on the same day gets `_HHMMSS` in its name.
 - New `sql/README.md`: rollback order and statements (2.8).
-- Rules: ask before `python migrate.py` and before `python verify_db.py --write-checks`. Do not run `migrate.py` while the "Daily sync" workflow is running (roughly 08:00 to 10:00 Chile time); check the Actions tab first.
+- Rules: ask before `python migrate.py` and before `python verify_db.py --write-checks`. Do not run `migrate.py` while a pipeline run is in progress (the "Daily sync" workflow, or a local `fetch_data.py` / `listing_details.py`); check the Actions tab and for recent writes first.
 
 ### 2.2 `sql/migrations/001_default_privileges.sql`
 
@@ -611,8 +611,8 @@ schema_migrations = Table(
   1. Fetch the recent series (about 30 values).
   2. Upsert with `insert(exchange_rates).on_conflict_do_update(index_elements=['currency', 'rate_date'], set_={...})` inside `engine.begin()`.
   3. Log `'%s: %d rates stored, newest %s'`.
-  4. Catch `requests.RequestException`, `ValueError` and `KeyError` per currency and log a warning.
-- `check_rates_fresh(engine: Engine, today: date | None = None, max_age_days: int = STALE_AFTER_DAYS) -> None`: raises `RuntimeError` when the newest CLF date is older than 7 days or the table is empty.
+  4. Each currency is fetched, parsed and stored as one isolated unit: any exception is logged with `logger.exception` and the next currency still runs.
+- `check_rates_fresh(engine: Engine, today: date | None = None, max_age_days: int = STALE_AFTER_DAYS) -> None`: raises `RuntimeError` when, for any currency in `INDICATORS` (CLF and USD), the newest date is older than 7 days or no value is stored.
 - An `if __name__ == '__main__':` block with the same `logging.basicConfig`, so `python exchange_rates.py` does the first load.
 
 No historical backfill is needed, because every view converts with the current rate. A gap of a few days heals on the next successful run.
@@ -620,7 +620,7 @@ No historical backfill is needed, because every view converts with the current r
 Failure handling:
 - The scrape is committed before rates are touched, and the caller catches every exception, so a rates failure can never block or roll back the scrape.
 - The views keep working with the last known rate (UF moves about 0.01% per day).
-- After 7 days without a UF value, `check_rates_fresh` fails the workflow run once the scrape and details are saved, so GitHub sends its failure email.
+- After 7 days without a UF or dollar value, `check_rates_fresh` fails the workflow run once the scrape and details are saved, so GitHub sends its failure email.
 - The web app shows a banner when `uf_date` is more than 3 days behind `today_cl`.
 
 ## 4. Frontend design

@@ -136,9 +136,14 @@ def _save_listing_details(
         if rows:
             conn.execute(insert(property_pictures).on_conflict_do_nothing(), rows)
         if page.published_date:
+            # Write once: the page gives a relative date ("hace 3 meses"), so re-reading it on a
+            # later visit would move an already stored date forward.
             conn.execute(
                 update(properties)
-                .where(properties.c.id == property_id)
+                .where(
+                    properties.c.id == property_id,
+                    properties.c.published_date_approx.is_(None),
+                )
                 .values(published_date_approx=page.published_date)
             )
     return len(rows)

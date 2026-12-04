@@ -7,8 +7,9 @@ from datetime import datetime
 import pandas as pd
 from dotenv import load_dotenv
 from sqlalchemy import (
-    Boolean, Column, Connection, Date, DateTime, Engine, Float, ForeignKey, Integer, MetaData,
-    Table, Text, create_engine, exists, func, literal_column, select, update,
+    Boolean, CheckConstraint, Column, Connection, Date, DateTime, Engine, Float, ForeignKey,
+    Integer, MetaData, Numeric, Table, Text, create_engine, exists, func, literal_column, select,
+    update,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, insert
 
@@ -67,6 +68,27 @@ property_pictures = Table(
     Column('content_type', Text, nullable=False),
     Column('size_bytes', Integer, nullable=False),
     Column('downloaded_at', DateTime, nullable=False),
+)
+
+# Daily value in CLP of one unit of each non-CLP listing currency.
+exchange_rates = Table(
+    'exchange_rates', metadata,
+    Column('currency', Text, primary_key=True),    # same codes as property_data.currency
+    Column('rate_date', Date, primary_key=True),
+    Column('clp_value', Numeric(14, 4), nullable=False),
+    Column('source', Text, nullable=False),
+    Column('fetched_at', DateTime, nullable=False),
+    CheckConstraint("currency in ('CLF', 'USD')", name='exchange_rates_currency_check'),
+    CheckConstraint('clp_value > 0', name='exchange_rates_value_check'),
+)
+
+# SQL files from sql/migrations/ that have been applied (written by migrate.py).
+schema_migrations = Table(
+    'schema_migrations', metadata,
+    Column('version', Text, primary_key=True),
+    Column('filename', Text, nullable=False),
+    Column('checksum', Text, nullable=False),
+    Column('applied_at', DateTime, nullable=False),
 )
 
 

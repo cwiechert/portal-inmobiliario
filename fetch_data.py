@@ -3,8 +3,11 @@ import logging
 from datetime import datetime
 
 from database import create_missing_tables, get_engine, sync_properties
+from exchange_rates import check_rates_fresh, sync_exchange_rates
 from listing_details import download_listing_details
 from scraper import clean_listings, fetch_listings
+
+logger = logging.getLogger(__name__)
 
 SEARCH_FILTERS = {
     'min_price': 900_000,
@@ -26,7 +29,16 @@ def main() -> None:
     with engine.begin() as conn:
         sync_properties(conn, listings, run_at)
 
+    # The scrape is already committed: a failing rates source must not undo or block it.
+    try:
+        sync_exchange_rates(engine)
+    except Exception:
+        logger.exception('Exchange rates were not updated')
+
     download_listing_details(engine)
+
+    # Last, so everything above is saved before a stale rate fails the run (and alerts by email).
+    check_rates_fresh(engine)
 
 
 if __name__ == '__main__':
