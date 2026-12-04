@@ -5,6 +5,7 @@ from datetime import datetime
 from database import create_missing_tables, get_engine, sync_properties
 from exchange_rates import check_rates_fresh, sync_exchange_rates
 from listing_details import download_listing_details
+from locations import assign_locations
 from scraper import clean_listings, fetch_listings
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ def main() -> None:
         logger.exception('Exchange rates were not updated')
 
     download_listing_details(engine)
+    assign_locations(engine)
 
     # Last, so everything above is saved before a stale rate fails the run (and alerts by email).
     check_rates_fresh(engine)

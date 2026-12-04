@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 TABLES = {
     'property_data', 'property_history', 'property_pictures',
     'exchange_rates', 'schema_migrations', 'user_listing_state',
+    'geo_locations',  # not read by the web app yet: RLS on, nothing granted
 }
 VIEWS = {'current_rates_v', 'listings_v', 'price_history_v'}
 READ_ONLY_TABLES = {'property_data', 'property_history', 'property_pictures', 'exchange_rates'}

@@ -1,8 +1,8 @@
 # SQL migrations
 
 Objects the web app needs and the pipeline does not write: grants, RLS policies, views and the
-per-user table. Tables written by the pipeline (`exchange_rates`, `schema_migrations` and the
-three `property_*` tables) are defined in `database.py`, not here.
+per-user table. Tables written by Python (`exchange_rates`, `schema_migrations`, `geo_locations`
+and the three `property_*` tables) are defined in `database.py`, not here.
 
 ## Rules
 
@@ -24,10 +24,11 @@ three `property_*` tables) are defined in `database.py`, not here.
 | `003_views.sql` | `current_rates_v`, `listings_v`, `price_history_v` |
 | `004_grants_and_policies.sql` | `anon` gets nothing; `authenticated` reads data and writes its own state rows |
 | `005_storage_policy.sql` | Signed-in users may sign picture URLs, nothing else |
+| `006_geo_locations.sql` | `property_data.location_id` points at a zoning block; the blocks table stays closed to the browser roles |
 
 ## Rollback
 
-Roll back in reverse order (005, 004, 003, 002, 001) with the statements in the comment at the end
+Roll back in reverse order (006, 005, 004, 003, 002, 001) with the statements in the comment at the end
 of each file. After each one:
 
 ```sql

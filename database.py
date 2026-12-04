@@ -11,7 +11,7 @@ from sqlalchemy import (
     Integer, MetaData, Numeric, Table, Text, create_engine, exists, func, literal_column, select,
     update,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, insert
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +38,9 @@ properties = Table(
     Column('attributes', ARRAY(Text)),
     Column('furnished', Boolean),
     Column('published_date_approx', Date),  # from the listing page ("Publicado hace 3 meses")
+    # Zoning block the coordinates fall in (set by locations.py); NULL outside the loaded blocks.
+    Column('location_id', Text, ForeignKey('geo_locations.block_id', ondelete='SET NULL'),
+           index=True),
 )
 
 # Columns written straight from the search results (and therefore overwritten on update).
@@ -45,6 +48,7 @@ DATA_COLUMNS = [
     c.name for c in properties.columns
     if c.name not in (
         'inserted_at', 'updated_at', 'last_seen_at', 'delisted_at', 'published_date_approx',
+        'location_id',
     )
 ]
 
@@ -89,6 +93,18 @@ schema_migrations = Table(
     Column('filename', Text, nullable=False),
     Column('checksum', Text, nullable=False),
     Column('applied_at', DateTime, nullable=False),
+)
+
+# City blocks with their zoning (Plan Regulador Comunal), loaded by import_geo_data.py.
+geo_locations = Table(
+    'geo_locations', metadata,
+    Column('block_id', Text, primary_key=True),  # census block code ("manzana_ent_i" in the source)
+    Column('object_id', Integer),                # feature id in the source layer
+    Column('region', Text),
+    Column('commune', Text),
+    Column('zone_name', Text),
+    Column('permitted_uses', Text),
+    Column('geometry', JSONB, nullable=False),   # GeoJSON geometry, WGS 84 (longitude, latitude)
 )
 
 
