@@ -1,4 +1,4 @@
-// Fails when a pipeline secret reached the browser bundle.
+// Fails when a pipeline secret, or mock-mode code, reached the browser bundle.
 // Scans every file under dist/ for the markers below and exits 1 if one is found. It prints the
 // file and the marker only, never the text around the match, so a leaked value is not copied
 // into the build log. Run it after "npm run build".
@@ -15,6 +15,10 @@ const MARKERS = [
   // The app uses the new key format only, so no JWT belongs in the bundle (this also catches the
   // legacy anon and service_role keys).
   { name: 'JWT', pattern: /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}/ },
+  // Mock mode must stay out of a normal build: the fixed UF value every generated row uses
+  // (src/mocks/generate.ts) and the demo account (src/api/mockApi.ts).
+  { name: 'mock data', pattern: /41467\.45|demo@example\.com/ },
+  { name: 'test hook', pattern: /__test/ },
 ];
 const distDir = join(import.meta.dirname, '..', 'dist');
 

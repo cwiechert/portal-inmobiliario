@@ -89,9 +89,10 @@ Run them inside `web/`.
 | Command | What it does |
 |---|---|
 | `npm run dev` | Development server at http://localhost:5173 |
+| `npm run dev:mock` | The same, with synthetic data and no Supabase (sign in with `demo@example.com` / `demo`) |
 | `npm run verify` | Everything CI checks: lint and format, types, unit tests, build, secret scan of the bundle |
 | `npm run check:fix` | Apply formatting and safe lint fixes |
-| `npm run e2e` | Browser tests against a production build (http://localhost:4173) |
+| `npm run e2e` | Browser tests against a build with synthetic data (http://localhost:4173) |
 | `npm run preview` | Serve the last build locally |
 
 Only one `dev` or `preview` server per mode can run at a time; Vite refuses to start a second.

@@ -78,6 +78,39 @@
 >      `localStorage` is milestone 8. No `queryKeys.ts` yet.
 >    - `vercel.json` adds `"buildCommand": "npm run build && npm run check:bundle"`, so a leaked
 >      secret fails the deployment, and `check-bundle.mjs` also rejects any JWT.
+>    - Vercel deploys production from `main` (Root Directory `web`); `web-app` is merged into
+>      `main` after each milestone. Production: https://portal-inmobiliario-five.vercel.app/
+> 10. **Milestone 6 as built (2026-12-04).** Where mock mode and the URL skeleton differ from 4.2,
+>     4.5, 4.6 and 6, after an independent review:
+>     - Mock mode is chosen by the Vite mode (`import.meta.env.MODE === 'mock'`), not by
+>       `VITE_USE_MOCKS`, so there is no `.env.mock`.
+>     - No `scripts/make-fixtures.ts`, no fixture JSON and no `public/mock/` pictures. The seeded
+>       generator `src/mocks/generate.ts` builds the 1,200 synthetic listings in the browser, and
+>       mock covers are inline SVG data URLs. `generate.test.ts` checks the rows against the real
+>       schemas and the required cases (all of them among the 1,180 active rows).
+>     - `check-bundle.mjs` fails a normal build that contains the mock data (its fixed UF value),
+>       the demo account or `__test`; `api/index.ts` may import `./mockApi` dynamically but
+>       nothing under `mocks/`.
+>     - `__test.whenIdle()` resolves once the listings have loaded and nothing is pending, so it
+>       is called after signing in. The map helpers arrive with the map.
+>     - Closing the panel goes back over the history entry that opening pushed (one Back or one
+>       Close always returns to the list; no duplicate entry), and replaces it only when the panel
+>       was opened by a deep link. A blank `?id=` or `?loc=` counts as absent.
+> 11. **Owner decisions on 2026-12-04 that change sections 4.5 to 4.8 and 6:**
+>     - **Pages of 100.** Every active listing is still loaded at once (two requests, about
+>       210 kB), and filters, the map and the statistics use the whole filtered set. The list and
+>       the table show at most 100 listings per page (`LIST_PAGE_SIZE`), with Previous and Next;
+>       the page is the URL key `p` (default 1, history push) and returns to 1 when a filter or
+>       the sort changes. Selecting a listing that is on another page opens its detail and moves
+>       the list to that page. Row virtualization is dropped: `@tanstack/react-virtual` is not
+>       installed, and `useGridKeyboard` works on the rows of the page.
+>     - **Clustered map.** Zoomed out, nearby locations merge into circles that show how many
+>       listings they hold; zooming in or clicking a cluster splits it down to single buildings.
+>       Counts follow the filters. This replaces "one circle per location at every zoom" in 4.6;
+>       the layer and feature-state details are settled in milestone 7.
+>     - **Filter by an area drawn on the map.** New filter: the owner draws a shape on the map and
+>       only listings inside it pass. It joins the filters milestone (10), with its own URL key.
+>       Any drawing package outside the pin table needs the owner's approval first.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

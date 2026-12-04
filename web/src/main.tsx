@@ -1,4 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
+import { NuqsAdapter } from 'nuqs/adapters/react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from '@/App';
@@ -14,17 +15,24 @@ if (!container) {
 }
 const root = createRoot(container);
 
+// Test helpers for the dev server and mock mode; a production build drops this branch.
+if (import.meta.env.DEV || import.meta.env.MODE === 'mock') {
+  void import('@/app/testHook').then(({ installTestHook }) => installTestHook(queryClient));
+}
+
 loadApi().then(
   (api) => {
     root.render(
       <StrictMode>
-        <ApiContext value={api}>
-          <QueryClientProvider client={queryClient}>
-            <AuthProvider>
-              <App />
-            </AuthProvider>
-          </QueryClientProvider>
-        </ApiContext>
+        <NuqsAdapter>
+          <ApiContext value={api}>
+            <QueryClientProvider client={queryClient}>
+              <AuthProvider>
+                <App />
+              </AuthProvider>
+            </QueryClientProvider>
+          </ApiContext>
+        </NuqsAdapter>
       </StrictMode>,
     );
   },

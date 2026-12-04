@@ -1,0 +1,227 @@
+// Synthetic data for mock mode and end-to-end tests. Nothing here comes from the real database.
+// The generator is seeded, so every run produces the same 1,200 listings. Derived columns follow
+// the formulas of listings_v (sql/migrations/003_views.sql), so the rows look like real ones.
+import type { Currency, ListingRow, Rates } from '@/data/schema';
+
+/** check-bundle.mjs fails a normal build that contains `41467.45`, this module's UF value. */
+export const MOCK_RATES: Rates = {
+  now_cl: '2026-12-04T08:30:00',
+  today_cl: '2026-12-04',
+  uf_date: '2026-12-04',
+  uf_clp: 41467.45,
+  usd_date: '2026-12-03',
+  usd_clp: 1026.1,
+  tracking_start_date: '2026-11-30',
+  last_sync_at: '2026-12-04T08:12:03',
+};
+
+export const MOCK_LISTING_COUNT = 1200;
+/** Ids look like `MOCK000001`. */
+export const MOCK_ID_PREFIX = 'MOCK';
+
+const SEED = 20261204;
+const DELISTED = 20;
+const UNDATED = 30;
+const CHANGED = 40;
+const SYNC_TIME = 'T08:12:03';
+
+const AREAS = [
+  { name: 'Las Condes', lat: -33.411, lon: -70.565, ppm2: 19_000 },
+  { name: 'Providencia', lat: -33.43, lon: -70.61, ppm2: 18_000 },
+  { name: 'Vitacura', lat: -33.39, lon: -70.59, ppm2: 22_000 },
+  { name: 'Lo Barnechea', lat: -33.355, lon: -70.52, ppm2: 17_000 },
+] as const;
+
+/** mulberry32: a small, fast, seedable generator. */
+function makeRandom(seed: number) {
+  let state = seed >>> 0;
+  const next = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return {
+    next,
+    int: (min: number, max: number) => min + Math.floor(next() * (max - min + 1)),
+    chance: (p: number) => next() < p,
+    pick: <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)] as T,
+  };
+}
+
+function round(value: number, digits: number): number {
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+
+function addDays(date: string, days: number): string {
+  const utc = new Date(`${date}T00:00:00Z`);
+  utc.setUTCDate(utc.getUTCDate() + days);
+  return utc.toISOString().slice(0, 10);
+}
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+function toClp(price: number, currency: Currency): number {
+  if (currency === 'CLF') return price * (MOCK_RATES.uf_clp ?? 0);
+  if (currency === 'USD') return price * (MOCK_RATES.usd_clp ?? 0);
+  return price;
+}
+
+/** A price in `currency` worth about `clp` pesos, rounded the way people publish prices. */
+function publishedPrice(clp: number, currency: Currency): number {
+  if (currency === 'CLF') return Math.max(1, Math.round(clp / (MOCK_RATES.uf_clp ?? 1)));
+  if (currency === 'USD') return Math.round(clp / (MOCK_RATES.usd_clp ?? 1) / 50) * 50;
+  return Math.round(clp / 10_000) * 10_000;
+}
+
+/** Listings 0-17 share one building and 18-29 another; 30-59 come in threes; the rest are alone. */
+function locationIndex(index: number): number {
+  if (index < 18) return 0;
+  if (index < 30) return 1;
+  if (index < 60) return 2 + Math.floor((index - 30) / 3);
+  return index;
+}
+
+export function generateListings(): ListingRow[] {
+  const random = makeRandom(SEED);
+  const today = MOCK_RATES.today_cl;
+  const trackingStart = MOCK_RATES.tracking_start_date ?? today;
+
+  const places = new Map<number, { lat: number; lon: number; area: (typeof AREAS)[number] }>();
+  const placeFor = (index: number) => {
+    const key = locationIndex(index);
+    let place = places.get(key);
+    if (!place) {
+      const area = random.pick(AREAS);
+      place = {
+        area,
+        lat: round(area.lat + (random.next() - 0.5) * 0.03, 6),
+        lon: round(area.lon + (random.next() - 0.5) * 0.03, 6),
+      };
+      places.set(key, place);
+    }
+    return place;
+  };
+
+  // Which listings get the special cases. Spread over the range so groups include some of them.
+  // Delisted rows stay out of the 18- and 12-listing buildings and the undated and changed sets,
+  // so the app (which loads active rows only) still sees every case.
+  const delisted = new Set(Array.from({ length: DELISTED }, (_, k) => 70 + k * 59));
+  const undated = new Set(Array.from({ length: UNDATED }, (_, k) => 11 + k * 39));
+  const changed = new Set(Array.from({ length: CHANGED }, (_, k) => 3 + k * 29));
+  const droppedThenRose = 3 + 5 * 29;
+
+  return Array.from({ length: MOCK_LISTING_COUNT }, (_, index): ListingRow => {
+    const id = `${MOCK_ID_PREFIX}${String(index + 1).padStart(6, '0')}`;
+    const place = placeFor(index);
+
+    const bedrooms = random.pick([0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 5]);
+    const bathrooms = random.chance(0.03)
+      ? null
+      : Math.max(1, Math.min(bedrooms + random.int(-1, 1), 5));
+    let useful: number | null = 25 + bedrooms * 22 + random.int(-8, 25);
+    let total: number | null = Math.round(useful * (1 + random.next() * 0.2));
+    if (random.chance(0.04)) {
+      useful = null;
+      total = random.chance(0.5) ? null : total;
+    }
+
+    const roll = random.next();
+    let currency: Currency = roll < 0.55 ? 'CLF' : roll < 0.95 ? 'CLP' : 'USD';
+    const area = useful ?? total ?? 60;
+    let price = publishedPrice(area * place.area.ppm2 * (0.8 + random.next() * 0.5), currency);
+
+    // The outliers the quality flags must catch (milestone 10).
+    const outlier = index - 100;
+    const bedroomsOut = outlier === 0 ? 140 : bedrooms;
+    if (outlier === 1) useful = 19_356;
+    if (outlier === 2) {
+      currency = 'CLF';
+      price = 18_850;
+    }
+
+    const isUndated = undated.has(index);
+    const isDelisted = delisted.has(index);
+    const seenLater =
+      isUndated || random.chance(0.85) ? trackingStart : addDays(trackingStart, random.int(1, 4));
+    // A delisted listing was seen at least one day before the sync that missed it.
+    const firstSeen = isDelisted && seenLater >= today ? addDays(today, -1) : seenLater;
+    // A delisting is seen by a sync that already ran, so it is never after today.
+    const delistedDate = isDelisted
+      ? ([addDays(firstSeen, 1 + (index % 3)), today].sort()[0] ?? today)
+      : null;
+    const endDate = delistedDate ?? today;
+
+    let listedDate: string | null = null;
+    let source: ListingRow['listed_date_source'] = 'unknown';
+    if (!isUndated && firstSeen > trackingStart) {
+      listedDate = firstSeen;
+      source = 'first_seen';
+    } else if (!isUndated) {
+      listedDate = addDays(trackingStart, -random.int(1, 700));
+      source = 'published';
+    }
+
+    // Price history: the previous version and the peak, in pesos.
+    let prevPrice: number | null = null;
+    let changeCount = 0;
+    let changedAt: string | null = null;
+    let peakClp = toClp(price, currency);
+    if (changed.has(index)) {
+      changeCount = index === droppedThenRose ? 2 : random.int(1, 3);
+      const factor = index === droppedThenRose ? 0.9 : random.pick([1.05, 1.08, 1.1, 0.95, 0.92]);
+      prevPrice = publishedPrice(toClp(price, currency) * factor, currency);
+      changedAt = `${[addDays(firstSeen, 1), today].sort()[0] ?? today}${SYNC_TIME}`;
+      peakClp = Math.max(peakClp, toClp(prevPrice, currency));
+      if (index === droppedThenRose) {
+        peakClp = toClp(price, currency) * 1.12; // dropped from a higher price, then rose
+      }
+    }
+
+    const priceClp = toClp(price, currency);
+    const ufClp = MOCK_RATES.uf_clp ?? 1;
+    const areaM2 = useful ?? total;
+    const prevClp = prevPrice === null ? null : toClp(prevPrice, currency);
+
+    return {
+      id,
+      title:
+        bedroomsOut === 0
+          ? `Studio in ${place.area.name}`
+          : `${bedroomsOut} bedroom apartment in ${place.area.name}`,
+      url: `https://example.com/listings/${id}`,
+      lat: place.lat,
+      lon: place.lon,
+      price,
+      currency,
+      price_clp: Math.round(priceClp),
+      price_uf: currency === 'CLF' ? round(price, 2) : round(priceClp / ufClp, 2),
+      bedrooms: bedroomsOut,
+      bathrooms,
+      useful_area_m2: useful,
+      total_area_m2: total,
+      area_m2: areaM2,
+      price_clp_per_m2: areaM2 ? Math.round(priceClp / areaM2) : null,
+      price_uf_per_m2: areaM2 ? round(priceClp / ufClp / areaM2, 3) : null,
+      furnished: random.chance(0.1) ? null : random.chance(0.22),
+      first_seen_at: `${firstSeen}${SYNC_TIME}`,
+      last_seen_at: `${isDelisted ? addDays(endDate, -1) : today}${SYNC_TIME}`,
+      delisted_at: delistedDate === null ? null : `${delistedDate}${SYNC_TIME}`,
+      listed_date: listedDate,
+      listed_date_source: source,
+      days_on_market: listedDate === null ? null : daysBetween(listedDate, endDate),
+      min_days_on_market: daysBetween(firstSeen, endDate),
+      cover_path: random.chance(0.05) ? null : `${id}/00.webp`,
+      price_changed_at: changedAt,
+      prev_price: prevPrice,
+      prev_currency: prevPrice === null ? null : currency,
+      price_change_pct: prevClp === null ? null : round(((priceClp - prevClp) / prevClp) * 100, 1),
+      drop_from_peak_pct: round(((priceClp - peakClp) / peakClp) * 100, 1),
+      price_change_count: changeCount,
+    };
+  });
+}

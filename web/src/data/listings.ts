@@ -14,11 +14,13 @@ function rowKey(row: unknown): string {
   return id;
 }
 
+export const activeListingsKey = ['listings', 'active'] as const;
+
 /** Every active listing, loaded once and kept for the session (the data changes once a day). */
 export function useActiveListings() {
   const api = useApi();
   return useQuery({
-    queryKey: ['listings', 'active'],
+    queryKey: activeListingsKey,
     queryFn: async () => {
       const rows = await fetchAllPages(
         (afterId, limit) => api.fetchActiveListingsPage(afterId, limit),

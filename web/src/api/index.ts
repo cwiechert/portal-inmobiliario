@@ -2,10 +2,15 @@ import { createContext, use } from 'react';
 import type { Api } from './types';
 
 /**
- * Loads the backend. The import is dynamic so that supabase-js stays out of the main chunk and,
- * from milestone 6, mock mode can load its own implementation instead.
+ * Loads the backend: the in-memory mock in mode `mock`, Supabase otherwise. Both imports are
+ * dynamic and `MODE` is replaced at build time, so a normal build drops the mock branch entirely
+ * and mock mode never loads supabase-js.
  */
 export async function loadApi(): Promise<Api> {
+  if (import.meta.env.MODE === 'mock') {
+    const { mockApi } = await import('./mockApi');
+    return mockApi;
+  }
   const { supabaseApi } = await import('./supabaseApi');
   return supabaseApi;
 }

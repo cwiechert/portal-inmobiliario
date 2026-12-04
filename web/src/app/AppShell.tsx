@@ -10,8 +10,7 @@ import { useRates } from '@/data/rates';
 import type { ListingRow } from '@/data/schema';
 import { en } from '@/i18n/en';
 import { formatArea, formatDate, formatInteger, formatPrice, formatRate } from '@/lib/format';
-
-const PREVIEW_ROWS = 50;
+import { clampPage, LIST_PAGE_SIZE, useUrlState } from '@/state/urlState';
 
 function errorCode(error: unknown): ApiErrorCode {
   return error instanceof ApiError ? error.code : 'unknown';
@@ -102,8 +101,6 @@ function Listings() {
   }
 
   const { rows, dropped } = listings.data;
-  const preview = rows.slice(0, PREVIEW_ROWS);
-  const withCover = rows.find((row) => row.cover_path !== null) ?? null;
   return (
     <>
       <p className="text-sm tabular-nums">
@@ -117,9 +114,47 @@ function Listings() {
           </span>
         )}
       </p>
-      {withCover && <Cover listing={withCover} />}
-      <PreviewTable rows={preview} />
+      <Selected rows={rows} />
+      <ListingsTable rows={rows} />
     </>
+  );
+}
+
+/** The listing named by `?id=` in the URL, so a reload or a copied link reopens it. */
+function Selected({ rows }: { rows: ListingRow[] }) {
+  const { id, select } = useUrlState();
+  if (id === null) {
+    return <p className="text-sm text-muted-foreground">{en.shell.selectHint}</p>;
+  }
+  const listing = rows.find((row) => row.id === id);
+  return (
+    <section aria-label={en.shell.selected} className="flex items-start gap-4">
+      {listing ? (
+        <>
+          <Cover listing={listing} />
+          <div className="flex flex-col gap-1 text-sm">
+            <h2 className="font-semibold">{listing.title ?? listing.id}</h2>
+            {listing.price !== null && listing.currency !== null && (
+              <p className="tabular-nums">{formatPrice(listing.price, listing.currency)}</p>
+            )}
+            {listing.url && (
+              <a href={listing.url} target="_blank" rel="noreferrer" className="underline">
+                {en.shell.openOnPortal}
+              </a>
+            )}
+          </div>
+        </>
+      ) : (
+        <p className="text-sm text-muted-foreground">{en.shell.notActive(id)}</p>
+      )}
+      <button
+        type="button"
+        onClick={() => select({ id: null, loc: null })}
+        className="ml-4 rounded-md border px-3 py-1.5 text-sm font-medium"
+      >
+        {en.shell.close}
+      </button>
+    </section>
   );
 }
 
@@ -152,63 +187,105 @@ function Cover({ listing }: { listing: ListingRow }) {
   );
 }
 
-function PreviewTable({ rows }: { rows: ListingRow[] }) {
+/** The listings, 100 per page; the page number lives in the URL (`?p=`). */
+function ListingsTable({ rows: allRows }: { rows: ListingRow[] }) {
   const { columns, missing } = en.shell;
+  const { id: selectedId, p, select, setPage } = useUrlState();
+  const pages = Math.max(1, Math.ceil(allRows.length / LIST_PAGE_SIZE));
+  const page = clampPage(p, allRows.length, LIST_PAGE_SIZE);
+  const start = (page - 1) * LIST_PAGE_SIZE;
+  const rows = allRows.slice(start, start + LIST_PAGE_SIZE);
   return (
-    <table className="w-full max-w-5xl border-collapse text-left text-sm tabular-nums">
-      <caption className="pb-2 text-left text-muted-foreground">
-        {en.shell.firstRows(formatInteger(rows.length))}
-      </caption>
-      <thead>
-        <tr className="border-b">
-          <th scope="col" className="py-2 pr-4 font-medium">
-            {columns.listing}
-          </th>
-          <th scope="col" className="py-2 pr-4 text-right font-medium">
-            {columns.price}
-          </th>
-          <th scope="col" className="py-2 pr-4 text-right font-medium">
-            {columns.bedrooms}
-          </th>
-          <th scope="col" className="py-2 pr-4 text-right font-medium">
-            {columns.bathrooms}
-          </th>
-          <th scope="col" className="py-2 pr-4 text-right font-medium">
-            {columns.area}
-          </th>
-          <th scope="col" className="py-2 font-medium">
-            {columns.listed}
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.id} className="border-b">
-            <td className="max-w-md truncate py-1.5 pr-4">
-              {row.url ? (
-                <a href={row.url} target="_blank" rel="noreferrer" className="underline">
-                  {row.title ?? row.id}
-                </a>
-              ) : (
-                (row.title ?? row.id)
-              )}
-            </td>
-            <td className="py-1.5 pr-4 text-right">
-              {row.price !== null && row.currency !== null
-                ? formatPrice(row.price, row.currency)
-                : missing}
-            </td>
-            <td className="py-1.5 pr-4 text-right">{row.bedrooms ?? missing}</td>
-            <td className="py-1.5 pr-4 text-right">{row.bathrooms ?? missing}</td>
-            <td className="py-1.5 pr-4 text-right">
-              {row.area_m2 !== null ? formatArea(row.area_m2) : missing}
-            </td>
-            <td className="py-1.5">
-              {row.listed_date !== null ? formatDate(row.listed_date) : missing}
-            </td>
+    <div className="flex w-full max-w-5xl flex-col gap-3">
+      <Pager page={page} pages={pages} onPage={setPage} />
+      <table className="w-full border-collapse text-left text-sm tabular-nums">
+        <caption className="pb-2 text-left text-muted-foreground">
+          {en.shell.rowRange(
+            formatInteger(rows.length === 0 ? 0 : start + 1),
+            formatInteger(start + rows.length),
+            formatInteger(allRows.length),
+          )}
+        </caption>
+        <thead>
+          <tr className="border-b">
+            <th scope="col" className="py-2 pr-4 font-medium">
+              {columns.listing}
+            </th>
+            <th scope="col" className="py-2 pr-4 text-right font-medium">
+              {columns.price}
+            </th>
+            <th scope="col" className="py-2 pr-4 text-right font-medium">
+              {columns.bedrooms}
+            </th>
+            <th scope="col" className="py-2 pr-4 text-right font-medium">
+              {columns.bathrooms}
+            </th>
+            <th scope="col" className="py-2 pr-4 text-right font-medium">
+              {columns.area}
+            </th>
+            <th scope="col" className="py-2 font-medium">
+              {columns.listed}
+            </th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id} className="border-b">
+              <td className="max-w-md truncate py-1.5 pr-4">
+                <button
+                  type="button"
+                  aria-pressed={row.id === selectedId}
+                  onClick={() => select({ id: row.id, loc: null })}
+                  className="max-w-full truncate text-left underline aria-pressed:font-semibold"
+                >
+                  {row.title ?? row.id}
+                </button>
+              </td>
+              <td className="py-1.5 pr-4 text-right">
+                {row.price !== null && row.currency !== null
+                  ? formatPrice(row.price, row.currency)
+                  : missing}
+              </td>
+              <td className="py-1.5 pr-4 text-right">{row.bedrooms ?? missing}</td>
+              <td className="py-1.5 pr-4 text-right">{row.bathrooms ?? missing}</td>
+              <td className="py-1.5 pr-4 text-right">
+                {row.area_m2 !== null ? formatArea(row.area_m2) : missing}
+              </td>
+              <td className="py-1.5">
+                {row.listed_date !== null ? formatDate(row.listed_date) : missing}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Pager(props: { page: number; pages: number; onPage: (page: number) => void }) {
+  const { page, pages, onPage } = props;
+  const button = 'rounded-md border px-3 py-1.5 font-medium disabled:opacity-50';
+  return (
+    <nav aria-label={en.shell.pagination} className="flex items-center gap-3 text-sm">
+      <button
+        type="button"
+        disabled={page <= 1}
+        onClick={() => onPage(page - 1)}
+        className={button}
+      >
+        {en.shell.previous}
+      </button>
+      <span className="tabular-nums" aria-live="polite">
+        {en.shell.pageOf(formatInteger(page), formatInteger(pages))}
+      </span>
+      <button
+        type="button"
+        disabled={page >= pages}
+        onClick={() => onPage(page + 1)}
+        className={button}
+      >
+        {en.shell.next}
+      </button>
+    </nav>
   );
 }

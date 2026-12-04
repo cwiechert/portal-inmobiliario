@@ -129,7 +129,43 @@
       }
     },
     {
-      "includes": ["src/api/index.ts", "src/api/mockApi.ts"],
+      "includes": ["src/api/index.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@supabase/supabase-js", "@supabase/supabase-js/**"],
+                    "message": "Import @supabase/supabase-js only in src/lib/supabase.ts."
+                  },
+                  {
+                    "group": ["**/lib/supabase", "**/lib/supabase.*", "./supabase", "./supabase.*"],
+                    "message": "Import the Supabase client only in src/api/supabaseApi.ts. Other code calls useApi()."
+                  },
+                  {
+                    "group": ["maplibre-gl", "maplibre-gl/**"],
+                    "message": "Import maplibre-gl only inside src/features/map/ and in src/app/testHook.ts."
+                  },
+                  {
+                    "group": ["nuqs", "nuqs/**"],
+                    "message": "Import nuqs only in src/state/urlState.ts and src/main.tsx."
+                  },
+                  {
+                    "group": ["**/mocks", "**/mocks/**"],
+                    "message": "Mock data is reached only through src/api/mockApi.ts, which api/index.ts imports dynamically."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/api/mockApi.ts"],
       "linter": {
         "rules": {
           "style": {
