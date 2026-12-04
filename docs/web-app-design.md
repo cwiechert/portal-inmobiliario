@@ -28,6 +28,35 @@
 >    data is as fresh as the last manual run: the sync time in the header and the stale-data
 >    banner are what tell the user. A stale exchange rate no longer produces a GitHub failure
 >    email; it only fails the manual run.
+> 8. **Milestone 4 as built (2026-12-04).** Where the scaffold differs from sections 4.1 and 6; every
+>    point was checked against the installed versions:
+>    - Left out to keep the workspace lean: `.nvmrc` (CI reads `engines.node` from
+>      `web/package.json`) and `web/README.md` (the root README has the web commands). `.env.mock`,
+>      `vercel.json` and `scripts/make-fixtures.ts` arrive with the milestone that needs them, and a
+>      package from the pin table is installed in the milestone that first uses it.
+>    - shadcn CLI 4.24.0: style `radix-nova` (`--base radix --preset nova`). It installs the `cn`
+>      package instead of `clsx` and `tailwind-merge`; components and app code import `cn` from
+>      `cn`, so there is no `lib/utils.ts`. Init also installed `class-variance-authority` 0.7.1,
+>      `radix-ui` 1.8.1, `lucide-react` 1.87.0 and `tw-animate-css` 1.4.0: keep them even while
+>      nothing imports them, because `shadcn add` does not reinstall them. Its own stylesheet was
+>      inlined with `shadcn eject` into `src/shadcn.css`, so the `shadcn` package is not a dependency. No font
+>      package; the `.dark` block was removed and `@custom-variant dark` kept. The root
+>      `tsconfig.json` declares `paths` as well, because the CLI reads only that file.
+>    - Type packages: `@types/react-dom` 19.3.0 added; `@types/node` 26.6.11, `@types/react` 19.3.3.
+>    - Biome 2.6: `preset: "recommended"`, ignores in folder form (`!dist`), `vcs.root: ".."`, the
+>      boundaries written as `patterns`, warnings fail (`--error-on-warnings`), and the mock boundary
+>      allows `api/index.ts` and `api/mockApi.ts`.
+>    - `scripts/check-bundle.mjs` matches `sb_secret_` only when key characters follow it, because
+>      supabase-js itself contains the bare prefix.
+>    - `lib/format.ts`: Intl draws the digits only; the minus sign, the space before `%`, the compact
+>      `M` and the month names are written by hand, because Intl's es-CL output differs from the
+>      table in 4.15. `formatCompactPrice` takes `'clp' | 'uf'`, the display currencies.
+>    - Playwright: the `phone` project is `devices['Pixel 7']` (412×839); `tsconfig.node.json`
+>      includes `DOM`; `index.html` declares an empty icon so no favicon request fails. The smoke
+>      spec also fails on a failed request, because `vite preview` answers a missing file with
+>      `index.html` and status 200; `preview` uses `--strictPort`.
+>    - `<html lang="en">` (section 4.15 said `es-CL`): the copy is English; `LOCALE = 'es-CL'`
+>      applies only to numbers and dates in `lib/format.ts`.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

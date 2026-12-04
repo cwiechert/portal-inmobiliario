@@ -1,0 +1,234 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true,
+    "root": ".."
+  },
+  "files": {
+    "includes": [
+      "**",
+      "!src/components/ui",
+      "!src/shadcn.css",
+      "!src/mocks/fixtures",
+      "!dist",
+      "!playwright-report",
+      "!test-results"
+    ]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 100,
+    "lineEnding": "lf"
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single"
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      "a11y": "on",
+      "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "patterns": [
+              {
+                "group": ["@supabase/supabase-js", "@supabase/supabase-js/**"],
+                "message": "Import @supabase/supabase-js only in src/lib/supabase.ts."
+              },
+              {
+                "group": ["**/lib/supabase", "**/lib/supabase.*", "./supabase", "./supabase.*"],
+                "message": "Import the Supabase client only in src/api/supabaseApi.ts. Other code calls useApi()."
+              },
+              {
+                "group": ["**/mockApi", "**/mockApi.*", "**/mocks", "**/mocks/**"],
+                "message": "Mock code is reached only through the dynamic import in src/api/index.ts."
+              },
+              {
+                "group": ["maplibre-gl", "maplibre-gl/**"],
+                "message": "Import maplibre-gl only inside src/features/map/ and in src/app/testHook.ts."
+              },
+              {
+                "group": ["nuqs", "nuqs/**"],
+                "message": "Import nuqs only in src/state/urlState.ts and src/main.tsx."
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["src/lib/supabase.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/mockApi", "**/mockApi.*", "**/mocks", "**/mocks/**"],
+                    "message": "Mock code is reached only through the dynamic import in src/api/index.ts."
+                  },
+                  {
+                    "group": ["maplibre-gl", "maplibre-gl/**"],
+                    "message": "Import maplibre-gl only inside src/features/map/ and in src/app/testHook.ts."
+                  },
+                  {
+                    "group": ["nuqs", "nuqs/**"],
+                    "message": "Import nuqs only in src/state/urlState.ts and src/main.tsx."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/api/supabaseApi.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@supabase/supabase-js", "@supabase/supabase-js/**"],
+                    "message": "Import @supabase/supabase-js only in src/lib/supabase.ts."
+                  },
+                  {
+                    "group": ["**/mockApi", "**/mockApi.*", "**/mocks", "**/mocks/**"],
+                    "message": "Mock code is reached only through the dynamic import in src/api/index.ts."
+                  },
+                  {
+                    "group": ["maplibre-gl", "maplibre-gl/**"],
+                    "message": "Import maplibre-gl only inside src/features/map/ and in src/app/testHook.ts."
+                  },
+                  {
+                    "group": ["nuqs", "nuqs/**"],
+                    "message": "Import nuqs only in src/state/urlState.ts and src/main.tsx."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/api/index.ts", "src/api/mockApi.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@supabase/supabase-js", "@supabase/supabase-js/**"],
+                    "message": "Import @supabase/supabase-js only in src/lib/supabase.ts."
+                  },
+                  {
+                    "group": ["**/lib/supabase", "**/lib/supabase.*", "./supabase", "./supabase.*"],
+                    "message": "Import the Supabase client only in src/api/supabaseApi.ts. Other code calls useApi()."
+                  },
+                  {
+                    "group": ["maplibre-gl", "maplibre-gl/**"],
+                    "message": "Import maplibre-gl only inside src/features/map/ and in src/app/testHook.ts."
+                  },
+                  {
+                    "group": ["nuqs", "nuqs/**"],
+                    "message": "Import nuqs only in src/state/urlState.ts and src/main.tsx."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/features/map/**", "src/app/testHook.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "maplibre-gl": {
+                    "importNames": ["default"],
+                    "message": "maplibre-gl 6 has no default export. Use named or namespace imports."
+                  }
+                },
+                "patterns": [
+                  {
+                    "group": ["@supabase/supabase-js", "@supabase/supabase-js/**"],
+                    "message": "Import @supabase/supabase-js only in src/lib/supabase.ts."
+                  },
+                  {
+                    "group": ["**/lib/supabase", "**/lib/supabase.*", "./supabase", "./supabase.*"],
+                    "message": "Import the Supabase client only in src/api/supabaseApi.ts. Other code calls useApi()."
+                  },
+                  {
+                    "group": ["**/mockApi", "**/mockApi.*", "**/mocks", "**/mocks/**"],
+                    "message": "Mock code is reached only through the dynamic import in src/api/index.ts."
+                  },
+                  {
+                    "group": ["nuqs", "nuqs/**"],
+                    "message": "Import nuqs only in src/state/urlState.ts and src/main.tsx."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/state/urlState.ts", "src/main.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@supabase/supabase-js", "@supabase/supabase-js/**"],
+                    "message": "Import @supabase/supabase-js only in src/lib/supabase.ts."
+                  },
+                  {
+                    "group": ["**/lib/supabase", "**/lib/supabase.*", "./supabase", "./supabase.*"],
+                    "message": "Import the Supabase client only in src/api/supabaseApi.ts. Other code calls useApi()."
+                  },
+                  {
+                    "group": ["**/mockApi", "**/mockApi.*", "**/mocks", "**/mocks/**"],
+                    "message": "Mock code is reached only through the dynamic import in src/api/index.ts."
+                  },
+                  {
+                    "group": ["maplibre-gl", "maplibre-gl/**"],
+                    "message": "Import maplibre-gl only inside src/features/map/ and in src/app/testHook.ts."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

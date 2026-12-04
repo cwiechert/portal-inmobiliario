@@ -14,7 +14,7 @@ plus a private web app to explore them on a map.
 │   ├── locations.py           zoning block of each listing
 │   └── paths.py               folders of this repository used by the code
 ├── scripts/                   Python commands that are run
-│   ├── fetch_data.py          the daily run (GitHub Actions)
+│   ├── fetch_data.py          the full sync: scrape, rates, pictures, zoning blocks
 │   ├── import_geo_data.py     load the zoning blocks in data/geo/
 │   ├── migrate.py             apply the SQL migrations
 │   ├── verify_db.py           check what the browser roles can reach
@@ -22,11 +22,16 @@ plus a private web app to explore them on a map.
 ├── sql/migrations/            views, grants and policies for the web app (see sql/README.md)
 ├── data/geo/                  zoning blocks, one GeoJSON file per commune
 ├── docs/                      design of the web app
-├── web/                       the React app (Vite), deployed on Vercel
-└── .github/workflows/         the pipeline as a GitHub Actions job (paused, see below)
+├── web/                       the React app (Vite, TypeScript, Tailwind, shadcn/ui)
+│   ├── src/                   application code; unit tests sit next to it as *.test.ts
+│   ├── tests/e2e/             browser tests (Playwright)
+│   └── scripts/               build checks
+└── .github/workflows/         checks for web/ on every push; the pipeline job (paused, see below)
 ```
 
 ## Setup
+
+### Pipeline
 
 Python 3.13.
 
@@ -41,7 +46,23 @@ Then create a `.env` file in the repository root (it is ignored by git) with thr
 `DATABASE_URL` (the Supabase session pooler connection string), `SUPABASE_URL` and
 `SUPABASE_SECRET_KEY`. In GitHub Actions the same three names are repository secrets.
 
+### Web app
+
+Node.js 26 (`winget install OpenJS.NodeJS.LTS`).
+
+```
+cd web
+npm ci
+npx playwright install --only-shell chromium
+```
+
+The last command downloads the headless browser that the browser tests use (once per
+machine). Then copy `web/.env.example` to `web/.env.local` and fill in the Supabase project URL
+and the publishable key.
+
 ## Commands
+
+### Pipeline
 
 Run them from any folder; paths are resolved from the repository.
 
@@ -60,6 +81,20 @@ Do not apply migrations while a pipeline run is in progress.
 The pipeline is run by hand, from a home connection: Portal Inmobiliario answers GitHub's
 servers with a verification page instead of listings, so the scheduled GitHub Actions run is
 paused. `.github/workflows/daily-sync.yml` says how to resume it on a self-hosted runner.
+
+### Web app
+
+Run them inside `web/`.
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Development server at http://localhost:5173 |
+| `npm run verify` | Everything CI checks: lint and format, types, unit tests, build, secret scan of the bundle |
+| `npm run check:fix` | Apply formatting and safe lint fixes |
+| `npm run e2e` | Browser tests against a production build (http://localhost:4173) |
+| `npm run preview` | Serve the last build locally |
+
+Only one `dev` or `preview` server per mode can run at a time; Vite refuses to start a second.
 
 ## More
 
