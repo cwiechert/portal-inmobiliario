@@ -22,7 +22,11 @@ MOBILE_USER_AGENT = (
     'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 '
     '(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'
 )
-PICTURE_ID_PATTERN = re.compile(r'\d{5,7}-MLC\d+_\d{6}')
+# The listing's own gallery, as embedded JSON: "pictures":[{"id":"776757-MLC81360217425_122024",...
+# Matching every picture id in the page instead would also pick up the logo some projects show
+# over the gallery (it comes first in the page) and the pictures of other listings.
+GALLERY_PATTERN = re.compile(r'"pictures":\[(.*?)\]', re.DOTALL)
+GALLERY_ID_PATTERN = re.compile(r'"id":"(\d{5,7}-MLC\d+_\d{6})"')
 PUBLISHED_PATTERN = re.compile(
     r'Publicado (?:(hoy|ayer|esta semana)'
     r'|hace (\d+|una?) (horas?|d[ií]as?|semanas?|mes(?:es)?|a[ñn]os?))'
@@ -234,9 +238,17 @@ def fetch_listing_page(session: requests.Session, listing_url: str) -> ListingPa
     )
     response.raise_for_status()
     return ListingPage(
-        picture_ids=list(dict.fromkeys(PICTURE_ID_PATTERN.findall(response.text))),
+        picture_ids=parse_picture_ids(response.text),
         published_date=parse_published_date(response.text, date.today()),
     )
+
+
+def parse_picture_ids(page: str) -> list[str]:
+    """The ids of the listing's gallery pictures, cover first; empty if the page has no gallery."""
+    match = GALLERY_PATTERN.search(page)
+    if match is None:
+        return []
+    return list(dict.fromkeys(GALLERY_ID_PATTERN.findall(match.group(1))))
 
 
 def parse_published_date(page: str, today: date) -> date | None:
