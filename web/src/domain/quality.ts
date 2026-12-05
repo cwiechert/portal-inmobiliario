@@ -1,0 +1,40 @@
+// Listings whose figures cannot be right (140 bedrooms, 19.356 m², UF 18.850 a month). They are
+// real rows of the portal, so they are kept, but they are left out of the results by default:
+// one of them is enough to ruin a price scale or an average.
+import type { ListingRow } from '@/data/schema';
+
+export const QUALITY_FLAGS = [
+  'bedrooms',
+  'bathrooms',
+  'area_large',
+  'area_small',
+  'price_high',
+  'ppm2_low',
+  'ppm2_high',
+] as const;
+export type QualityFlag = (typeof QUALITY_FLAGS)[number];
+
+type Figures = Pick<
+  ListingRow,
+  'bedrooms' | 'bathrooms' | 'area_m2' | 'price_uf' | 'price_uf_per_m2'
+>;
+
+// Prices are judged in UF, which does not move with inflation. A missing value raises no flag.
+const CHECKS: Record<QualityFlag, (row: Figures) => boolean> = {
+  bedrooms: (row) => row.bedrooms !== null && row.bedrooms > 10,
+  bathrooms: (row) => row.bathrooms !== null && row.bathrooms > 10,
+  area_large: (row) => row.area_m2 !== null && row.area_m2 > 2000,
+  area_small: (row) => row.area_m2 !== null && row.area_m2 < 15,
+  price_high: (row) => row.price_uf !== null && row.price_uf > 1000,
+  ppm2_low: (row) => row.price_uf_per_m2 !== null && row.price_uf_per_m2 < 0.05,
+  ppm2_high: (row) => row.price_uf_per_m2 !== null && row.price_uf_per_m2 > 3,
+};
+
+/** Why a listing counts as an outlier; empty for a normal one. */
+export function qualityFlags(row: Figures): QualityFlag[] {
+  return QUALITY_FLAGS.filter((flag) => CHECKS[flag](row));
+}
+
+export function isOutlier(row: Figures): boolean {
+  return QUALITY_FLAGS.some((flag) => CHECKS[flag](row));
+}

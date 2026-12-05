@@ -27,6 +27,8 @@ export const DEFAULT_BOUNDS: [[number, number], [number, number]] = [
 
 export const SEARCH_AREA_SOURCE = 'search-area';
 export const SEARCH_AREA_LAYER = 'search-area-outline';
+export const ZONE_SOURCE = 'zone';
+export const ZONE_LINE_LAYER = 'zone-line';
 export const LOCATIONS_SOURCE = 'locations';
 export const HIGHLIGHT_SOURCE = 'highlight';
 export const ACTIVE_LAYER = 'loc-active';
@@ -70,6 +72,41 @@ export const searchAreaOutline: LayerProps = {
     'line-dasharray': [4, 3],
   },
 };
+
+/**
+ * The zone drawn by the owner: a solid ink line (the searched area is the dashed one) around a
+ * faint wash. While it is being drawn, its corners are paper dots; the first one is larger,
+ * because clicking it closes the shape.
+ */
+const zoneFill: LayerProps = {
+  id: 'zone-fill',
+  type: 'fill',
+  filter: ['==', ['geometry-type'], 'Polygon'],
+  paint: { 'fill-color': INK, 'fill-opacity': 0.06 },
+};
+
+const zoneLine: LayerProps = {
+  id: ZONE_LINE_LAYER,
+  type: 'line',
+  filter: ['!=', ['geometry-type'], 'Point'],
+  layout: { 'line-join': 'round', 'line-cap': 'round' },
+  paint: { 'line-color': INK, 'line-width': 1.75 },
+};
+
+const zoneCorners: LayerProps = {
+  id: 'zone-corners',
+  type: 'circle',
+  filter: ['==', ['geometry-type'], 'Point'],
+  paint: {
+    'circle-radius': ['case', ['get', 'first'], 6, 4],
+    'circle-color': PAPER,
+    'circle-stroke-color': INK,
+    'circle-stroke-width': 1.75,
+  },
+};
+
+/** In drawing order. They go under the markers: see `ZoneLayer`. */
+export const ZONE_LAYERS: LayerProps[] = [zoneFill, zoneLine, zoneCorners];
 
 const clusters: LayerProps = {
   id: CLUSTERS_LAYER,

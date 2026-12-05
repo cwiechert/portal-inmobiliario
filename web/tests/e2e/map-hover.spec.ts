@@ -5,6 +5,7 @@ import {
   jumpTo,
   markerPoint,
   openApp,
+  rowIds,
   rows,
   sidePanel,
   type TestWindow,
@@ -18,6 +19,9 @@ const SINGLE: [number, number] = [-70.564239, -33.404826];
 const SINGLE_KEY = '-33.404826,-70.564239'; // MOCK000061
 const BUILDING: [number, number] = [-70.614559, -33.425876];
 const BUILDING_KEY = '-33.425876,-70.614559'; // 18 listings; MOCK000004 is one of them
+// The pages of the results (newest first) that hold the rows of MOCK000061 and of MOCK000004.
+const PAGE_OF_SINGLE = '/?p=3';
+const PAGE_OF_BUILDING = '/?p=5';
 
 function center(page: Parameters<typeof openApp>[0]) {
   return page.evaluate(() => {
@@ -30,7 +34,7 @@ test('hovering a marker shows the listing and marks its row; leaving the map rem
   page,
 }) => {
   const errors = collectErrors(page);
-  await openApp(page);
+  await openApp(page, PAGE_OF_SINGLE);
   await jumpTo(page, SINGLE, 17);
 
   const popup = page.locator('.listing-popup');
@@ -61,7 +65,7 @@ test('hovering a marker shows the listing and marks its row; leaving the map rem
 });
 
 test('hovering a building lists its cheapest listings', async ({ page }) => {
-  await openApp(page);
+  await openApp(page, PAGE_OF_BUILDING);
   await jumpTo(page, BUILDING, 17);
 
   const marker = await markerPoint(page, BUILDING_KEY);
@@ -80,7 +84,7 @@ test('hovering a building lists its cheapest listings', async ({ page }) => {
 });
 
 test('hovering a row marks its marker and never moves the map', async ({ page }) => {
-  await openApp(page);
+  await openApp(page, PAGE_OF_BUILDING);
   await jumpTo(page, BUILDING, 15);
   const before = await center(page);
 
@@ -91,7 +95,12 @@ test('hovering a row marks its marker and never moves the map', async ({ page })
   await expect(popup).toContainText('1 of 18 here');
   expect(await center(page)).toEqual(before);
 
-  // A row whose marker is off screen: no label, and the map stays where it is.
+  // A row whose marker is off screen (two pages back): no label, and the map stays where it is.
+  const previous = page
+    .getByRole('navigation', { name: 'Pages' })
+    .getByRole('button', { name: 'Previous' });
+  await previous.click();
+  await previous.click();
   await sidePanel(page).locator('[data-row="MOCK000061"]').hover();
   await expect(popup).toHaveCount(0);
   await expect(sidePanel(page).locator('[data-row="MOCK000061"]')).toHaveAttribute(
@@ -104,8 +113,21 @@ test('hovering a row marks its marker and never moves the map', async ({ page })
   await expect(sidePanel(page).locator('[data-hovered]')).toHaveCount(0);
 });
 
-test('a row is marked on the map even while its building is inside a cluster', async ({ page }) => {
+test('the pointer going from one row straight to the next marks the next row', async ({ page }) => {
   await openApp(page);
+
+  const first = rows(page).nth(0);
+  const second = rows(page).nth(1);
+  await first.hover();
+  await expect(first).toHaveAttribute('data-hovered', 'true');
+  // One report of the mouse, already inside the second row.
+  await second.hover();
+  await expect(second).toHaveAttribute('data-hovered', 'true');
+  await expect(first).not.toHaveAttribute('data-hovered');
+});
+
+test('a row is marked on the map even while its building is inside a cluster', async ({ page }) => {
+  await openApp(page, PAGE_OF_BUILDING);
 
   // First view: zoomed out, the building of 18 is part of a cluster.
   await sidePanel(page).locator('[data-row="MOCK000004"]').hover();
@@ -118,6 +140,7 @@ test('scrolling the list under a still pointer does not hover the rows that pass
   await openApp(page);
 
   const first = rows(page).first();
+  const [firstId] = await rowIds(page);
   const box = await first.boundingBox();
   if (!box) {
     throw new Error('The first row has no box');
@@ -141,7 +164,7 @@ test('scrolling the list under a still pointer does not hover the rows that pass
     });
     document.elementFromPoint(x, y)?.dispatchEvent(move);
   }, at);
-  await expect(sidePanel(page).locator('[data-hovered]:not([data-row="MOCK000001"])')).toHaveCount(
+  await expect(sidePanel(page).locator(`[data-hovered]:not([data-row="${firstId}"])`)).toHaveCount(
     0,
   );
 });

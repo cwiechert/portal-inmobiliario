@@ -1,0 +1,287 @@
+import { describe, expect, it } from 'vitest';
+import {
+  activeGroups,
+  applyFilters,
+  clearGroup,
+  countOutliers,
+  countUndated,
+  FILTER_GROUPS,
+  type Filters,
+  histogram,
+  NO_FILTERS,
+  rangeDomain,
+  rangeValues,
+} from './filters';
+import { listing } from './testListing';
+
+type Extra = Parameters<typeof listing>[3];
+const row = (id: string, extra: Extra = {}) => listing(id, -33.4, -70.6, extra);
+const ids = (rows: readonly { id: string }[]) => rows.map((item) => item.id).join(' ');
+const filtered = (rows: Parameters<typeof applyFilters>[0], filters: Partial<Filters>) =>
+  ids(applyFilters(rows, { ...NO_FILTERS, ...filters }));
+
+describe('applyFilters', () => {
+  it('lets every normal listing through when nothing is set, in the order given', () => {
+    const rows = [row('B'), row('A'), row('C')];
+    expect(filtered(rows, {})).toBe('B A C');
+  });
+
+  describe('text', () => {
+    const rows = [
+      row('MLC1', { title: 'Depto. en Ñuñoa con Terraza' }),
+      row('MLC2', { title: 'Amplio departamento, terraza y vista' }),
+      row('MLC3', { title: null }),
+    ];
+
+    it('ignores case and accents', () => {
+      expect(filtered(rows, { q: 'nunoa' })).toBe('MLC1');
+      expect(filtered(rows, { q: 'TERRAZA' })).toBe('MLC1 MLC2');
+      expect(filtered(rows, { q: 'ñuñoa' })).toBe('MLC1');
+    });
+
+    it('needs every word, in any order', () => {
+      expect(filtered(rows, { q: 'terraza depto' })).toBe('MLC1');
+      expect(filtered(rows, { q: '  terraza   vista ' })).toBe('MLC2');
+      expect(filtered(rows, { q: 'terraza piscina' })).toBe('');
+    });
+
+    it('finds a listing by its id, whatever its title', () => {
+      expect(filtered(rows, { q: 'MLC3' })).toBe('MLC3');
+      expect(filtered(rows, { q: ' mlc2 ' })).toBe('MLC2');
+    });
+
+    it('treats blank text as no filter', () => {
+      expect(filtered(rows, { q: '   ' })).toBe('MLC1 MLC2 MLC3');
+    });
+  });
+
+  describe('ranges', () => {
+    const rows = [
+      row('A', { price_clp: 900_000, area_m2: 40, price_clp_per_m2: 22_500 }),
+      row('B', { price_clp: 1_500_000, area_m2: 75, price_clp_per_m2: 20_000 }),
+      row('C', { price_clp: 2_400_000, area_m2: 150, price_clp_per_m2: 16_000 }),
+      row('D', { price_clp: null, area_m2: null, price_clp_per_m2: null }),
+    ];
+
+    it('includes both ends of the price', () => {
+      expect(filtered(rows, { pmin: 900_000, pmax: 1_500_000 })).toBe('A B');
+      expect(filtered(rows, { pmin: 1_500_001 })).toBe('C');
+      expect(filtered(rows, { pmax: 899_999 })).toBe('');
+    });
+
+    it('leaves out a listing without the value only once a bound is set', () => {
+      expect(filtered(rows, {})).toBe('A B C D');
+      expect(filtered(rows, { pmin: 0 })).toBe('A B C');
+      expect(filtered(rows, { amax: 1000 })).toBe('A B C');
+      expect(filtered(rows, { ppmin: 1 })).toBe('A B C');
+    });
+
+    it('filters by area and by price per m²', () => {
+      expect(filtered(rows, { amin: 50, amax: 100 })).toBe('B');
+      expect(filtered(rows, { ppmax: 20_000 })).toBe('B C');
+      expect(filtered(rows, { ppmin: 20_000, ppmax: 22_500 })).toBe('A B');
+    });
+  });
+
+  it('matches the chosen bedroom counts, with 5 meaning 5 or more', () => {
+    const rows = [
+      row('S', { bedrooms: 0 }),
+      row('A', { bedrooms: 1 }),
+      row('B', { bedrooms: 2 }),
+      row('C', { bedrooms: 5 }),
+      row('D', { bedrooms: 7 }),
+      row('N', { bedrooms: null }),
+    ];
+    expect(filtered(rows, { beds: [2] })).toBe('B');
+    expect(filtered(rows, { beds: [1, 2] })).toBe('A B');
+    expect(filtered(rows, { beds: [5] })).toBe('C D');
+    expect(filtered(rows, { beds: [5, 1] })).toBe('A C D');
+    expect(filtered(rows, { beds: [] })).toBe('S A B C D N');
+  });
+
+  it('asks for at least so many bathrooms, leaving out the unknown', () => {
+    const rows = [
+      row('A', { bathrooms: 1 }),
+      row('B', { bathrooms: 2 }),
+      row('C', { bathrooms: 4 }),
+      row('N', { bathrooms: null }),
+    ];
+    expect(filtered(rows, { baths: 2 })).toBe('B C');
+    expect(filtered(rows, { baths: 1 })).toBe('A B C');
+    expect(filtered(rows, { baths: null })).toBe('A B C N');
+  });
+
+  it('separates furnished from unfurnished, and neither holds the unknown', () => {
+    const rows = [
+      row('A', { furnished: true }),
+      row('B', { furnished: false }),
+      row('N', { furnished: null }),
+    ];
+    expect(filtered(rows, { furn: 'yes' })).toBe('A');
+    expect(filtered(rows, { furn: 'no' })).toBe('B');
+    expect(filtered(rows, { furn: null })).toBe('A B N');
+  });
+
+  it('keeps listings listed in the last days, never one without a known date', () => {
+    const rows = [
+      row('A', { listed_date_source: 'published', days_on_market: 0 }),
+      row('B', { listed_date_source: 'first_seen', days_on_market: 7 }),
+      row('C', { listed_date_source: 'published', days_on_market: 8 }),
+      row('U', { listed_date_source: 'unknown', days_on_market: null }),
+      row('V', { listed_date_source: 'unknown', days_on_market: 1 }),
+    ];
+    expect(filtered(rows, { age: 7 })).toBe('A B');
+    expect(filtered(rows, { age: 3 })).toBe('A');
+    expect(filtered(rows, { age: 90 })).toBe('A B C');
+    expect(filtered(rows, { age: null })).toBe('A B C U V');
+    expect(countUndated(rows, { ...NO_FILTERS, age: 7 })).toBe(2);
+  });
+
+  it('hides outliers until they are asked for', () => {
+    const rows = [row('A'), row('O', { bedrooms: 140 }), row('P', { price_uf: 18_850 })];
+    expect(filtered(rows, {})).toBe('A');
+    expect(filtered(rows, { outl: true })).toBe('A O P');
+    expect(countOutliers(rows, NO_FILTERS)).toBe(2);
+    expect(countOutliers(rows, { ...NO_FILTERS, outl: true })).toBe(2);
+  });
+
+  it('counts only the outliers the other filters keep', () => {
+    const rows = [
+      row('O', { bedrooms: 140, furnished: true }),
+      row('P', { price_uf: 18_850, furnished: false }),
+    ];
+    expect(countOutliers(rows, { ...NO_FILTERS, furn: 'yes' })).toBe(1);
+  });
+
+  it('keeps only the listings inside the drawn zone', () => {
+    const zone = [
+      { lat: -33.4, lon: -70.6 },
+      { lat: -33.4, lon: -70.5 },
+      { lat: -33.5, lon: -70.5 },
+      { lat: -33.5, lon: -70.6 },
+    ];
+    const rows = [listing('IN', -33.45, -70.55), listing('OUT', -33.39, -70.55)];
+    expect(filtered(rows, { zone })).toBe('IN');
+    expect(filtered(rows, { zone: null })).toBe('IN OUT');
+  });
+
+  it('combines filters: a listing must pass them all', () => {
+    const rows = [
+      row('A', { bedrooms: 2, furnished: true, price_clp: 1_200_000 }),
+      row('B', { bedrooms: 2, furnished: false, price_clp: 1_200_000 }),
+      row('C', { bedrooms: 3, furnished: true, price_clp: 1_200_000 }),
+      row('D', { bedrooms: 2, furnished: true, price_clp: 2_500_000 }),
+    ];
+    expect(filtered(rows, { beds: [2], furn: 'yes', pmax: 2_000_000 })).toBe('A');
+  });
+
+  it('can leave one control out, for the histogram behind its slider', () => {
+    const rows = [
+      row('A', { bedrooms: 2, price_clp: 1_000_000 }),
+      row('B', { bedrooms: 2, price_clp: 3_000_000 }),
+      row('C', { bedrooms: 4, price_clp: 1_000_000 }),
+    ];
+    const filters = { ...NO_FILTERS, beds: [2 as const], pmax: 2_000_000 };
+    expect(ids(applyFilters(rows, filters))).toBe('A');
+    expect(ids(applyFilters(rows, filters, 'price'))).toBe('A B');
+    expect(ids(applyFilters(rows, filters, 'beds'))).toBe('A C');
+  });
+});
+
+describe('activeGroups and clearGroup', () => {
+  it('finds nothing set at the start', () => {
+    expect(activeGroups(NO_FILTERS)).toEqual([]);
+    expect(activeGroups({ ...NO_FILTERS, q: '  ' })).toEqual([]);
+  });
+
+  it('lists what is set in the order of the bar, a range once', () => {
+    const filters: Filters = {
+      ...NO_FILTERS,
+      zone: [
+        { lat: 0, lon: 0 },
+        { lat: 0, lon: 1 },
+        { lat: 1, lon: 1 },
+      ],
+      outl: true,
+      age: 7,
+      pmin: 1,
+      pmax: 2,
+      q: 'terraza',
+    };
+    expect(activeGroups(filters)).toEqual(['q', 'price', 'age', 'outl', 'zone']);
+  });
+
+  it('clears any group back to nothing set', () => {
+    const all: Filters = {
+      q: 'x',
+      pmin: 1,
+      pmax: 2,
+      beds: [1],
+      baths: 2,
+      amin: 3,
+      amax: 4,
+      ppmin: 5,
+      ppmax: 6,
+      furn: 'yes',
+      age: 30,
+      outl: true,
+      zone: [
+        { lat: 0, lon: 0 },
+        { lat: 0, lon: 1 },
+        { lat: 1, lon: 1 },
+      ],
+    };
+    expect(activeGroups(all)).toEqual([...FILTER_GROUPS]);
+    const cleared = Object.assign({}, all, ...FILTER_GROUPS.map(clearGroup));
+    expect(cleared).toEqual(NO_FILTERS);
+    expect(activeGroups({ ...all, ...clearGroup('price') })).not.toContain('price');
+  });
+});
+
+describe('rangeDomain', () => {
+  it('is null without values', () => {
+    expect(rangeDomain([], 50_000)).toBeNull();
+  });
+
+  it('spans the 1st to the 99th percentile in whole steps', () => {
+    // 0, 10.000, …, 2.000.000 and one absurd value: the top is near the 99th percentile.
+    const values = [...Array.from({ length: 201 }, (_, index) => index * 10_000), 90_000_000];
+    expect(rangeDomain(values, 50_000)).toEqual({ min: 0, max: 2_000_000, step: 50_000 });
+  });
+
+  it('widens the ends outward to the step', () => {
+    const values = Array.from({ length: 101 }, (_, index) => 38 + index * 3);
+    // p1 = 41, p99 = 335
+    expect(rangeDomain(values, 5)).toEqual({ min: 40, max: 335, step: 5 });
+  });
+
+  it('never has ends that touch', () => {
+    expect(rangeDomain([70, 70, 70], 5)).toEqual({ min: 70, max: 75, step: 5 });
+  });
+});
+
+describe('rangeValues and histogram', () => {
+  it('collects the column of the listings that have it', () => {
+    const rows = [
+      row('A', { area_m2: 40 }),
+      row('B', { area_m2: null }),
+      row('C', { area_m2: 90 }),
+    ];
+    expect(rangeValues(rows, 'area')).toEqual([40, 90]);
+    expect(rangeValues(rows, 'price')).toEqual([1_000_000, 1_000_000, 1_000_000]);
+  });
+
+  it('counts the values of each slice, the top end included in the last', () => {
+    const domain = { min: 0, max: 100, step: 5 };
+    expect(histogram([0, 10, 24, 25, 60, 99, 100], domain, 4)).toEqual([3, 1, 1, 2]);
+  });
+
+  it('counts values beyond an end in the slice at that end', () => {
+    const domain = { min: 100, max: 200, step: 10 };
+    expect(histogram([5, 100, 150, 900], domain, 2)).toEqual([2, 2]);
+  });
+
+  it('is all zeros without values', () => {
+    expect(histogram([], { min: 0, max: 10, step: 1 }, 3)).toEqual([0, 0, 0]);
+  });
+});

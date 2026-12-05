@@ -11,8 +11,9 @@ import {
 import type { ListingRow } from '@/data/schema';
 import type { Bounds, LocationCollection, LocationGroup } from '@/domain/locations';
 import type { AreaOutline } from '@/domain/searchArea';
+import { corner, type Zone } from '@/domain/zone';
 import { en } from '@/i18n/en';
-import { useUiStore } from '@/state/uiStore';
+import { finishDraft, useUiStore } from '@/state/uiStore';
 import { animationMs, Highlight } from './Highlight';
 import { HoverPopup } from './HoverPopup';
 import {
@@ -29,6 +30,8 @@ import {
 } from './layers';
 import { setCurrentMap } from './mapInstance';
 import './mapSetup';
+import { ZoneControls } from './ZoneControls';
+import { ZoneLayer } from './ZoneLayer';
 
 type Props = {
   locations: LocationCollection;
@@ -42,9 +45,14 @@ type Props = {
   /** The location of the open listing or building, or null. */
   selectedKey: string | null;
   onLocationClick: (key: string) => void;
+  /** The zone drawn on the map that filters the listings, or null. */
+  zone: Zone | null;
+  onZone: (zone: Zone | null) => void;
 };
 
 const INTERACTIVE_LAYERS = [CLUSTERS_LAYER, HIT_LAYER];
+/** A click this close to a corner of the zone being drawn counts as a click on it. */
+const CORNER_REACH_PX = 12;
 
 type Picked =
   | { kind: 'cluster'; id: number; center: [number, number] }
@@ -85,13 +93,39 @@ function clearMapHover() {
   useUiStore.getState().clearHover('map');
 }
 
+/**
+ * A click while a zone is being drawn. On the first corner it closes the shape; on the corner
+ * just added it does nothing (the second click of a double click); anywhere else it adds a corner.
+ */
+function drawClick(event: MapLayerMouseEvent, onZone: (zone: Zone) => void) {
+  const { draft, addDraftCorner } = useUiStore.getState();
+  if (!draft) {
+    return;
+  }
+  const reaches = (at: { lat: number; lon: number } | undefined) =>
+    at !== undefined && event.target.project([at.lon, at.lat]).dist(event.point) <= CORNER_REACH_PX;
+  if (draft.length > 1 && reaches(draft[0])) {
+    finishDraft(onZone);
+  } else if (!reaches(draft[draft.length - 1])) {
+    addDraftCorner(corner(event.lngLat.lat, event.lngLat.lng));
+  }
+}
+
 export function ListingsMap(props: Props) {
   const { locations, searchArea, bounds, byId, groupByKey, selectedKey, onLocationClick } = props;
+  const { zone, onZone } = props;
   const [mapStyle, setMapStyle] = useState<MapProps['mapStyle']>(STYLE_URL);
   const [failed, setFailed] = useState(false);
   const [cursor, setCursor] = useState('');
+  // Changes only when a drawing starts or ends, so the map does not redraw per corner.
+  const drawing = useUiStore((state) => state.draft !== null);
   // True once the style document has been read: later errors are single tiles, icons or fonts.
   const styleRead = useRef(false);
+  // When a click closed the zone being drawn. The rest of a double click on that spot must not
+  // open the marker under it or zoom in.
+  const zoneClosedAt = useRef(Number.NEGATIVE_INFINITY);
+  const justClosedZone = (event: MapLayerMouseEvent) =>
+    event.originalEvent.timeStamp - zoneClosedAt.current < 500;
 
   useEffect(
     () => () => {
@@ -115,6 +149,16 @@ export function ListingsMap(props: Props) {
   };
 
   const handleClick = (event: MapLayerMouseEvent) => {
+    if (useUiStore.getState().draft) {
+      drawClick(event, onZone);
+      if (!useUiStore.getState().draft) {
+        zoneClosedAt.current = event.originalEvent.timeStamp;
+      }
+      return;
+    }
+    if (justClosedZone(event)) {
+      return;
+    }
     // Ask the map now. `event.features` is what react-map-gl found at the last mouse move, which
     // is out of date once the map has moved under a resting pointer (wheel zoom, an animation).
     const map = event.target;
@@ -134,7 +178,8 @@ export function ListingsMap(props: Props) {
   // A mouse move brings the features under it, so they are current. A tap on a touch screen also
   // arrives as a mouse move, but a finger does not hover.
   const handleMouseMove = (event: MapLayerMouseEvent) => {
-    if (!window.matchMedia('(hover: hover)').matches) {
+    // While a zone is being drawn, the markers are only a background.
+    if (useUiStore.getState().draft || !window.matchMedia('(hover: hover)').matches) {
       return;
     }
     const picked = pick(event.target, event.point, event.features ?? []);
@@ -162,7 +207,7 @@ export function ListingsMap(props: Props) {
       dragRotate={false}
       touchPitch={false}
       interactiveLayerIds={INTERACTIVE_LAYERS}
-      cursor={cursor}
+      cursor={drawing ? 'crosshair' : cursor}
       onMouseEnter={() => setCursor('pointer')}
       onMouseLeave={() => setCursor('')}
       onMouseMove={handleMouseMove}
@@ -171,6 +216,15 @@ export function ListingsMap(props: Props) {
       // A map that moves (wheel zoom, an animation) carries the marker away from a still pointer.
       onMoveStart={clearMapHover}
       onClick={handleClick}
+      onDblClick={(event) => {
+        // A double click closes the shape instead of zooming in.
+        if (useUiStore.getState().draft) {
+          event.preventDefault();
+          finishDraft(onZone);
+        } else if (justClosedZone(event)) {
+          event.preventDefault();
+        }
+      }}
       onError={handleError}
       onStyleData={() => {
         styleRead.current = true;
@@ -197,8 +251,18 @@ export function ListingsMap(props: Props) {
           <Layer key={layer.id} {...layer} />
         ))}
       </Source>
+      <ZoneLayer zone={zone} />
       <Highlight groupByKey={groupByKey} selectedKey={selectedKey} />
       <HoverPopup byId={byId} groupByKey={groupByKey} />
+      {/* Above the map's own canvas, which comes later in the page. */}
+      <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-col items-start gap-2">
+        {searchArea.features.length > 0 && (
+          <p className="rounded-md bg-background px-2 py-1 text-xs text-muted-foreground shadow-overlay">
+            {en.map.searchArea}
+          </p>
+        )}
+        <ZoneControls zone={zone} onZone={onZone} />
+      </div>
     </MapView>
   );
 }

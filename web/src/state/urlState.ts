@@ -4,10 +4,19 @@
 import {
   createParser,
   createSerializer,
+  debounce,
+  parseAsArrayOf,
+  parseAsBoolean,
   parseAsInteger,
+  parseAsNumberLiteral,
+  parseAsString,
   parseAsStringLiteral,
   useQueryStates,
 } from 'nuqs';
+import { useMemo } from 'react';
+import { AGES, BATHS, BEDS, type Filters, FURNISHED, NO_FILTERS } from '@/domain/filters';
+import { DEFAULT_SORT, SORT_KEYS, type SortKey } from '@/domain/sort';
+import { decodeZone, encodeZone, sameZone } from '@/domain/zone';
 
 export const VIEWS = ['map', 'table'] as const;
 export type View = (typeof VIEWS)[number];
@@ -18,6 +27,31 @@ const parseAsKey = createParser({
   serialize: String,
 });
 
+/** A whole number from zero up, written in digits only: a bound of a price or an area. */
+const parseAsAmount = createParser({
+  parse: (value: string) => (/^\d{1,12}$/.test(value) ? Number(value) : null),
+  serialize: String,
+});
+
+const parseAsZone = createParser({ parse: decodeZone, serialize: encodeZone, eq: sameZone });
+
+/** The filters of the bar (design 4.8); `domain/filters.ts` says what each one means. */
+const filterParsers = {
+  q: parseAsString.withDefault(NO_FILTERS.q),
+  pmin: parseAsAmount,
+  pmax: parseAsAmount,
+  beds: parseAsArrayOf(parseAsNumberLiteral(BEDS)).withDefault([]),
+  baths: parseAsNumberLiteral(BATHS),
+  amin: parseAsAmount,
+  amax: parseAsAmount,
+  ppmin: parseAsAmount,
+  ppmax: parseAsAmount,
+  furn: parseAsStringLiteral(FURNISHED),
+  age: parseAsNumberLiteral(AGES),
+  outl: parseAsBoolean.withDefault(NO_FILTERS.outl),
+  zone: parseAsZone,
+};
+
 export const urlParsers = {
   /** Map or table view. */
   v: parseAsStringLiteral(VIEWS).withDefault('map'),
@@ -27,6 +61,9 @@ export const urlParsers = {
   loc: parseAsKey,
   /** The page of the list and the table, from 1. */
   p: parseAsInteger.withDefault(1),
+  /** The order of the results. */
+  sort: parseAsStringLiteral(SORT_KEYS).withDefault(DEFAULT_SORT),
+  ...filterParsers,
 };
 
 /** Builds a query string; values equal to their default are left out. */
@@ -53,6 +90,13 @@ export function clampPage(requested: number, rowCount: number, pageSize: number)
   return Math.min(Math.max(1, Math.trunc(requested) || 1), last);
 }
 
+/** While the search text is being typed, the address bar is rewritten only after this pause. */
+const TYPING_PAUSE_MS = 300;
+/** nuqs then writes the address a little later still (it batches its updates). */
+const WRITE_MARGIN_MS = 200;
+// When the search text was last typed. For a moment after that, the address does not hold it.
+let typedAt = Number.NEGATIVE_INFINITY;
+
 // True while the current history entry is the one select() pushed to open the panel. Closing then
 // goes back instead of replacing, so the history holds no duplicate entry and one Back is enough.
 let panelEntryPushed = false;
@@ -74,7 +118,9 @@ export function useUrlState() {
     }
     const mode = historyModeForSelection({ id: state.id, loc: state.loc }, next);
     if (mode === 'push') {
-      panelEntryPushed = true;
+      // An entry pushed while typed text is still on its way to the address sits on one that
+      // never gets that text: closing must then replace, not go back.
+      panelEntryPushed = performance.now() - typedAt > TYPING_PAUSE_MS + WRITE_MARGIN_MS;
     }
     void setState(next, { history: mode });
   };
@@ -89,5 +135,44 @@ export function useUrlState() {
     void setState({ p: page }, { history: 'push' });
   };
 
-  return { ...state, select, setView, setPage };
+  // The filters as one object that stays the same while none of them changes (opening a listing
+  // must not filter two thousand rows again). nuqs keeps the arrays it parsed or was given.
+  const { q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, age, outl, zone } = state;
+  const filters: Filters = useMemo(
+    () => ({ q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, age, outl, zone }),
+    [q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, age, outl, zone],
+  );
+
+  /**
+   * Changes some filters. The history entry is replaced (Back does not undo filters one by one)
+   * and the list returns to its first page. `typing` waits for a pause before the address bar is
+   * rewritten; the app itself sees the change at once.
+   */
+  const setFilters = (change: Partial<Filters>, options: { typing?: boolean } = {}) => {
+    // With the panel open, its entry now holds the new filters: closing must not go back to the
+    // entry before it, which has the old ones.
+    panelEntryPushed = false;
+    if (options.typing) {
+      typedAt = performance.now();
+    }
+    const { beds, ...rest } = change;
+    void setState(
+      // nuqs asks for an array it may keep; the filters only promise one that can be read.
+      { ...rest, ...(beds ? { beds: [...beds] } : {}), p: null },
+      {
+        history: 'replace',
+        ...(options.typing ? { limitUrlUpdates: debounce(TYPING_PAUSE_MS) } : {}),
+      },
+    );
+  };
+
+  /** Back to no filter at all. The view, the order and the open listing stay. */
+  const clearFilters = () => setFilters(NO_FILTERS);
+
+  const setSort = (sort: SortKey) => {
+    panelEntryPushed = false;
+    void setState({ sort, p: null }, { history: 'replace' });
+  };
+
+  return { ...state, filters, select, setView, setPage, setFilters, clearFilters, setSort };
 }

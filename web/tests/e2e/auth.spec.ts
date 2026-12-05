@@ -2,6 +2,7 @@ import {
   collectErrors,
   expect,
   type Page,
+  rowIds,
   rows,
   sidePanel,
   signIn,
@@ -9,8 +10,8 @@ import {
   whenIdle,
 } from './helpers.ts';
 
-// Mock mode: 1,200 synthetic listings, 20 of them delisted.
-const ACTIVE = '1.180 active listings';
+// Mock mode: 1,200 synthetic listings, 20 of them delisted and 3 outliers hidden until asked for.
+const ACTIVE = '1.177 of 1.180 active listings';
 
 /** The browser storage entries that hold signed cover URLs. */
 function savedCoverUrls(page: Page) {
@@ -62,10 +63,11 @@ test('opening a listing adds one history entry, and Back or Close removes it', a
   await signIn(page);
   await whenIdle(page);
 
+  const [first, second, third] = await rowIds(page);
   await rows(page).nth(0).click();
-  await expect(page).toHaveURL(/\?id=MOCK000001$/);
+  await expect(page).toHaveURL(new RegExp(`\\?id=${first}$`));
   await page.getByRole('button', { name: 'Next listing' }).click();
-  await expect(page).toHaveURL(/\?id=MOCK000002$/);
+  await expect(page).toHaveURL(new RegExp(`\\?id=${second}$`));
 
   // Switching listings replaced the entry, so one Back closes the panel.
   await page.goBack();
@@ -75,11 +77,11 @@ test('opening a listing adds one history entry, and Back or Close removes it', a
   // Close goes back over the entry that opening pushed, so no duplicate entry is left behind:
   // Forward reopens the listing.
   await rows(page).nth(2).click();
-  await expect(page).toHaveURL(/\?id=MOCK000003$/);
+  await expect(page).toHaveURL(new RegExp(`\\?id=${third}$`));
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page).toHaveURL(/\/$/);
   await page.goForward();
-  await expect(page).toHaveURL(/\?id=MOCK000003$/);
+  await expect(page).toHaveURL(new RegExp(`\\?id=${third}$`));
 });
 
 test('a blank id in the URL is no selection', async ({ page }) => {

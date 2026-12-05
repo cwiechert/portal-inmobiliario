@@ -268,6 +268,79 @@
 >     - **Left for their milestones:** 44 px touch targets and the phone layout (11), the
 >       filter bar (10), the table row (12), the legend (14), the compare dialog (15), and the
 >       full pass over loading, empty and error states (17).
+> 16. **Milestone 10 as built (2026-12-05).** Where the filters differ from 4.5, 4.8, 5.1 and
+>     5.6:
+>     - **URL keys.** `q`, `pmin`, `pmax`, `beds` (`2,3`), `baths`, `amin`, `amax`, `ppmin`,
+>       `ppmax`, `furn` (`yes` or `no`), `age`, `outl`, `zone`, and `sort`
+>       (`<column>.<asc|desc>`; the default, `listed_date.desc`, is left out). A value that
+>       cannot be read is dropped; a bound is digits only. `drop`, `dropmin`, `mine` and `cur`
+>       arrive with their milestones.
+>     - **Order.** Newest first by default, also by price, price per m² and area. Listings
+>       without the value, and listings without a known date, go last in both directions; ties
+>       are settled by id (`domain/sort.ts`). The order is a list in the results header.
+>     - **Pesos only.** The CLP|UF switch is not built, so the price and the price per m² filter
+>       on `price_clp` and `price_clp_per_m2`. Slider steps: 50.000 CLP, 5 m², 500 CLP/m².
+>     - **Ranges.** A range is a button that opens a popover with the histogram (24 CSS bars over
+>       the listings every other filter keeps, counted when it opens), a two-thumb slider from
+>       the 1st to the 99th percentile of the active listings that are not outliers (rounded
+>       outward to the step) and a field for each end. A thumb at an end of the track means no
+>       bound on that side. A drag moves only the thumbs; the filter changes on release, and on
+>       each key press. A typed bound is committed on blur or Enter, may lie beyond the track,
+>       and the two are swapped when the minimum is above the maximum.
+>     - **History.** A filter or a new order replaces the history entry and returns `p` to 1.
+>       It also forgets the entry that opening the panel pushed: closing the panel afterwards
+>       must not go back to the address with the old filters. The search text reaches the
+>       address after a 300 ms pause; the app itself sees every keystroke at once.
+>     - **What the filters reach.** The map (markers and cluster counts), the list, a building's
+>       list and the popup hold only the listings that match. An open listing that stops
+>       matching stays open with the notice "This listing does not match the current filters"
+>       and without its "k of N"; a building says how many of its listings do not match. The
+>       first view of the map frames every active listing, and a filter never moves the map.
+>     - **Count and outliers.** The count is the `<h2>` of the results ("312 of 1.180 active
+>       listings"); the bar repeats it in a visually hidden `aria-live` line. In place of a
+>       switch, the results header says "3 outliers hidden · Show" (or "shown · Hide"), counting
+>       the outliers the other filters keep; a screen reader hears the buttons as "Show
+>       outliers" and "Hide outliers". A shown outlier carries the badge "Outlier", and its
+>       detail panel says which rule it breaks.
+>     - **Chips.** One per control that is set, in the order of the bar, on a second line that
+>       exists only while a filter is set. Removing a chip moves the focus to the chip next to
+>       it, or to the search field. "Clear filters" keeps `v`, `sort` and the open listing. An
+>       empty result offers the same button, and the focus then goes to the first row.
+>     - **Zone (amendment 11).** The drawn shape is called a zone, because "area" already means
+>       m². Key `zone`: `lat,lon~lat,lon~…` with 5 decimals and 3 to 40 corners; a listing is
+>       inside by the even-odd rule (`domain/zone.ts`). No drawing package: "Draw zone", over
+>       the map, starts a draft kept in `uiStore`. A click adds a corner; a click on the first
+>       corner, a double click or "Finish" closes the shape; Esc or "Cancel" leaves it; "Use
+>       the visible map" takes the current view, which is also the way with the keyboard alone.
+>       While drawing, the cursor is a crosshair and markers neither hover nor open. The zone is
+>       a solid ink line with a faint ink fill under the markers (`ZoneLayer`, added before the
+>       hit layer); the searched area stays dashed. "Redraw zone" and "Clear zone" take the
+>       button's place while a zone is set.
+>     - **Components.** `popover`, `slider`, `input`, `select`, `toggle` and `toggle-group` come
+>       from the shadcn registry and are adapted like `Button`: no ring of their own, the one
+>       shadow for what floats, a pressed toggle filled with ink, and slider thumbs that take a
+>       name and a spoken value each (`thumbLabels`, `thumbTexts`). No package was added.
+>     - **Narrow screens.** The bar and the chips are single lines that scroll sideways until
+>       the phone layout (11) gives the filters a sheet of their own.
+>     - **Specs.** `filters` covers every control, the chips, the order, the outliers, the
+>       zone and a copied address opened in a second tab (the base map of the specs is now
+>       served per browser context, and the mock session belongs to one tab). The older specs
+>       follow the new default order: the rows of MOCK000061 and MOCK000004 are on pages 3 and
+>       5.
+>     - **From the review of this milestone.** The thumbs of a slider follow the filter again
+>       as soon as it changes (for a key press Radix reports the release before the move). When
+>       the panel closes over an empty result, the focus goes to the count. Text typed less
+>       than half a second before a listing is opened is not in the address yet, so closing
+>       that listing replaces the entry and does not go back. Only a new selection pans the
+>       map: a filter that takes the selected marker away and brings it back does not. A list
+>       whose filters changed while a listing covered it starts at its top when it shows again.
+>       Esc closes an open filter before it ends a drawing. The note of the "Listed" filter is
+>       also the description of its button, because a screen reader hears only the choices of
+>       an open list. The button of a range that is set is named with its bounds ("Price: up
+>       to $2.000.000"). A pointer that goes from one row straight to the next hovers the next
+>       one. `index.css` ends with one rule, outside every layer, that removes animations and
+>       transitions for `prefers-reduced-motion`. Not done: the outlier reasons in `en.ts`
+>       repeat the limits of `domain/quality.ts` by hand.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

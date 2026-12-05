@@ -55,6 +55,85 @@ describe('URL parsers', () => {
   });
 });
 
+describe('filters in the URL', () => {
+  const read = (search: string) => {
+    const params = new URLSearchParams(search);
+    return Object.fromEntries(
+      Object.entries(urlParsers).flatMap(([key, parser]) => {
+        const text = params.get(key);
+        const value = text === null ? null : parser.parse(text);
+        return value === null ? [] : [[key, value]];
+      }),
+    );
+  };
+
+  it('writes every filter and the order, and reads the same view back', () => {
+    const view = {
+      q: 'terraza ñuñoa',
+      pmin: 1_000_000,
+      pmax: 2_500_000,
+      beds: [2, 3, 5] as (1 | 2 | 3 | 4 | 5)[],
+      baths: 2 as const,
+      amin: 50,
+      amax: 120,
+      ppmin: 12_000,
+      ppmax: 25_000,
+      furn: 'yes' as const,
+      age: 30 as const,
+      outl: true,
+      zone: [
+        { lat: -33.4, lon: -70.6 },
+        { lat: -33.4, lon: -70.5 },
+        { lat: -33.5, lon: -70.55 },
+      ],
+      sort: 'price_clp.asc' as const,
+    };
+    const search = serializeUrlState(view);
+    expect(read(search)).toEqual(view);
+  });
+
+  it('keeps the address readable', () => {
+    expect(serializeUrlState({ beds: [2, 3], pmax: 2_000_000, sort: 'area_m2.desc' })).toBe(
+      '?sort=area_m2.desc&pmax=2000000&beds=2,3',
+    );
+    expect(
+      serializeUrlState({
+        zone: [
+          { lat: -33.4, lon: -70.6 },
+          { lat: -33.4, lon: -70.5 },
+          { lat: -33.5, lon: -70.55 },
+        ],
+      }),
+    ).toBe('?zone=-33.40000,-70.60000~-33.40000,-70.50000~-33.50000,-70.55000');
+  });
+
+  it('leaves out whatever is not set', () => {
+    expect(
+      serializeUrlState({ q: '', beds: [], outl: false, sort: 'listed_date.desc', pmin: null }),
+    ).toBe('');
+  });
+
+  it('reads a bound only from plain digits', () => {
+    expect(urlParsers.pmin.parse('1500000')).toBe(1_500_000);
+    expect(urlParsers.pmin.parse('0')).toBe(0);
+    expect(urlParsers.pmin.parse('')).toBeNull();
+    expect(urlParsers.pmin.parse('-5')).toBeNull();
+    expect(urlParsers.pmin.parse('1.5')).toBeNull();
+    expect(urlParsers.pmin.parse('1e6')).toBeNull();
+    expect(urlParsers.amax.parse('abc')).toBeNull();
+  });
+
+  it('drops values a control does not offer', () => {
+    expect(urlParsers.beds.parse('2,9,x,4')).toEqual([2, 4]);
+    expect(urlParsers.baths.parse('7')).toBeNull();
+    expect(urlParsers.furn.parse('maybe')).toBeNull();
+    expect(urlParsers.age.parse('14')).toBeNull();
+    expect(urlParsers.sort.parse('id.asc')).toBeNull();
+    expect(urlParsers.sort.defaultValue).toBe('listed_date.desc');
+    expect(urlParsers.zone.parse('-33.4,-70.6~-33.4,-70.5')).toBeNull();
+  });
+});
+
 describe('historyModeForSelection', () => {
   const closed = { id: null, loc: null };
 

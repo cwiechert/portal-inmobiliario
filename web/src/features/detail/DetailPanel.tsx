@@ -9,6 +9,7 @@ import { useRates } from '@/data/rates';
 import type { ListingRow, Rates } from '@/data/schema';
 import { type LocationGroup, locationKey } from '@/domain/locations';
 import { displayPrice } from '@/domain/price';
+import { qualityFlags } from '@/domain/quality';
 import { membersByPrice, neighboursOf } from '@/domain/selection';
 import { en } from '@/i18n/en';
 import { formatArea, formatDate, formatInteger, formatPerM2, formatRate } from '@/lib/format';
@@ -20,9 +21,11 @@ type Props = {
   id: string;
   /** Set when the listing was opened from its building's list (`?loc=`). */
   loc: string | null;
-  /** Every listing of the results, in their order: what Previous and Next walk through. */
+  /** The listings the filters keep, in their order: what Previous and Next walk through. */
   resultIds: readonly string[];
+  /** Every active listing, so one that stopped matching the filters can still be read. */
   byId: ReadonlyMap<string, ListingRow>;
+  /** The locations of the listings the filters keep. */
   groupByKey: ReadonlyMap<string, LocationGroup>;
 };
 
@@ -47,7 +50,10 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
   // Opened from a building: Previous and Next stay inside it, in the order its list shows.
   const building = loc === null ? undefined : groupByKey.get(loc);
   const ids = building ? membersByPrice(building, byId).map((row) => row.id) : resultIds;
+  // Null for a listing the filters no longer keep: it has no place among the results.
   const neighbours = neighboursOf(ids, id);
+  const inResults = resultIds.includes(id);
+  const flags = qualityFlags(listing);
   const previous = neighbours?.previous ?? null;
   const next = neighbours?.next ?? null;
   const here = groupByKey.get(locationKey(listing.lat, listing.lon))?.ids.length ?? 1;
@@ -107,6 +113,11 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
         key={listing.id}
         className="flex min-h-0 flex-1 flex-col gap-4 px-4 py-4 text-sm md:overflow-y-auto"
       >
+        {!inResults && (
+          <p role="status" className="rounded-md bg-muted px-3 py-2 text-foreground-soft">
+            {en.panel.notInResults}
+          </p>
+        )}
         <CoverImage
           path={listing.cover_path}
           alt={en.shell.coverOf(title)}
@@ -134,12 +145,18 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
               {rateNote(listing, rates.data)}
             </p>
           )}
-          {(isNew(listing) || listing.furnished === true) && (
+          {(isNew(listing) || listing.furnished === true || flags.length > 0) && (
             <p className="flex flex-wrap gap-1 pt-1">
               {isNew(listing) && <Badge variant="outline">{en.listing.isNew}</Badge>}
               {listing.furnished === true && (
                 <Badge variant="outline">{en.listing.furnished}</Badge>
               )}
+              {flags.length > 0 && <Badge variant="outline">{en.quality.badge}</Badge>}
+            </p>
+          )}
+          {flags.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {en.quality.why(flags.map((flag) => en.quality.reasons[flag]).join(', '))}
             </p>
           )}
         </div>

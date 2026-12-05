@@ -22,10 +22,7 @@ export const en = {
     ufToday: 'UF today',
     usdToday: 'Dollar today',
     loadingListings: 'Loading listings…',
-    activeListings: (count: string) => counted(count, 'active listing', 'active listings'),
     droppedRows: (count: string) => `${counted(count, 'row', 'rows')} could not be read`,
-    rowRange: (from: string, to: string, total: string) =>
-      `Listings ${from} to ${to} of ${total}, ordered by id`,
     pagination: 'Pages',
     previous: 'Previous',
     next: 'Next',
@@ -35,6 +32,112 @@ export const en = {
     noCover: 'No cover picture',
     retry: 'Retry',
     missing: '—',
+  },
+  results: {
+    /** `1.996 active listings`, or `312 of 1.996 active listings` when filters hide some. */
+    count: (shown: string, total: string) =>
+      shown === total
+        ? counted(total, 'active listing', 'active listings')
+        : `${shown} of ${counted(total, 'active listing', 'active listings')}`,
+    rowRange: (from: string, to: string) => `Listings ${from} to ${to}`,
+    sortLabel: 'Order',
+    sort: {
+      'listed_date.desc': 'Newest first',
+      'listed_date.asc': 'Oldest first',
+      'price_clp.asc': 'Price: low to high',
+      'price_clp.desc': 'Price: high to low',
+      'price_clp_per_m2.asc': 'Price per m²: low to high',
+      'price_clp_per_m2.desc': 'Price per m²: high to low',
+      'area_m2.desc': 'Area: largest first',
+      'area_m2.asc': 'Area: smallest first',
+    },
+    outliersHidden: (count: string) => `${counted(count, 'outlier', 'outliers')} hidden`,
+    outliersShown: (count: string) => `${counted(count, 'outlier', 'outliers')} shown`,
+    showOutliers: 'Show',
+    hideOutliers: 'Hide',
+    /** The same buttons for a screen reader, which may hear them away from their sentence. */
+    showOutliersLabel: 'Show outliers',
+    hideOutliersLabel: 'Hide outliers',
+    none: 'No listing matches these filters.',
+    noneAtAll: 'There are no active listings.',
+  },
+  filters: {
+    label: 'Filters',
+    search: 'Search by title or listing id',
+    searchPlaceholder: 'Title or id',
+    price: 'Price',
+    priceTitle: 'Price per month',
+    bedsShort: 'Beds',
+    /** The chips: `1` … `4`, and `5+` for the last. */
+    bedsChip: (count: string, orMore: boolean) => (orMore ? `${count}+` : count),
+    bedsChipLabel: (count: string, orMore: boolean) =>
+      orMore ? `${count} or more bedrooms` : counted(count, 'bedroom', 'bedrooms'),
+    baths: 'Baths',
+    bathsOption: (count: string) => `${count}+`,
+    bathsAtLeast: (count: string) => `${count}+ baths`,
+    area: 'Area',
+    ppm2: 'Price per m²',
+    ppm2Short: 'Price/m²',
+    furnishing: 'Furnishing',
+    furnished: { yes: 'Furnished', no: 'Unfurnished' },
+    listed: 'Listed',
+    listedWithin: (days: string) => `Last ${days} days`,
+    any: 'Any',
+    undated: (count: string) =>
+      count === '1'
+        ? '1 listing has no known date and never matches.'
+        : `${count} listings have no known date and never match.`,
+    min: 'From',
+    max: 'To',
+    noMin: 'No minimum',
+    noMax: 'No limit',
+    minOf: (name: string) => `Minimum: ${name}`,
+    maxOf: (name: string) => `Maximum: ${name}`,
+    reset: 'Reset',
+    range: {
+      any: 'Any',
+      between: (low: string, high: string) => `${low} to ${high}`,
+      from: (low: string) => `from ${low}`,
+      upTo: (high: string) => `up to ${high}`,
+    },
+    clear: 'Clear filters',
+    active: 'Filters in use',
+    remove: (label: string) => `Remove the filter: ${label}`,
+    matching: (shown: string, total: string) =>
+      `${shown} of ${counted(total, 'listing', 'listings')} ${shown === '1' ? 'matches' : 'match'}.`,
+    chips: {
+      text: (text: string) => `Text: ${text}`,
+      range: (name: string, value: string) => `${name}: ${value}`,
+      beds: (counts: string) => `Bedrooms: ${counts}`,
+      baths: (count: string) => `Bathrooms: ${count}+`,
+      age: (days: string) => `Listed in the last ${days} days`,
+      outliers: 'Outliers shown',
+      zone: 'Zone drawn on the map',
+    },
+  },
+  zone: {
+    draw: 'Draw zone',
+    redraw: 'Redraw zone',
+    clear: 'Clear zone',
+    drawing: 'Drawing a zone',
+    hint: 'Click the map to add corners. Click the first corner, or double-click, to close the shape.',
+    corners: (count: string) => counted(count, 'corner', 'corners'),
+    finish: 'Finish',
+    cancel: 'Cancel',
+    useView: 'Use the visible map',
+  },
+  quality: {
+    badge: 'Outlier',
+    why: (reasons: string) => `Hidden from the results by default: ${reasons}.`,
+    reasons: {
+      bedrooms: 'more than 10 bedrooms',
+      bathrooms: 'more than 10 bathrooms',
+      area_large: 'area above 2.000 m²',
+      area_small: 'area below 15 m²',
+      price_high: 'price above UF 1.000',
+      ppm2_low: 'price per m² below UF 0,05',
+      ppm2_high: 'price per m² above UF 3',
+    },
   },
   panel: {
     label: 'Listings',
@@ -47,7 +150,14 @@ export const en = {
     previousListing: 'Previous listing',
     nextListing: 'Next listing',
     notActive: (id: string) => `Listing ${id} is not among the active listings.`,
+    notInResults: 'This listing does not match the current filters.',
     noLocation: 'There is no active listing at this location.',
+    noneMatchHere: (count: string) =>
+      count === '1'
+        ? 'The listing at this location does not match the current filters.'
+        : `The ${count} listings at this location do not match the current filters.`,
+    moreHere: (count: string) =>
+      `${count} more at this location ${count === '1' ? 'does' : 'do'} not match the current filters.`,
     openOnPortal: 'Open on Portal Inmobiliario',
     googleMaps: 'View on Google Maps',
     newTab: '(opens in a new tab)',

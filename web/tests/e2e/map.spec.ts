@@ -11,8 +11,9 @@ import {
 } from './helpers.ts';
 
 // Mock mode: 1,180 active listings at 1,132 locations (src/mocks/generate.test.ts checks both).
-const LISTINGS = 1180;
-const LOCATIONS = 1132;
+// Three of them are outliers, each alone at its location, and hidden until asked for.
+const LISTINGS = 1177;
+const LOCATIONS = 1129;
 const BUILDING_OF_18: [number, number] = [-70.614559, -33.425876];
 const BUILDING_KEY = '-33.425876,-70.614559';
 const SINGLE: [number, number] = [-70.564239, -33.404826];

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { test as base, type Page } from '@playwright/test';
+import { type BrowserContext, test as base, type Page } from '@playwright/test';
 
 export { expect, type Page } from '@playwright/test';
 
@@ -13,8 +13,8 @@ const CORS = { 'access-control-allow-origin': '*' };
  * labels use. Runs need no network and always draw the same thing. Anything else the map asks
  * that host for answers 404, which the error collector reports.
  */
-async function routeBaseMap(page: Page) {
-  await page.route(`${BASE_MAP_HOST}/**`, async (route) => {
+async function routeBaseMap(context: BrowserContext) {
+  await context.route(`${BASE_MAP_HOST}/**`, async (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/styles/positron') {
       const body = await readFile(path.join(ASSETS, 'blank-style.json'));
@@ -32,11 +32,14 @@ async function routeBaseMap(page: Page) {
   });
 }
 
-/** Every spec imports `test` from here, so the base map is always the local one. */
+/**
+ * Every spec imports `test` from here, so the base map is always the local one, in every tab of
+ * the test's browser context.
+ */
 export const test = base.extend({
-  page: async ({ page }, use) => {
-    await routeBaseMap(page);
-    await use(page);
+  context: async ({ context }, use) => {
+    await routeBaseMap(context);
+    await use(context);
   },
 });
 
@@ -156,6 +159,21 @@ export function sidePanel(page: Page) {
 /** The rows on screen: of the results, or of a building's list when that is open. */
 export function rows(page: Page) {
   return sidePanel(page).locator('[data-row]:visible');
+}
+
+/** The listing ids of the rows on screen, in order. */
+export function rowIds(page: Page) {
+  return rows(page).evaluateAll((items) =>
+    items.map((item) => item.getAttribute('data-row') ?? ''),
+  );
+}
+
+/**
+ * The query of the address as an object. The address is written a moment after the app changes
+ * (nuqs batches its updates), so read it with `expect.poll`.
+ */
+export function query(page: Page) {
+  return Object.fromEntries(new URL(page.url()).searchParams);
 }
 
 export async function signIn(page: Page, email = MOCK_EMAIL, password = MOCK_PASSWORD) {

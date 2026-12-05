@@ -1,0 +1,64 @@
+// The words for a filter that is set: on the chips under the bar and inside the range popovers.
+import {
+  activeGroups,
+  BEDS,
+  type FilterGroup,
+  type Filters,
+  type RangeName,
+} from '@/domain/filters';
+import { en } from '@/i18n/en';
+import { formatArea, formatClp, formatInteger, formatPerM2 } from '@/lib/format';
+
+export const RANGE_NAME: Record<RangeName, string> = {
+  price: en.filters.price,
+  area: en.filters.area,
+  ppm2: en.filters.ppm2,
+};
+
+export const RANGE_FORMAT: Record<RangeName, (value: number) => string> = {
+  price: formatClp,
+  area: formatArea,
+  ppm2: formatPerM2,
+};
+
+/** `$1.000.000 to $2.000.000`, `from 50 m²`, `up to $20.000/m²`, or `Any` without bounds. */
+export function rangeText(name: RangeName, min: number | null, max: number | null): string {
+  const format = RANGE_FORMAT[name];
+  if (min !== null && max !== null) {
+    return en.filters.range.between(format(min), format(max));
+  }
+  if (min !== null) {
+    return en.filters.range.from(format(min));
+  }
+  return max === null ? en.filters.range.any : en.filters.range.upTo(format(max));
+}
+
+/** `2, 3, 5+`: the chosen bedroom counts in order, each once. */
+export function bedsText(beds: Filters['beds']): string {
+  const most = BEDS[BEDS.length - 1];
+  return BEDS.filter((count) => beds.includes(count))
+    .map((count) => en.filters.bedsChip(formatInteger(count), count === most))
+    .join(', ');
+}
+
+export type Chip = { group: FilterGroup; label: string };
+
+/** One chip per control that is set, in the order of the bar. */
+export function filterChips(filters: Filters): Chip[] {
+  const { chips } = en.filters;
+  const range = (name: RangeName, min: number | null, max: number | null) =>
+    chips.range(RANGE_NAME[name], rangeText(name, min, max));
+  const labels: Record<FilterGroup, () => string> = {
+    q: () => chips.text(filters.q.trim()),
+    price: () => range('price', filters.pmin, filters.pmax),
+    beds: () => chips.beds(bedsText(filters.beds)),
+    baths: () => chips.baths(formatInteger(filters.baths ?? 0)),
+    area: () => range('area', filters.amin, filters.amax),
+    ppm2: () => range('ppm2', filters.ppmin, filters.ppmax),
+    furn: () => en.filters.furnished[filters.furn ?? 'yes'],
+    age: () => chips.age(formatInteger(filters.age ?? 0)),
+    outl: () => chips.outliers,
+    zone: () => chips.zone,
+  };
+  return activeGroups(filters).map((group) => ({ group, label: labels[group]() }));
+}

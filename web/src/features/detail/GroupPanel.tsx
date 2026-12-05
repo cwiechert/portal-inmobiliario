@@ -10,14 +10,17 @@ import { PanelHeader } from './PanelHeader';
 type Props = {
   /** The location key in the URL (`?loc=`). */
   locKey: string;
-  /** Its active listings, in the order to show them. */
+  /** Its listings that match the filters, in the order to show them. */
   members: readonly ListingRow[];
+  /** How many active listings the location has, whatever the filters. */
+  activeHere: number;
 };
 
 /** The listings that share one point of the map, usually the flats of one building. */
-export function GroupPanel({ locKey, members }: Props) {
+export function GroupPanel({ locKey, members, activeHere }: Props) {
   const { select } = useUrlState();
-  const activeHere = useHasActiveRow(members);
+  const keyboardHere = useHasActiveRow(members);
+  const filteredOut = activeHere - members.length;
   return (
     <>
       <PanelHeader onClose={() => select({ id: null, loc: null })}>
@@ -27,17 +30,26 @@ export function GroupPanel({ locKey, members }: Props) {
         </h2>
       </PanelHeader>
       {members.length === 0 ? (
-        <p className="px-4 py-3 text-sm text-muted-foreground">{en.panel.noLocation}</p>
+        <p className="px-4 py-3 text-sm text-muted-foreground">
+          {filteredOut > 0
+            ? en.panel.noneMatchHere(formatInteger(filteredOut))
+            : en.panel.noLocation}
+        </p>
       ) : (
         <ul data-rows className="min-h-0 flex-1 md:overflow-y-auto">
           {members.map((member, index) => (
             <ListingCard
               key={member.id}
               listing={member}
-              firstTabStop={index === 0 && !activeHere}
+              firstTabStop={index === 0 && !keyboardHere}
               onOpen={(id) => select({ id, loc: locKey })}
             />
           ))}
+          {filteredOut > 0 && (
+            <li className="px-4 py-2.5 text-xs tabular-nums text-muted-foreground">
+              {en.panel.moreHere(formatInteger(filteredOut))}
+            </li>
+          )}
         </ul>
       )}
     </>

@@ -12,10 +12,19 @@ import { DetailPanel } from './DetailPanel';
 import { GroupPanel } from './GroupPanel';
 
 type Props = {
+  /** The listings the filters keep, in the order of the list. */
   rows: readonly ListingRow[];
+  /** How many active listings there are, whatever the filters. */
+  total: number;
+  /** How many outliers the other filters keep: hidden by default, or shown. */
+  outliers: number;
   dropped: number;
+  /** Every active listing: an open one stays readable when it stops matching the filters. */
   byId: ReadonlyMap<string, ListingRow>;
+  /** The locations of the listings the filters keep. */
   groupByKey: ReadonlyMap<string, LocationGroup>;
+  /** The locations of every active listing. */
+  allGroupByKey: ReadonlyMap<string, LocationGroup>;
 };
 
 type Shown = 'results' | 'listing' | 'building';
@@ -36,7 +45,8 @@ function focusRow(row: HTMLElement) {
  * The column next to the map. It shows the results; a selected listing (`?id=`) or building
  * (`?loc=`) covers them, and the list keeps its place underneath for when the panel closes.
  */
-export function SidePanel({ rows, dropped, byId, groupByKey }: Props) {
+export function SidePanel(props: Props) {
+  const { rows, total, outliers, dropped, byId, groupByKey, allGroupByKey } = props;
   const { id, loc, select } = useUrlState();
   let shown: Shown = 'results';
   if (id !== null) {
@@ -79,7 +89,11 @@ export function SidePanel({ rows, dropped, byId, groupByKey }: Props) {
       if (row) {
         focusRow(row);
       } else {
-        list.current?.querySelector<HTMLElement>(TAB_STOP_ROW)?.focus({ preventScroll: true });
+        // The first row of the page; with no row at all (the filters keep nothing), the count.
+        const fallback =
+          list.current?.querySelector<HTMLElement>(TAB_STOP_ROW) ??
+          list.current?.querySelector<HTMLElement>('[data-results-count]');
+        fallback?.focus({ preventScroll: true });
       }
       return;
     }
@@ -115,7 +129,7 @@ export function SidePanel({ rows, dropped, byId, groupByKey }: Props) {
       className="flex min-h-0 flex-col border-t md:w-[420px] md:shrink-0 md:border-t-0 md:border-l"
     >
       <div ref={list} hidden={open} className="flex min-h-0 flex-1 flex-col">
-        <ResultsList rows={rows} dropped={dropped} />
+        <ResultsList rows={rows} total={total} outliers={outliers} dropped={dropped} />
       </div>
       {open && (
         <section
@@ -138,6 +152,7 @@ export function SidePanel({ rows, dropped, byId, groupByKey }: Props) {
               key={loc}
               locKey={loc ?? ''}
               members={membersByPrice(groupByKey.get(loc ?? ''), byId)}
+              activeHere={allGroupByKey.get(loc ?? '')?.ids.length ?? 0}
             />
           )}
         </section>

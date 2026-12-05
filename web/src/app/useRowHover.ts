@@ -40,7 +40,15 @@ export function useRowHover(listingId: string, locKey: string) {
         hover();
       }
     },
-    onPointerLeave: leave,
+    onPointerLeave(event: PointerEvent) {
+      // A row that scrolls away reports the place the pointer is still at, and that place stays
+      // remembered. A pointer that left by moving starts afresh: the next report counts as a
+      // move, in the row below or back at the very same spot.
+      if (lastPointer?.x !== event.clientX || lastPointer?.y !== event.clientY) {
+        lastPointer = null;
+      }
+      leave();
+    },
     onFocus(event: FocusEvent) {
       if (event.target.matches(':focus-visible')) {
         hover();

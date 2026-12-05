@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Layer, Source, useMap } from 'react-map-gl/maplibre';
 import { type LocationGroup, toHighlightCollection } from '@/domain/locations';
 import { useUiStore } from '@/state/uiStore';
 import { HIGHLIGHT_LAYERS, HIGHLIGHT_SOURCE, TOP_LOCATIONS_LAYER } from './layers';
+import { useLayerAdded } from './useLayerAdded';
 
 /** A selected marker closer than this to the edge of the map counts as out of view. */
 const VIEW_PADDING = 40;
@@ -31,26 +32,21 @@ export function Highlight({ groupByKey, selectedKey }: Props) {
   );
 
   const { current: map } = useMap();
-  // Layers are drawn in the order they were added. This component redraws on its own (on
-  // hover), so it could add its layers before the markers exist and end up under them: it waits.
-  const subscribe = useCallback(
-    (notify: () => void) => {
-      map?.on('styledata', notify);
-      return () => {
-        map?.off('styledata', notify);
-      };
-    },
-    [map],
-  );
-  const markersAdded = useSyncExternalStore(
-    subscribe,
-    () => map?.getLayer(TOP_LOCATIONS_LAYER) !== undefined,
-  );
+  // This component redraws on its own (on hover), so it could add its layers before the markers
+  // exist and end up under them: it waits.
+  const markersAdded = useLayerAdded(TOP_LOCATIONS_LAYER);
   const selected = selectedKey === null ? undefined : groupByKey.get(selectedKey);
   const lon = selected?.lon;
   const lat = selected?.lat;
+  // The selection the map has already answered to. A filter that takes the selected marker away
+  // and brings it back is not a new selection, and filters never move the map.
+  const answered = useRef<string | null>(null);
   useEffect(() => {
-    if (!map || lon === undefined || lat === undefined) {
+    if (!map || answered.current === selectedKey) {
+      return;
+    }
+    answered.current = selectedKey;
+    if (lon === undefined || lat === undefined) {
       return;
     }
     const point = map.project([lon, lat]);
@@ -63,7 +59,7 @@ export function Highlight({ groupByKey, selectedKey }: Props) {
     if (!inView) {
       map.easeTo({ center: [lon, lat], duration: animationMs() });
     }
-  }, [map, lon, lat]);
+  }, [map, selectedKey, lon, lat]);
 
   if (!markersAdded) {
     return null;

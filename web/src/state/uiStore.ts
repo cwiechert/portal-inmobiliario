@@ -1,7 +1,8 @@
-// State that changes many times a second or matters only on screen: what the pointer is on and
-// which row the keyboard is on. Nothing here is saved; what must survive a reload is in the URL
-// (state/urlState.ts).
+// State that changes many times a second or matters only on screen: what the pointer is on,
+// which row the keyboard is on, and the zone while it is being drawn. Nothing here is saved; what
+// must survive a reload is in the URL (state/urlState.ts).
 import { create } from 'zustand';
+import { type Corner, MAX_CORNERS, MIN_CORNERS, type Zone } from '@/domain/zone';
 
 export type HoverSource = 'map' | 'list';
 
@@ -19,15 +20,22 @@ type UiState = {
   hover: Hover;
   /** The row the arrow keys are on, and the one focus returns to when a panel closes. */
   activeRowId: string | null;
+  /** The corners of the zone being drawn on the map so far; null when none is being drawn. */
+  draft: readonly Corner[] | null;
   setHover: (next: Hover) => void;
   /** Clears the hover only if `source` set it, so the map never clears a row's hover. */
   clearHover: (source: HoverSource) => void;
   setActiveRow: (id: string | null) => void;
+  startDraft: () => void;
+  addDraftCorner: (corner: Corner) => void;
+  /** Leaves the drawing, whatever was drawn. */
+  endDraft: () => void;
 };
 
 export const useUiStore = create<UiState>()((set) => ({
   hover: NO_HOVER,
   activeRowId: null,
+  draft: null,
   setHover: (next) =>
     set((state) => {
       const { hover } = state;
@@ -40,7 +48,26 @@ export const useUiStore = create<UiState>()((set) => ({
   clearHover: (source) =>
     set((state) => (state.hover.source === source ? { hover: NO_HOVER } : state)),
   setActiveRow: (id) => set({ activeRowId: id }),
+  // A marker under the pointer stops being hovered: clicks now add corners.
+  startDraft: () => set({ draft: [], hover: NO_HOVER }),
+  addDraftCorner: (corner) =>
+    set(({ draft }) =>
+      draft && draft.length < MAX_CORNERS ? { draft: [...draft, corner] } : { draft },
+    ),
+  endDraft: () => set({ draft: null }),
 }));
+
+/**
+ * Ends the drawing and hands its corners to `use`, when they make a shape. With fewer corners
+ * the drawing goes on.
+ */
+export function finishDraft(use: (zone: Zone) => void) {
+  const { draft, endDraft } = useUiStore.getState();
+  if (draft && draft.length >= MIN_CORNERS) {
+    endDraft();
+    use(draft);
+  }
+}
 
 /** True for a row whose listing, or whose building on the map, is under the pointer. */
 export function useIsHovered(listingId: string, locKey: string): boolean {

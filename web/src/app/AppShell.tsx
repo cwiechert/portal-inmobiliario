@@ -1,6 +1,6 @@
-// The signed-in app: a header, the map, and next to it the panel with the results or with the
-// selected listing. On a narrow screen the panel goes below the map and the page scrolls; the
-// real phone layout is milestone 11.
+// The signed-in app: a header, the filters, the map, and next to it the panel with the results
+// or with the selected listing. On a narrow screen the panel goes below the map and the page
+// scrolls; the real phone layout is milestone 11.
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useApi } from '@/api';
 import { ApiError, type ApiErrorCode } from '@/api/types';
@@ -13,10 +13,13 @@ import { useActiveListings } from '@/data/listings';
 import { useRates } from '@/data/rates';
 import type { ListingRow, SearchArea } from '@/data/schema';
 import { useSearchArea } from '@/data/searchArea';
+import { applyFilters, countOutliers } from '@/domain/filters';
 import { boundsOf, groupByLocation, toLocationCollection } from '@/domain/locations';
 import { areaBounds, toAreaOutline, unionBounds } from '@/domain/searchArea';
 import { selectedLocationKey } from '@/domain/selection';
+import { sortListings } from '@/domain/sort';
 import { SidePanel } from '@/features/detail/SidePanel';
+import { FilterBar } from '@/features/filters/FilterBar';
 import { setCurrentMap } from '@/features/map/mapInstance';
 import { en } from '@/i18n/en';
 import { formatCompactPrice, formatRate } from '@/lib/format';
@@ -69,7 +72,7 @@ export function AppShell() {
           </p>
         )}
       </header>
-      <main className="flex flex-1 flex-col md:min-h-0 md:flex-row">
+      <main className="flex flex-1 flex-col md:min-h-0">
         <Listings />
       </main>
     </div>
@@ -146,20 +149,31 @@ function ListingsView(props: {
   searchArea: SearchArea | null;
 }) {
   const { rows, dropped, loadedAt, searchArea } = props;
-  const { id, loc, select } = useUrlState();
-  // Derived once per load and shared by the map and the panel.
-  const { byId, groupByKey, locations, dataBounds } = useMemo(() => {
+  const { id, loc, sort, filters, select, setFilters } = useUrlState();
+  // Derived once per load: every active listing, whatever the filters say.
+  const { byId, allGroupByKey, dataBounds } = useMemo(() => {
     const groups = groupByLocation(rows);
-    const byId = new Map(rows.map((row) => [row.id, row]));
     return {
-      byId,
-      groupByKey: new Map(groups.map((group) => [group.key, group])),
-      locations: toLocationCollection(groups, byId, priceLabel),
+      byId: new Map(rows.map((row) => [row.id, row])),
+      allGroupByKey: new Map(groups.map((group) => [group.key, group])),
       dataBounds: boundsOf(groups),
     };
   }, [rows]);
+  // The listings the filters keep. The map, the list and the panels all show these and no other:
+  // a marker counts the matching listings of its building.
+  const matching = useMemo(() => applyFilters(rows, filters), [rows, filters]);
+  const { groupByKey, locations } = useMemo(() => {
+    const groups = groupByLocation(matching);
+    return {
+      groupByKey: new Map(groups.map((group) => [group.key, group])),
+      locations: toLocationCollection(groups, byId, priceLabel),
+    };
+  }, [matching, byId]);
+  // In the order of the list, which Previous and Next of the detail panel follow too.
+  const visible = useMemo(() => sortListings(matching, sort), [matching, sort]);
+  const outliers = useMemo(() => countOutliers(rows, filters), [rows, filters]);
   const outline = useMemo(() => toAreaOutline(searchArea), [searchArea]);
-  // The first view shows the whole searched area and every listing.
+  // The first view shows the whole searched area and every listing; filters do not move the map.
   const bounds = unionBounds(dataBounds, searchArea && areaBounds(searchArea));
 
   // One listing at the point opens it; several open the list of that location.
@@ -175,51 +189,60 @@ function ListingsView(props: {
 
   return (
     <CoverUrlsProvider rows={rows} loadedAt={loadedAt}>
-      <section
-        aria-label={en.map.label}
-        className="relative h-[55svh] min-h-80 overflow-hidden bg-muted md:h-auto md:min-h-0 md:flex-1"
-      >
-        {/* If the map's code cannot be downloaded (connection lost, or a tab older than the last
-            deployment), only this area shows a message; the rest of the app keeps working. */}
-        <ErrorBoundary
-          onError={() => setCurrentMap('failed')}
-          fallback={
-            <p
-              role="alert"
-              className="flex h-full items-center justify-center p-6 text-center text-sm text-foreground-soft"
-            >
-              {en.map.notLoaded}
-            </p>
-          }
+      <FilterBar rows={rows} shown={matching.length} />
+      <div className="flex flex-1 flex-col md:min-h-0 md:flex-row">
+        <section
+          aria-label={en.map.label}
+          className="relative h-[55svh] min-h-80 overflow-hidden bg-muted md:h-auto md:min-h-0 md:flex-1"
         >
-          <Suspense
+          {/* If the map's code cannot be downloaded (connection lost, or a tab older than the
+              last deployment), only this area shows a message; the rest of the app keeps
+              working. */}
+          <ErrorBoundary
+            onError={() => setCurrentMap('failed')}
             fallback={
               <p
-                role="status"
-                className="flex h-full items-center justify-center text-sm text-muted-foreground"
+                role="alert"
+                className="flex h-full items-center justify-center p-6 text-center text-sm text-foreground-soft"
               >
-                {en.map.loading}
+                {en.map.notLoaded}
               </p>
             }
           >
-            <ListingsMap
-              locations={locations}
-              searchArea={outline}
-              bounds={bounds}
-              byId={byId}
-              groupByKey={groupByKey}
-              selectedKey={selectedLocationKey({ id, loc }, byId)}
-              onLocationClick={handleLocationClick}
-            />
-          </Suspense>
-        </ErrorBoundary>
-        {searchArea && (
-          <p className="pointer-events-none absolute top-2.5 left-2.5 rounded-md bg-background px-2 py-1 text-xs text-muted-foreground shadow-overlay">
-            {en.map.searchArea}
-          </p>
-        )}
-      </section>
-      <SidePanel rows={rows} dropped={dropped} byId={byId} groupByKey={groupByKey} />
+            <Suspense
+              fallback={
+                <p
+                  role="status"
+                  className="flex h-full items-center justify-center text-sm text-muted-foreground"
+                >
+                  {en.map.loading}
+                </p>
+              }
+            >
+              <ListingsMap
+                locations={locations}
+                searchArea={outline}
+                bounds={bounds}
+                byId={byId}
+                groupByKey={groupByKey}
+                selectedKey={selectedLocationKey({ id, loc }, byId)}
+                onLocationClick={handleLocationClick}
+                zone={filters.zone}
+                onZone={(zone) => setFilters({ zone })}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        </section>
+        <SidePanel
+          rows={visible}
+          total={rows.length}
+          outliers={outliers}
+          dropped={dropped}
+          byId={byId}
+          groupByKey={groupByKey}
+          allGroupByKey={allGroupByKey}
+        />
+      </div>
     </CoverUrlsProvider>
   );
 }

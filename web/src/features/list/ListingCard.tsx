@@ -7,6 +7,7 @@ import { PriceText } from '@/components/PriceText';
 import { Badge } from '@/components/ui/badge';
 import type { ListingRow } from '@/data/schema';
 import { locationKey } from '@/domain/locations';
+import { isOutlier } from '@/domain/quality';
 import { en } from '@/i18n/en';
 import { formatPerM2 } from '@/lib/format';
 import { useIsHovered, useUiStore } from '@/state/uiStore';
@@ -30,6 +31,7 @@ export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
   const hovered = useIsHovered(listing.id, locKey);
   const active = useUiStore((state) => state.activeRowId === listing.id);
   const { onFocus, ...hoverHandlers } = useRowHover(listing.id, locKey);
+  const outlier = isOutlier(listing);
 
   // A row taken away while the pointer is on it gets no "leave" event.
   useEffect(() => () => clearRowHoverOf(listing.id), [listing.id]);
@@ -68,12 +70,13 @@ export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
           </span>
           <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span className="truncate">{listing.title ?? listing.id}</span>
-            {(isNew(listing) || listing.furnished === true) && (
+            {(isNew(listing) || listing.furnished === true || outlier) && (
               <span className="flex shrink-0 gap-1">
                 {isNew(listing) && <Badge variant="outline">{en.listing.isNew}</Badge>}
                 {listing.furnished === true && (
                   <Badge variant="outline">{en.listing.furnished}</Badge>
                 )}
+                {outlier && <Badge variant="outline">{en.quality.badge}</Badge>}
               </span>
             )}
           </span>

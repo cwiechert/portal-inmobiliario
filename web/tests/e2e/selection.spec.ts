@@ -5,6 +5,7 @@ import {
   jumpTo,
   markerPoint,
   openApp,
+  rowIds,
   rows,
   sidePanel,
   type TestWindow,
@@ -16,6 +17,9 @@ const SINGLE: [number, number] = [-70.564239, -33.404826];
 const SINGLE_KEY = '-33.404826,-70.564239'; // MOCK000061
 const BUILDING: [number, number] = [-70.614559, -33.425876];
 const BUILDING_KEY = '-33.425876,-70.614559'; // 18 listings
+// Where the rows of those listings are in the results, newest first: MOCK000061 is the 274th
+// and MOCK000004, one of the building, the 478th.
+const PAGE_OF_BUILDING = '/?p=5';
 
 function view(page: Parameters<typeof openApp>[0]) {
   return page.evaluate(() => {
@@ -39,7 +43,7 @@ test('a marker opens its listing in the panel, with its details', async ({ page 
     '1 bedroom apartment in Las Condes',
   );
   await expect(panel).toContainText('$940.000 per month');
-  await expect(panel).toContainText('61 of 1.180');
+  await expect(panel).toContainText('274 of 1.177');
   await expect(panel.getByRole('img', { name: /^Cover picture of/ })).toBeVisible();
   const link = panel.getByRole('link', { name: 'Open on Portal Inmobiliario' });
   await expect(link).toHaveAttribute('target', '_blank');
@@ -110,14 +114,15 @@ test('a listing in a building links to the other listings there', async ({ page 
 test('Back closes the panel in one step after several Next clicks', async ({ page }) => {
   await openApp(page);
 
+  const ids = await rowIds(page);
   await rows(page).first().click();
-  await expect(page).toHaveURL(/\?id=MOCK000001$/);
+  await expect(page).toHaveURL(new RegExp(`\\?id=${ids[0]}$`));
   const next = sidePanel(page).getByRole('button', { name: 'Next listing' });
   await next.click();
   await next.click();
   await next.click();
-  await expect(page).toHaveURL(/\?id=MOCK000004$/);
-  await expect(sidePanel(page)).toContainText('4 of 1.180');
+  await expect(page).toHaveURL(new RegExp(`\\?id=${ids[3]}$`));
+  await expect(sidePanel(page)).toContainText('4 of 1.177');
   await expect(sidePanel(page).getByRole('button', { name: 'Previous listing' })).toBeEnabled();
 
   await page.goBack();
@@ -158,9 +163,9 @@ test('closing a listing of another page returns the keyboard to the row it start
 
   await rows(page).last().focus();
   await page.keyboard.press('Enter');
-  await expect(panel).toContainText('100 of 1.180');
+  await expect(panel).toContainText('100 of 1.177');
   await panel.getByRole('button', { name: 'Next listing' }).click();
-  await expect(panel).toContainText('101 of 1.180');
+  await expect(panel).toContainText('101 of 1.177');
 
   await page.keyboard.press('Escape');
   await expect(rows(page)).toHaveCount(100);
@@ -170,7 +175,7 @@ test('closing a listing of another page returns the keyboard to the row it start
 test('selecting pans the map only when the marker is out of view, and never zooms', async ({
   page,
 }) => {
-  await openApp(page);
+  await openApp(page, PAGE_OF_BUILDING);
   await jumpTo(page, BUILDING, 16);
   const before = await view(page);
 
@@ -181,7 +186,13 @@ test('selecting pans the map only when the marker is out of view, and never zoom
   expect(await view(page)).toEqual(before);
   await page.keyboard.press('Escape');
 
-  // Out of view: the map brings the marker to its centre at the same zoom.
+  // Out of view (its row is two pages back): the map brings the marker to its centre at the
+  // same zoom.
+  const previous = page
+    .getByRole('navigation', { name: 'Pages' })
+    .getByRole('button', { name: 'Previous' });
+  await previous.click();
+  await previous.click();
   await sidePanel(page).locator('[data-row="MOCK000061"]').click();
   await expect
     .poll(async () => {
