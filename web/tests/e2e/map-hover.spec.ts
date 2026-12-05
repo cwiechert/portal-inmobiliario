@@ -12,8 +12,7 @@ import {
   test,
 } from './helpers.ts';
 
-// A finger does not hover: these checks are for a screen with a mouse.
-test.skip(({ isMobile }) => isMobile, 'no hover on a touch screen');
+// A finger does not hover: the phone project does not run this file (playwright.config.ts).
 
 const SINGLE: [number, number] = [-70.564239, -33.404826];
 const SINGLE_KEY = '-33.404826,-70.564239'; // MOCK000061

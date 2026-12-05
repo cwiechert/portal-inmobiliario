@@ -310,9 +310,7 @@ test('text typed just before a listing is opened is still there after it is clos
 
 test('filters changed under an open listing: the list is at its top when it shows again', async ({
   page,
-  isMobile,
 }) => {
-  test.skip(isMobile, 'on a phone the page scrolls, not the list');
   await openApp(page);
   const list = sidePanel(page).locator('[data-rows]');
 

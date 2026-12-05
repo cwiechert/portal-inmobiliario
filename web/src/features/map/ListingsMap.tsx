@@ -13,8 +13,10 @@ import type { Bounds, LocationCollection, LocationGroup } from '@/domain/locatio
 import type { AreaOutline } from '@/domain/searchArea';
 import { corner, type Zone } from '@/domain/zone';
 import { en } from '@/i18n/en';
+import { animationMs } from '@/lib/motion';
+import { useIsPhone } from '@/lib/useIsPhone';
 import { finishDraft, useUiStore } from '@/state/uiStore';
-import { animationMs, Highlight } from './Highlight';
+import { Highlight } from './Highlight';
 import { HoverPopup } from './HoverPopup';
 import {
   CLUSTER_OPTIONS,
@@ -44,7 +46,8 @@ type Props = {
   groupByKey: ReadonlyMap<string, LocationGroup>;
   /** The location of the open listing or building, or null. */
   selectedKey: string | null;
-  onLocationClick: (key: string) => void;
+  /** A click on a marker, with its location; null for a click anywhere else on the map. */
+  onLocationClick: (key: string | null) => void;
   /** The zone drawn on the map that filters the listings, or null. */
   zone: Zone | null;
   onZone: (zone: Zone | null) => void;
@@ -53,6 +56,11 @@ type Props = {
 const INTERACTIVE_LAYERS = [CLUSTERS_LAYER, HIT_LAYER];
 /** A click this close to a corner of the zone being drawn counts as a click on it. */
 const CORNER_REACH_PX = 12;
+/**
+ * On a phone a tap that misses every marker goes to the nearest one whose centre is this
+ * close: with it a marker is a target 44 px across, like every other control there.
+ */
+const TAP_REACH_PX = 22;
 
 type Picked =
   | { kind: 'cluster'; id: number; center: [number, number] }
@@ -89,6 +97,28 @@ function pick(
   return { kind: 'location', key: String(nearest.properties.key) };
 }
 
+/**
+ * What a finger meant by a tap at `point` that is on nothing: of the markers and clusters
+ * with their centre within reach, the nearest, alone in a list for `pick`.
+ */
+function withinReach(
+  map: maplibregl.Map,
+  point: maplibregl.Point,
+  layers: string[],
+): maplibregl.MapGeoJSONFeature[] {
+  const around: [maplibregl.PointLike, maplibregl.PointLike] = [
+    [point.x - TAP_REACH_PX, point.y - TAP_REACH_PX],
+    [point.x + TAP_REACH_PX, point.y + TAP_REACH_PX],
+  ];
+  const distance = (feature: maplibregl.MapGeoJSONFeature) =>
+    map.project((feature.geometry as { coordinates: [number, number] }).coordinates).dist(point);
+  const [nearest] = map
+    .queryRenderedFeatures(around, { layers })
+    .filter((feature) => distance(feature) <= TAP_REACH_PX)
+    .sort((a, b) => distance(a) - distance(b));
+  return nearest ? [nearest] : [];
+}
+
 function clearMapHover() {
   useUiStore.getState().clearHover('map');
 }
@@ -117,6 +147,7 @@ export function ListingsMap(props: Props) {
   const [mapStyle, setMapStyle] = useState<MapProps['mapStyle']>(STYLE_URL);
   const [failed, setFailed] = useState(false);
   const [cursor, setCursor] = useState('');
+  const phone = useIsPhone();
   // Changes only when a drawing starts or ends, so the map does not redraw per corner.
   const drawing = useUiStore((state) => state.draft !== null);
   // True once the style document has been read: later errors are single tiles, icons or fonts.
@@ -163,16 +194,20 @@ export function ListingsMap(props: Props) {
     // is out of date once the map has moved under a resting pointer (wheel zoom, an animation).
     const map = event.target;
     const layers = INTERACTIVE_LAYERS.filter((id) => map.getLayer(id));
-    const picked = pick(map, event.point, map.queryRenderedFeatures(event.point, { layers }));
+    let features = map.queryRenderedFeatures(event.point, { layers });
+    if (features.length === 0 && phone) {
+      // A finger is blunter than a pointer, and a marker is smaller than a fingertip.
+      features = withinReach(map, event.point, layers);
+    }
+    const picked = pick(map, event.point, features);
     if (picked?.kind === 'cluster') {
       // Zoom in to the level where the cluster splits.
       const source = map.getSource<maplibregl.GeoJSONSource>(LOCATIONS_SOURCE);
       void source?.getClusterExpansionZoom(picked.id).then((zoom) => {
         map.easeTo({ center: picked.center, zoom, duration: animationMs() });
       });
-    } else if (picked) {
-      onLocationClick(picked.key);
     }
+    onLocationClick(picked?.kind === 'location' ? picked.key : null);
   };
 
   // A mouse move brings the features under it, so they are current. A tap on a touch screen also
@@ -235,7 +270,8 @@ export function ListingsMap(props: Props) {
       }}
       style={{ width: '100%', height: '100%' }}
     >
-      <NavigationControl showCompass={false} position="top-right" />
+      {/* On a phone two fingers zoom, and the buttons would be too small to tap. */}
+      {!phone && <NavigationControl showCompass={false} position="top-right" />}
       {/* First, so its line is drawn under the markers. */}
       <Source id={SEARCH_AREA_SOURCE} type="geojson" data={searchArea}>
         <Layer {...searchAreaOutline} />
@@ -255,7 +291,7 @@ export function ListingsMap(props: Props) {
       <Highlight groupByKey={groupByKey} selectedKey={selectedKey} />
       <HoverPopup byId={byId} groupByKey={groupByKey} />
       {/* Above the map's own canvas, which comes later in the page. */}
-      <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-col items-start gap-2">
+      <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-col items-start gap-2 max-md:right-2.5">
         {searchArea.features.length > 0 && (
           <p className="rounded-md bg-background px-2 py-1 text-xs text-muted-foreground shadow-overlay">
             {en.map.searchArea}

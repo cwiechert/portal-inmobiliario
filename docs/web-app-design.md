@@ -341,6 +341,85 @@
 >       one. `index.css` ends with one rule, outside every layer, that removes animations and
 >       transitions for `prefers-reduced-motion`. Not done: the outlier reasons in `en.ts`
 >       repeat the limits of `domain/quality.ts` by hand.
+> 17. **Milestone 11 as built (2026-12-05).** Where the phone layout differs from 5.5:
+>     - **No `PhoneShell`.** The same components serve both layouts. Styles switch with
+>       Tailwind's `max-md:`; behaviour switches with `useIsPhone()` (`lib/useIsPhone.ts`, a
+>       media query for "below 768 px"). The header keeps the title, the rates and "Sign out";
+>       there is no menu. Under it, `PhoneBar` holds the [Map | List] choice and the "Filters"
+>       button.
+>     - **One view at a time.** `v=map` (the default) shows the map and `v=table` the list; each
+>       change is a step of the history. The hidden map keeps its size (`invisible`, not
+>       `hidden`), so it is ready when it shows again, and its section is `isolate`, because
+>       MapLibre's controls set a `z-index` of their own. The page itself never scrolls
+>       (`h-dvh`); the list, a listing, a building and the filters scroll inside.
+>     - **Map.** No zoom buttons (two fingers do it). Under the map, a bar with the count and
+>       "See the list". A tap on a marker does not open it: it marks it (`tapped` in `uiStore`,
+>       drawn by `Highlight` like a hovered one) and shows `PhoneMapCard` over the bottom of the
+>       map, with the cover, the price and the facts of a listing, or "18 listings at this
+>       location" and their price range for a building. The map moves up when the card would
+>       cover the marker. A tap on the card opens the listing or the building's list; its × or
+>       a tap on the map away from any marker hides it. A zone is drawn with taps ("Finish"
+>       closes it), and the instructions say "Tap" there.
+>     - **Listing and building over the whole screen.** Not a shadcn `Sheet`: the same
+>       `SidePanel` section, fixed over the screen, with `inert` on the header, the bar and the
+>       map behind it. So the address, Back, the focus rules and "k of N" work as on a wide
+>       screen. Close goes back to the row, or to the card on the map.
+>     - **List.** The heading (count, pager, outliers, order) scrolls away with the rows, and a
+>       second pager closes the list. The pager says "1 of 12".
+>     - **Filters.** A full-screen sheet (`FilterSheet`; shadcn's `sheet`, cut down to what is
+>       used) with every filter of the bar laid out for a finger: the three ranges with their
+>       bars and sliders in sight, bedrooms, and bathrooms, furnishing and "Listed" as rows of
+>       choices with "Any" first. The outliers switch and "Clear zone" are there too. The
+>       filters act at once, as on a wide screen: there are no chips, the button "Filters (3)"
+>       counts what is set, and the sheet ends with "Clear filters" and "Show 543 listings",
+>       which closes it. The bars follow the other filters while the sheet is open. Esc closes
+>       it, and so does Android's Back where the browser has `CloseWatcher` (Chromium);
+>       elsewhere Back leaves the page the sheet was opened on. The emulated phone of the specs
+>       has no Back button, so this is not tested.
+>     - **Touch targets.** Below 768 px every control is at least 44 px high and wide. The sizes
+>       are `max-md:` classes inside `components/ui` (button, toggle, select, input, slider),
+>       not at each call; the exceptions are the `xs` buttons, plain links and plain inputs,
+>       which take `max-md:min-h-11` where they are used, and MapLibre's credit button, left
+>       at its 24 px. A slider keeps a 44 px band that reaches up over its bars, and in it
+>       only the thumbs take a touch, each in a square of 46 px.
+>     - **Wide screens.** The filter bar and the chips wrap to more lines instead of scrolling
+>       sideways (this replaces "Narrow screens" of amendment 16).
+>     - **Specs.** The `phone` project (390×844, touch) runs `phone.spec.ts` and `smoke`; the
+>       `desktop` project runs everything else. `phone` covers the two views, the card, the
+>       listing and the building over the whole screen, the list with its two pagers, the
+>       sheet, a zone drawn with taps, a link to a listing, and the size of every control.
+>     - **From the review of this milestone.** A finger that lands on the track of a slider
+>       scrolls the sheet; before, it moved the nearest thumb there and applied the filter
+>       (below 768 px the slider lets touches through and only its thumbs take them). The
+>       header is `inert` only once the listings are on screen, so "Sign out" works while
+>       they load, or when they fail to, under an address with `id` or `loc`. A card whose
+>       marker the filters take away is gone for good, as is one left behind by a wider
+>       screen or by the end of the session. The phone's map is never told what is selected:
+>       it is hidden or covered then, and stays where it was left. Closing a panel over a
+>       map with no card puts the focus on "See the list"; closing one after Previous or
+>       Next scrolls the list to the row of the listing last shown. A tap within 22 px of a
+>       marker's centre counts as a tap on it (the nearest one), so a marker is a 44 px
+>       target. The sheet says the new count to a screen reader when a filter changes it.
+>       The second pager is named "Pages, at the end of the list" and leaves the
+>       announcement of the page to the first. The `phone` project now really runs at
+>       390×844 (it ran at the Pixel 7's 412×839), and the specs cover what the review found
+>       untested: the zone's first corner on a real marker, the slider under a finger
+>       (touches sent through the browser's debugging protocol, since Playwright only
+>       taps), a stale card, the screen growing past 768 px and back. A second pass found
+>       four more things, also fixed. A finger that landed on a thumb and went up or down
+>       still changed the filter: a thumb now moves only once the finger goes sideways, and
+>       up or down scrolls the sheet from a thumb as well (if the browser takes over a drag
+>       for a scroll, the thumbs go back to the filter). The thumb's square was 42 px, not 44
+>       (its `::after` is measured inside the border); it is 46 px, and the spec measures the
+>       square itself. "See the list" and the card's × went away with the focus on them: the
+>       first now hands it to the first row of the list, the second to "See the list". The
+>       count's live region was only in the open sheet; it is in `PhoneBar`, so a zone or the
+>       outliers switch is announced with the sheet closed, as on a wide screen. Not done, on
+>       purpose:
+>       zoom buttons on the phone's map (zooming out needs two fingers, or a double tap
+>       held and dragged); they belong with the accessibility pass of milestone 17 if the
+>       owner wants them. Not tested: the header while the listings load or fail, which the
+>       mock cannot produce.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

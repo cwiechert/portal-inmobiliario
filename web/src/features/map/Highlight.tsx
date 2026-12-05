@@ -1,16 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { Layer, Source, useMap } from 'react-map-gl/maplibre';
 import { type LocationGroup, toHighlightCollection } from '@/domain/locations';
+import { animationMs } from '@/lib/motion';
 import { useUiStore } from '@/state/uiStore';
 import { HIGHLIGHT_LAYERS, HIGHLIGHT_SOURCE, TOP_LOCATIONS_LAYER } from './layers';
 import { useLayerAdded } from './useLayerAdded';
 
 /** A selected marker closer than this to the edge of the map counts as out of view. */
 const VIEW_PADDING = 40;
-
-export function animationMs(): number {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 400;
-}
 
 type Props = {
   groupByKey: ReadonlyMap<string, LocationGroup>;
@@ -22,10 +19,10 @@ type Props = {
  * Marks the hovered and the selected location on the map. Only this small component redraws when
  * the pointer moves from one listing to another; the map and its thousand markers do not.
  * Hover never moves the map. Selecting pans it, without zooming, only when the marker is out of
- * view.
+ * view. On a phone nothing hovers: the marked location is the one that was tapped.
  */
 export function Highlight({ groupByKey, selectedKey }: Props) {
-  const hoverKey = useUiStore((state) => state.hover.locKey);
+  const hoverKey = useUiStore((state) => state.hover.locKey ?? state.tapped);
   const data = useMemo(
     () => toHighlightCollection(groupByKey, hoverKey, selectedKey),
     [groupByKey, hoverKey, selectedKey],

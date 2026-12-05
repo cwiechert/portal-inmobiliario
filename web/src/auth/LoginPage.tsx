@@ -31,7 +31,7 @@ export function LoginPage() {
 
   // 16 px text in the fields on a touch screen: a smaller size makes iOS zoom the page on focus.
   const field =
-    'h-9 rounded-lg border border-input bg-background px-3 text-sm font-normal pointer-coarse:text-base';
+    'h-9 rounded-lg border border-input bg-background px-3 text-sm font-normal max-md:h-11 pointer-coarse:text-base';
 
   return (
     <main className="flex min-h-svh items-center justify-center bg-secondary p-6">

@@ -10,6 +10,7 @@ import {
   histogram,
   NO_FILTERS,
   rangeDomain,
+  rangeDomains,
   rangeValues,
 } from './filters';
 import { listing } from './testListing';
@@ -257,6 +258,31 @@ describe('rangeDomain', () => {
 
   it('never has ends that touch', () => {
     expect(rangeDomain([70, 70, 70], 5)).toEqual({ min: 70, max: 75, step: 5 });
+  });
+});
+
+describe('rangeDomains', () => {
+  it('measures the three sliders on the listings that are not outliers', () => {
+    const rows = [
+      row('A', { area_m2: 40, price_clp: 800_000, price_clp_per_m2: 20_000 }),
+      row('B', { area_m2: 90, price_clp: 1_900_000, price_clp_per_m2: 21_111 }),
+      // 19.356 m²: an outlier, which would stretch the track of the area out of use.
+      row('C', { area_m2: 19_356, price_clp: 60_000_000, price_clp_per_m2: 3_100 }),
+    ];
+    expect(rangeDomains(rows)).toEqual({
+      price: { min: 800_000, max: 1_900_000, step: 50_000 },
+      area: { min: 40, max: 90, step: 5 },
+      ppm2: { min: 20_000, max: 21_500, step: 500 },
+    });
+  });
+
+  it('has no slider for a column without values', () => {
+    const rows = [row('A', { area_m2: null, price_clp_per_m2: null })];
+    expect(rangeDomains(rows)).toEqual({
+      price: { min: 1_000_000, max: 1_050_000, step: 50_000 },
+      area: null,
+      ppm2: null,
+    });
   });
 });
 

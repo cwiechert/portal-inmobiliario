@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { MIN_CORNERS, type Zone, zoneFromBounds } from '@/domain/zone';
 import { en } from '@/i18n/en';
 import { formatInteger } from '@/lib/format';
+import { useIsPhone } from '@/lib/useIsPhone';
 import { finishDraft, useUiStore } from '@/state/uiStore';
 
 type Props = {
@@ -21,6 +22,7 @@ type Props = {
 export function ZoneControls({ zone, onZone }: Props) {
   const draft = useUiStore((state) => state.draft);
   const drawing = draft !== null;
+  const phone = useIsPhone();
   const { current: map } = useMap();
   const hint = useId();
   const start = useRef<HTMLButtonElement>(null);
@@ -115,12 +117,12 @@ export function ZoneControls({ zone, onZone }: Props) {
       tabIndex={-1}
       aria-label={en.zone.drawing}
       aria-describedby={hint}
-      className="pointer-events-auto flex w-72 flex-col gap-2 rounded-md bg-background p-2.5 text-xs shadow-overlay outline-none"
+      className="pointer-events-auto flex w-72 max-w-full flex-col gap-2 rounded-md bg-background p-2.5 text-xs shadow-overlay outline-none max-md:w-full"
     >
       <p id={hint} className="text-foreground-soft">
-        {en.zone.hint}
+        {phone ? en.zone.hintTouch : en.zone.hint}
       </p>
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <Button
           type="button"
           size="sm"

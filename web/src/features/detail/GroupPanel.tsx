@@ -24,10 +24,13 @@ export function GroupPanel({ locKey, members, activeHere }: Props) {
   return (
     <>
       <PanelHeader onClose={() => select({ id: null, loc: null })}>
-        <MarkerDot />
-        <h2 className="text-md font-semibold tracking-tight tabular-nums">
-          {en.panel.listingsHere(formatInteger(members.length))}
-        </h2>
+        {/* On a phone the header has less room at its sides, for the buttons of a listing. */}
+        <div className="flex min-w-0 items-center gap-2 max-md:pl-2">
+          <MarkerDot />
+          <h2 className="truncate text-md font-semibold tracking-tight tabular-nums">
+            {en.panel.listingsHere(formatInteger(members.length))}
+          </h2>
+        </div>
       </PanelHeader>
       {members.length === 0 ? (
         <p className="px-4 py-3 text-sm text-muted-foreground">
@@ -36,7 +39,7 @@ export function GroupPanel({ locKey, members, activeHere }: Props) {
             : en.panel.noLocation}
         </p>
       ) : (
-        <ul data-rows className="min-h-0 flex-1 md:overflow-y-auto">
+        <ul data-rows className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {members.map((member, index) => (
             <ListingCard
               key={member.id}

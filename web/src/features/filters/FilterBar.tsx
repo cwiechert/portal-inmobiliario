@@ -24,10 +24,9 @@ import {
   RANGES,
   type RangeName,
   rangeChange,
-  rangeDomain,
+  rangeDomains,
   rangeValues,
 } from '@/domain/filters';
-import { isOutlier } from '@/domain/quality';
 import { en } from '@/i18n/en';
 import { formatInteger } from '@/lib/format';
 import { useUrlState } from '@/state/urlState';
@@ -43,21 +42,15 @@ type Props = {
 
 /**
  * The filters, in one line above the map and the results, and under it a chip for each filter
- * that is set. Every filter lives in the URL, so a copied link shows the same listings. On a
- * narrow screen the line scrolls sideways until the phone layout gives the filters their own
- * sheet (milestone 11).
+ * that is set. Every filter lives in the URL, so a copied link shows the same listings. The phone
+ * layout shows the same filters in a sheet of their own (`FilterSheet`).
  */
 export function FilterBar({ rows, shown }: Props) {
   const { filters, setFilters, clearFilters } = useUrlState();
   const search = useRef<HTMLInputElement>(null);
   const bedsLabel = useId();
 
-  // The ends of the sliders come from the listings that are not outliers, whatever the filters.
-  const domains = useMemo(() => {
-    const normal = rows.filter((row) => !isOutlier(row));
-    const domainOf = (name: RangeName) => rangeDomain(rangeValues(normal, name), RANGES[name].step);
-    return { price: domainOf('price'), area: domainOf('area'), ppm2: domainOf('ppm2') };
-  }, [rows]);
+  const domains = useMemo(() => rangeDomains(rows), [rows]);
   const undated = useMemo(() => countUndated(rows, filters), [rows, filters]);
   const chips = filterChips(filters);
   const most = BEDS[BEDS.length - 1];
@@ -85,7 +78,7 @@ export function FilterBar({ rows, shown }: Props) {
 
   return (
     <search aria-label={en.filters.label} className="shrink-0 border-b">
-      <div className="flex items-center gap-2 overflow-x-auto px-4 py-2 md:flex-wrap md:overflow-visible">
+      <div className="flex flex-wrap items-center gap-2 px-4 py-2">
         <div className="relative shrink-0">
           <Search
             aria-hidden="true"
@@ -178,8 +171,8 @@ export function FilterBar({ rows, shown }: Props) {
       </div>
 
       {chips.length > 0 && (
-        <div className="flex items-center gap-2 overflow-x-auto px-4 pb-2 md:flex-wrap md:overflow-visible">
-          <ul aria-label={en.filters.active} className="flex items-center gap-1.5 md:flex-wrap">
+        <div className="flex flex-wrap items-center gap-2 px-4 pb-2">
+          <ul aria-label={en.filters.active} className="flex flex-wrap items-center gap-1.5">
             {chips.map((chip) => (
               <li
                 key={chip.group}

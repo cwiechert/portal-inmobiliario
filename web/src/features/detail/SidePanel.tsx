@@ -6,6 +6,7 @@ import type { LocationGroup } from '@/domain/locations';
 import { membersByPrice } from '@/domain/selection';
 import { ResultsList } from '@/features/list/ResultsList';
 import { en } from '@/i18n/en';
+import { useIsPhone } from '@/lib/useIsPhone';
 import { useUiStore } from '@/state/uiStore';
 import { useUrlState } from '@/state/urlState';
 import { DetailPanel } from './DetailPanel';
@@ -34,20 +35,21 @@ const TAB_STOP_ROW = '[data-row][tabindex="0"]';
 
 function focusRow(row: HTMLElement) {
   row.focus({ preventScroll: true });
-  // Only when the list scrolls in its own box; on a phone the whole page would jump.
-  const scroller = row.closest('[data-rows]');
-  if (scroller && scroller.scrollHeight > scroller.clientHeight) {
-    row.scrollIntoView({ block: 'nearest' });
-  }
+  // Within the box that scrolls the rows: their own, or on a phone the one around the whole
+  // list. The page itself never scrolls, so nothing else moves.
+  row.scrollIntoView({ block: 'nearest' });
 }
 
 /**
  * The column next to the map. It shows the results; a selected listing (`?id=`) or building
  * (`?loc=`) covers them, and the list keeps its place underneath for when the panel closes.
+ * On a phone the column is the list view (`?v=table`), in the place of the map, and a selected
+ * listing or building covers the whole screen.
  */
 export function SidePanel(props: Props) {
   const { rows, total, outliers, dropped, byId, groupByKey, allGroupByKey } = props;
-  const { id, loc, select } = useUrlState();
+  const { id, loc, v, select } = useUrlState();
+  const phone = useIsPhone();
   let shown: Shown = 'results';
   if (id !== null) {
     shown = 'listing';
@@ -55,6 +57,8 @@ export function SidePanel(props: Props) {
     shown = 'building';
   }
   const open = shown !== 'results';
+  // The phone's map view shows nothing of this column until something is opened.
+  const offScreen = phone && v === 'map' && !open;
   const resultIds = useMemo(() => rows.map((row) => row.id), [rows]);
   const list = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -84,6 +88,15 @@ export function SidePanel(props: Props) {
     const active = useUiStore.getState().activeRowId;
 
     if (shown === 'results') {
+      // The phone's map view has no list: back on the card that opened the panel. With no card
+      // (a link opened the listing), on the button under the map that leads to the list.
+      if (list.current?.closest('[hidden]')) {
+        const target =
+          document.querySelector<HTMLElement>('[data-map-card]') ??
+          document.querySelector<HTMLElement>('[data-see-list]');
+        target?.focus({ preventScroll: true });
+        return;
+      }
       // Back on the listing that was open; if it is on another page, on the row it started from.
       const row = rowIn(list.current, active) ?? rowIn(list.current, rowBefore.current);
       if (row) {
@@ -108,6 +121,23 @@ export function SidePanel(props: Props) {
     }
   }, [shown, id]);
 
+  // The phone's list took the place of the map, and the button under the map that asked for it
+  // went with the map: the focus goes to the list. The "List" choice of the bar stays, and
+  // keeps it.
+  const wasOffScreen = useRef(offScreen);
+  useEffect(() => {
+    const was = wasOffScreen.current;
+    wasOffScreen.current = offScreen;
+    const focused = document.activeElement;
+    const lost = focused === null || focused === document.body || focused.closest('[inert]');
+    if (phone && was && !offScreen && !open && lost) {
+      const target =
+        list.current?.querySelector<HTMLElement>(TAB_STOP_ROW) ??
+        list.current?.querySelector<HTMLElement>('[data-results-count]');
+      target?.focus({ preventScroll: true });
+    }
+  }, [phone, offScreen, open]);
+
   // Esc closes the panel; from a listing opened in a building's list it goes back to that list.
   useEffect(() => {
     if (!open) {
@@ -126,17 +156,24 @@ export function SidePanel(props: Props) {
     // A section, not an aside: this is the main content, and it sits inside <main>.
     <section
       aria-label={en.panel.label}
-      className="flex min-h-0 flex-col border-t md:w-[420px] md:shrink-0 md:border-t-0 md:border-l"
+      hidden={offScreen}
+      className="flex min-h-0 flex-col bg-background max-md:absolute max-md:inset-0 md:w-[420px] md:shrink-0 md:border-l"
     >
       <div ref={list} hidden={open} className="flex min-h-0 flex-1 flex-col">
-        <ResultsList rows={rows} total={total} outliers={outliers} dropped={dropped} />
+        <ResultsList
+          rows={rows}
+          total={total}
+          outliers={outliers}
+          dropped={dropped}
+          covered={open || offScreen}
+        />
       </div>
       {open && (
         <section
           ref={panel}
           tabIndex={-1}
           aria-label={id !== null ? en.panel.listing : en.panel.building}
-          className="flex min-h-0 flex-1 flex-col outline-none"
+          className="flex min-h-0 flex-1 flex-col bg-background outline-none max-md:fixed max-md:inset-0 max-md:z-40"
         >
           {id !== null ? (
             <DetailPanel

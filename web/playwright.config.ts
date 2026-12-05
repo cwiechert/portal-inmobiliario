@@ -12,14 +12,19 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
+  // The phone layout shows one thing at a time, so it has a spec of its own; the others drive
+  // the map and the list side by side and run on the desktop only.
   projects: [
     {
       name: 'desktop',
+      testIgnore: /phone\.spec\.ts$/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
     {
       name: 'phone',
-      use: { ...devices['Pixel 7'] },
+      testMatch: /(phone|smoke)\.spec\.ts$/,
+      // A Pixel 7's browser and touch screen, at the 390x844 of the design's phone layout.
+      use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } },
     },
   ],
   webServer: {

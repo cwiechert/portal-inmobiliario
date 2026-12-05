@@ -14,18 +14,28 @@ const BARS = 24;
 /** A typed bound keeps at most this many digits, like the URL. */
 const MAX_DIGITS = 12;
 
-type Props = {
+type EditorProps = {
   name: RangeName;
-  /** The text of the button in the bar. */
-  label: string;
   min: number | null;
   max: number | null;
   /** The ends of the slider; null when no listing has the value. */
   domain: RangeDomain | null;
-  /** The values of the listings every other filter keeps, read when the popover opens. */
-  values: () => number[];
+  /** The bars over the slider, from `rangeBars`. */
+  bars: readonly number[];
   onChange: (min: number | null, max: number | null) => void;
 };
+
+type Props = Omit<EditorProps, 'bars'> & {
+  /** The text of the button in the bar. */
+  label: string;
+  /** The values of the listings every other filter keeps, read when the popover opens. */
+  values: () => number[];
+};
+
+/** How many of `values` fall under each bar of a slider; no bars without a slider. */
+export function rangeBars(values: readonly number[], domain: RangeDomain | null): number[] {
+  return domain ? histogram(values, domain, BARS) : [];
+}
 
 /**
  * One range of the bar (price, area, price per m²): a button that opens a slider over a small
@@ -56,7 +66,7 @@ export function RangeFilter(props: Props) {
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" aria-label={titleOf(name)} className="w-72 gap-3 p-3">
-        <RangeEditor {...props} />
+        <CountedOnce {...props} />
       </PopoverContent>
     </Popover>
   );
@@ -67,7 +77,17 @@ function titleOf(name: RangeName): string {
 }
 
 /** The inside of the popover: it exists only while the popover is open. */
-function RangeEditor({ name, min, max, domain, values, onChange }: Props) {
+function CountedOnce({ values, ...props }: Props) {
+  // Counted once: the other filters cannot change while the popover is open.
+  const [bars] = useState(() => rangeBars(values(), props.domain));
+  return <RangeEditor {...props} bars={bars} />;
+}
+
+/**
+ * A range to edit: its bounds in words, the slider under its bars, and a field for each end. It
+ * is the inside of the popover, and on a phone a part of the filter sheet.
+ */
+export function RangeEditor({ name, min, max, domain, bars, onChange }: EditorProps) {
   const format = RANGE_FORMAT[name];
   const title = titleOf(name);
   // Where the thumbs are while one is being dragged, with the bounds the drag started from: once
@@ -83,8 +103,6 @@ function RangeEditor({ name, min, max, domain, values, onChange }: Props) {
     setDrag(null); // during render, as React allows for state that follows a prop
   }
   const dragged = drag && drag.min === min && drag.max === max ? drag.thumbs : null;
-  // Counted once: the other filters cannot change while the popover is open.
-  const [counts] = useState(() => (domain ? histogram(values(), domain, BARS) : []));
 
   // The smaller bound always goes first, whichever field it was typed in.
   const change = (nextMin: number | null, nextMax: number | null) => {
@@ -118,7 +136,7 @@ function RangeEditor({ name, min, max, domain, values, onChange }: Props) {
     );
   };
 
-  const top = Math.max(1, ...counts);
+  const top = Math.max(1, ...bars);
   const barWidth = domain ? (domain.max - domain.min) / BARS : 0;
 
   return (
@@ -130,9 +148,9 @@ function RangeEditor({ name, min, max, domain, values, onChange }: Props) {
         </p>
       </div>
       {domain && (
-        <div className="flex flex-col gap-1.5">
-          <div aria-hidden="true" className="flex h-10 items-end gap-px px-[7px]">
-            {counts.map((count, index) => {
+        <div className="flex flex-col gap-1.5 max-md:gap-0">
+          <div aria-hidden="true" className="flex h-10 items-end gap-px px-[7px] max-md:px-2.5">
+            {bars.map((count, index) => {
               const middle = domain.min + (index + 0.5) * barWidth;
               const chosen = middle >= thumbLow && middle <= thumbHigh;
               return (
@@ -157,6 +175,12 @@ function RangeEditor({ name, min, max, domain, values, onChange }: Props) {
               }
             }}
             onValueCommit={commit}
+            // The browser took the finger for a scroll: the slider hears no release, so the
+            // thumbs go back to the filter here.
+            onPointerCancel={() => setDrag(null)}
+            // On a phone the slider keeps 44 px of room for the finger on a thumb: it reaches up
+            // over the bars, so the track stays right under them.
+            className="max-md:-mt-3"
             thumbLabels={[en.filters.minOf(title), en.filters.maxOf(title)]}
             thumbTexts={[
               shownMin === null ? en.filters.noMin : format(shownMin),

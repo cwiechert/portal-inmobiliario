@@ -1,0 +1,643 @@
+// The phone layout (below 768 px): the map or the list, one at a time; a card for the marker
+// that was tapped; a listing, a building and the filters over the whole screen. Only the `phone`
+// project runs this file, and of the other specs only `smoke` (see playwright.config.ts).
+import {
+  collectErrors,
+  expect,
+  highlighted,
+  jumpTo,
+  markerPoint,
+  openApp,
+  type Page,
+  query,
+  rowIds,
+  rows,
+  sidePanel,
+  type TestWindow,
+  test,
+  whenIdle,
+} from './helpers.ts';
+
+const ALL = '1.177 of 1.180 active listings';
+const SINGLE: [number, number] = [-70.564239, -33.404826];
+const SINGLE_KEY = '-33.404826,-70.564239'; // MOCK000061
+const BUILDING: [number, number] = [-70.614559, -33.425876];
+const BUILDING_KEY = '-33.425876,-70.614559'; // 18 listings
+/** North of every listing: a tap there is on no marker. */
+const NOWHERE: [number, number] = [-70.55, -33.2];
+
+const mapRegion = (page: Page) => page.getByRole('region', { name: 'Map of listings' });
+// What is `inert` is still found by its role and still counts as visible, so what a panel
+// covers is checked by the attribute itself, on these or on an element around the control.
+const header = (page: Page) => page.locator('header');
+const mapSection = (page: Page) => page.locator('section[aria-label="Map of listings"]');
+const inertAround = (locator: ReturnType<Page['locator']>) =>
+  locator.locator('xpath=ancestor::*[@inert]');
+const card = (page: Page) => page.getByRole('group', { name: 'Tapped on the map' });
+const view = (page: Page, name: 'Map' | 'List') =>
+  page.getByRole('radiogroup', { name: 'View' }).getByRole('radio', { name });
+const filtersButton = (page: Page) => page.getByRole('button', { name: /^Filters/ });
+const sheet = (page: Page) => page.getByRole('dialog', { name: 'Filters' });
+const details = (page: Page) => page.getByRole('region', { name: 'Listing details' });
+
+async function tapMarker(page: Page, locKey: string) {
+  const point = await markerPoint(page, locKey);
+  await page.touchscreen.tap(point.x, point.y);
+}
+
+type Point = { x: number; y: number };
+
+/** From an element inside the filters, the box that scrolls them. */
+const SCROLLER = 'xpath=ancestor::*[contains(@class, "overflow-y-auto")][1]';
+
+/**
+ * A finger put down at `from` and moved to `to` before it lifts, in one move to `via` first
+ * when that is given. Playwright's touch screen only taps, so the touches go to the browser
+ * directly; it scrolls and reports the pointer as it does for a real finger.
+ */
+async function drag(page: Page, from: Point, to: Point, via?: Point) {
+  const client = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at: Point | null) =>
+    client.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
+  const steps = 8;
+  const start = via ?? from;
+  await touch('touchStart', from);
+  if (via) {
+    await touch('touchMove', via);
+  }
+  for (let step = 1; step <= steps; step++) {
+    await touch('touchMove', {
+      x: Math.round(start.x + ((to.x - start.x) * step) / steps),
+      y: Math.round(start.y + ((to.y - start.y) * step) / steps),
+    });
+  }
+  await touch('touchEnd', null);
+  await client.detach();
+}
+
+/** True when the element covers the whole screen. */
+async function coversScreen(page: Page, locator: ReturnType<Page['locator']>) {
+  const box = await locator.boundingBox();
+  const size = page.viewportSize();
+  return (
+    box !== null &&
+    size !== null &&
+    box.x === 0 &&
+    box.y === 0 &&
+    box.width === size.width &&
+    box.height === size.height
+  );
+}
+
+/** How far the page itself can scroll: it never should. */
+function pageOverflow(page: Page) {
+  return page.evaluate(() => ({
+    down: document.documentElement.scrollHeight - window.innerHeight,
+    sideways: document.documentElement.scrollWidth - window.innerWidth,
+  }));
+}
+
+test('the map and the list show one at a time, and the page itself never scrolls', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+
+  // The map first, with the count under it.
+  await expect(mapRegion(page)).toBeVisible();
+  await expect(view(page, 'Map')).toBeChecked();
+  await expect(rows(page)).toHaveCount(0);
+  const toList = mapRegion(page).getByRole('button', { name: 'See the list' });
+  await expect(toList).toContainText(ALL);
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+
+  // The list takes the map's place; the address remembers it.
+  await toList.tap();
+  await expect(page).toHaveURL(/\?v=table$/);
+  await expect(view(page, 'List')).toBeChecked();
+  await expect(rows(page)).toHaveCount(100);
+  // The button went with the map: the focus is on the first row.
+  await expect(rows(page).first()).toBeFocused();
+  await expect(sidePanel(page).getByRole('heading', { level: 2 })).toHaveText(ALL);
+  await expect(mapSection(page)).toBeHidden();
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+
+  // A tap on the view already showing changes nothing; the other one goes back to the map.
+  await view(page, 'List').tap();
+  await expect(view(page, 'List')).toBeChecked();
+  await view(page, 'Map').tap();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(mapRegion(page)).toBeVisible();
+  await expect(rows(page)).toHaveCount(0);
+  // The choice of the bar is still there, and keeps the focus when it brings the list.
+  await view(page, 'List').tap();
+  await expect(rows(page)).toHaveCount(100);
+  await expect(view(page, 'List')).toBeFocused();
+  await view(page, 'Map').tap();
+  await expect(rows(page)).toHaveCount(0);
+
+  // Each change of view is a step of the history.
+  await page.goBack();
+  await expect(page).toHaveURL(/\?v=table$/);
+  await expect(rows(page)).toHaveCount(100);
+  expect(errors).toEqual([]);
+});
+
+test('a tap on a marker shows its card, and the card opens the listing over the whole screen', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+  await jumpTo(page, SINGLE, 17);
+
+  await tapMarker(page, SINGLE_KEY);
+  await expect(card(page)).toContainText('$940.000');
+  await expect(card(page)).toContainText('1 bd · 2 ba · 46 m²');
+  // Nothing is open yet: the marker is only marked.
+  await expect(details(page)).toHaveCount(0);
+  await expect.poll(() => highlighted(page)).toEqual([`hover:${SINGLE_KEY}`]);
+  await expect(page).toHaveURL(/\/$/);
+
+  const open = card(page).locator('[data-map-card]');
+  await open.tap();
+  await expect(page).toHaveURL(/\?id=MOCK000061$/);
+  await expect(details(page)).toBeFocused();
+  await expect(details(page).getByRole('heading', { level: 2 })).toHaveText(
+    '1 bedroom apartment in Las Condes',
+  );
+  expect(await coversScreen(page, details(page))).toBe(true);
+  // What it covers cannot be reached.
+  await expect(header(page)).toHaveAttribute('inert');
+  await expect(mapSection(page)).toHaveAttribute('inert');
+  await expect(inertAround(filtersButton(page))).toHaveCount(1);
+  // The map under it stays where it was: nothing is selected on it.
+  await expect.poll(() => highlighted(page)).toEqual([`hover:${SINGLE_KEY}`]);
+
+  // Close returns to the map, on the card that opened it.
+  await details(page).getByRole('button', { name: 'Close' }).tap();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(details(page)).toBeHidden();
+  await expect(open).toBeFocused();
+  await expect(header(page)).not.toHaveAttribute('inert');
+  await expect(inertAround(filtersButton(page))).toHaveCount(0);
+
+  // So does the Back button of the phone.
+  await open.tap();
+  await expect(details(page)).toBeVisible();
+  await page.goBack();
+  await expect(details(page)).toBeHidden();
+  await expect(card(page)).toBeVisible();
+
+  // The card goes away with its own button, or with a tap on the map away from any marker.
+  await card(page).getByRole('button', { name: 'Hide this card' }).tap();
+  await expect(card(page)).toBeHidden();
+  await expect.poll(() => highlighted(page)).toEqual([]);
+  // Its button went with it: the focus is on the one under the map.
+  await expect(mapRegion(page).getByRole('button', { name: 'See the list' })).toBeFocused();
+  await tapMarker(page, SINGLE_KEY);
+  await expect(card(page)).toBeVisible();
+  await jumpTo(page, NOWHERE, 15);
+  const box = await mapRegion(page).boundingBox();
+  await page.touchscreen.tap((box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + 300);
+  await expect(card(page)).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('a marker tapped where the card will be is brought up above it', async ({ page }) => {
+  await openApp(page);
+  await jumpTo(page, SINGLE, 17);
+  // The marker goes to the bottom edge of the map, where the card shows.
+  const map = await mapRegion(page).boundingBox();
+  const start = await markerPoint(page, SINGLE_KEY);
+  const mapBottom = (map?.y ?? 0) + (map?.height ?? 0);
+  await page.evaluate(
+    (down) => (window as unknown as TestWindow).__test.map.panBy([0, -down], { duration: 0 }),
+    mapBottom - 90 - start.y,
+  );
+  await whenIdle(page);
+
+  await tapMarker(page, SINGLE_KEY);
+  await expect(card(page)).toBeVisible();
+  await whenIdle(page);
+  // Its centre ends 20 px above the card, so the whole dot shows.
+  const top = (await card(page).boundingBox())?.y ?? 0;
+  expect(top - (await markerPoint(page, SINGLE_KEY)).y).toBeGreaterThan(19.5);
+});
+
+test("a building's card opens its list, and a listing opened there goes back to it", async ({
+  page,
+}) => {
+  await openApp(page);
+  await jumpTo(page, BUILDING, 17);
+
+  await tapMarker(page, BUILDING_KEY);
+  await expect(card(page)).toContainText('18 listings at this location');
+  await expect(card(page)).toContainText('$730.000 to $2.405.112');
+  await card(page).locator('[data-map-card]').tap();
+  await expect(page).toHaveURL(new RegExp(`\\?loc=${BUILDING_KEY}$`));
+
+  const building = page.getByRole('region', { name: 'Listings at this location' });
+  expect(await coversScreen(page, building)).toBe(true);
+  await expect(rows(page)).toHaveCount(18);
+  await rows(page).nth(1).tap();
+  await expect(details(page)).toContainText('2 of 18');
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+
+  await details(page).getByRole('button', { name: '18 at this location' }).tap();
+  await expect(rows(page)).toHaveCount(18);
+  await expect(rows(page).nth(1)).toBeFocused();
+  await building.getByRole('button', { name: 'Close' }).tap();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(card(page)).toBeVisible();
+});
+
+test('a row of the list opens the listing, and closing it returns to that row', async ({
+  page,
+}) => {
+  await openApp(page, '/?v=table');
+  const scroller = sidePanel(page).locator('[data-rows]').locator('xpath=..');
+
+  // The heading scrolls away with the rows.
+  await scroller.evaluate((box) => box.scrollTo({ top: 1500 }));
+  await expect(sidePanel(page).getByRole('heading', { level: 2 })).not.toBeInViewport();
+  const ids = await rowIds(page);
+  const row = sidePanel(page).locator(`[data-row="${ids[20]}"]`);
+  await row.tap();
+  await expect(page).toHaveURL(new RegExp(`\\?v=table&id=${ids[20]}$`));
+  expect(await coversScreen(page, details(page))).toBe(true);
+  await expect(details(page)).toContainText('21 of 1.177');
+
+  await details(page).getByRole('button', { name: 'Close' }).tap();
+  await expect(row).toBeFocused();
+  await expect(row).toBeInViewport();
+
+  // After Next, closing lands on the listing that was last open, scrolled into sight.
+  await row.tap();
+  for (let step = 0; step < 12; step++) {
+    await details(page).getByRole('button', { name: 'Next listing' }).tap();
+  }
+  await expect(details(page)).toContainText('33 of 1.177');
+  await details(page).getByRole('button', { name: 'Close' }).tap();
+  const last = sidePanel(page).locator(`[data-row="${ids[32]}"]`);
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport({ ratio: 1 });
+
+  // The pages are turned at the end of the list too, and the next one starts at its top.
+  await scroller.evaluate((box) => box.scrollTo({ top: box.scrollHeight }));
+  await expect(sidePanel(page).getByRole('navigation', { name: 'Pages', exact: true })).toHaveCount(
+    1,
+  );
+  const atEnd = sidePanel(page).getByRole('navigation', { name: 'Pages, at the end of the list' });
+  await expect(atEnd).toContainText('1 of 12');
+  await atEnd.getByRole('button', { name: 'Next' }).tap();
+  await expect(page).toHaveURL(/\?v=table&p=2$/);
+  await expect.poll(() => scroller.evaluate((box) => box.scrollTop)).toBe(0);
+  expect(await rowIds(page)).not.toContain(ids[0]);
+});
+
+test('the filters open over the whole screen and act at once', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+  await expect(filtersButton(page)).toHaveText('Filters');
+
+  await filtersButton(page).tap();
+  // It slides up into place.
+  await expect.poll(() => coversScreen(page, sheet(page))).toBe(true);
+  const show = sheet(page).getByRole('button', { name: /^Show \d/ });
+  await expect(show).toHaveText('Show 1.177 listings');
+  const clear = sheet(page).getByRole('button', { name: 'Clear filters' });
+  await expect(clear).toHaveAttribute('aria-disabled', 'true');
+
+  // The same filters as the bar of a wide screen, with the same results.
+  await sheet(page).getByRole('button', { name: '2 bedrooms', exact: true }).tap();
+  await sheet(page).getByRole('button', { name: '3 bedrooms', exact: true }).tap();
+  await expect(show).toHaveText('Show 718 listings');
+  const price = sheet(page).getByRole('slider', { name: 'Maximum: Price per month' });
+  const to = sheet(page).getByLabel('To', { exact: true }).first();
+  await to.fill('2000000');
+  await to.press('Enter');
+  await expect(show).toHaveText('Show 543 listings');
+  await expect(price).toHaveAttribute('aria-valuetext', '$2.000.000');
+  await sheet(page)
+    .getByRole('radiogroup', { name: 'Furnishing' })
+    .getByRole('radio', { name: 'Furnished', exact: true })
+    .tap();
+  await expect(show).toHaveText('Show 109 listings');
+  await sheet(page)
+    .getByRole('radiogroup', { name: 'Listed' })
+    .getByRole('radio', { name: 'Last 90 days' })
+    .tap();
+  await expect(show).toHaveText('Show 31 listings');
+  await expect
+    .poll(() => query(page))
+    .toEqual({ beds: '2,3', pmax: '2000000', furn: 'yes', age: '90' });
+
+  // The button with the count closes the sheet on the map, which now holds those listings.
+  await show.tap();
+  await expect(sheet(page)).toBeHidden();
+  await expect(filtersButton(page)).toHaveText('Filters (4)');
+  await expect(mapRegion(page).getByRole('button', { name: 'See the list' })).toContainText(
+    '31 of 1.180 active listings',
+  );
+
+  // Everything set shows as set when the sheet opens again, and one button clears it.
+  await filtersButton(page).tap();
+  await expect(
+    sheet(page)
+      .getByRole('radiogroup', { name: 'Listed' })
+      .getByRole('radio', { name: 'Last 90 days' }),
+  ).toBeChecked();
+  await sheet(page).getByRole('button', { name: 'Show outliers' }).tap();
+  await expect.poll(() => query(page).outl).toBe('true');
+  await clear.tap();
+  await expect(show).toHaveText('Show 1.177 listings');
+  await expect.poll(() => query(page)).toEqual({});
+
+  // Esc, or the Back button where the browser reports it as a wish to close, closes the sheet.
+  await page.keyboard.press('Escape');
+  await expect(sheet(page)).toBeHidden();
+  await expect(filtersButton(page)).toBeFocused();
+  await expect(filtersButton(page)).toHaveText('Filters');
+  expect(errors).toEqual([]);
+});
+
+test('a zone is drawn with taps on the map, and cleared from the filters', async ({ page }) => {
+  await openApp(page);
+  await jumpTo(page, SINGLE, 17);
+  const map = mapRegion(page);
+
+  await map.getByRole('button', { name: 'Draw zone' }).tap();
+  const strip = map.getByRole('group', { name: 'Drawing a zone' });
+  const box = await map.boundingBox();
+  const at = (x: number, y: number) => ({
+    x: Math.round((box?.x ?? 0) + (box?.width ?? 0) * x),
+    y: Math.round((box?.y ?? 0) + (box?.height ?? 0) * y),
+  });
+  // The first corner goes right on a marker, in the middle of the map; the others below
+  // it, clear of the instructions that lie over the top.
+  const onMarker = await markerPoint(page, SINGLE_KEY);
+  for (const corner of [onMarker, at(0.85, 0.55), at(0.8, 0.85), at(0.2, 0.8)]) {
+    await page.touchscreen.tap(corner.x, corner.y);
+  }
+  await expect(strip).toContainText('4 corners');
+  // The marker under the first tap neither opened nor got a card: it was a corner.
+  await expect(card(page)).toHaveCount(0);
+  await expect(details(page)).toHaveCount(0);
+  expect(await highlighted(page)).toEqual([]);
+  await strip.getByRole('button', { name: 'Finish' }).tap();
+  await expect(strip).toBeHidden();
+  await expect.poll(() => Object.keys(query(page))).toEqual(['zone']);
+  const toList = map.getByRole('button', { name: 'See the list' });
+  await expect(toList).not.toContainText(ALL);
+  await expect(filtersButton(page)).toHaveText('Filters (1)');
+
+  await filtersButton(page).tap();
+  await sheet(page).getByRole('button', { name: 'Clear zone' }).tap();
+  await expect.poll(() => query(page)).toEqual({});
+  await sheet(page).getByRole('button', { name: 'Show 1.177 listings' }).tap();
+  await expect(toList).toContainText(ALL);
+});
+
+test('a link to a listing opens it over the whole screen, and sign out works after closing it', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await openApp(page, '/?id=MOCK000004');
+
+  expect(await coversScreen(page, details(page))).toBe(true);
+  await expect(details(page)).toContainText('MOCK000004');
+  // A listing of a building links to the others there.
+  await details(page).getByRole('button', { name: '18 listings at this location' }).tap();
+  await expect(rows(page)).toHaveCount(18);
+  await page.getByRole('button', { name: 'Close' }).tap();
+
+  // Back on the map, which marks nothing and shows no card: the focus is on the button
+  // under it.
+  await expect(mapRegion(page)).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
+  await expect(mapRegion(page).getByRole('button', { name: 'See the list' })).toBeFocused();
+  await page.getByRole('button', { name: 'Sign out' }).tap();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('a tap next to a marker counts as a tap on it', async ({ page }) => {
+  await openApp(page);
+  await jumpTo(page, SINGLE, 17);
+  const marker = await markerPoint(page, SINGLE_KEY);
+
+  // 20 px from its centre: off the dot and off the circle that takes a pointer, but a finger.
+  await page.touchscreen.tap(marker.x + 20, marker.y);
+  await expect(card(page)).toContainText('$940.000');
+  // Further than a fingertip is a tap on the map, which takes the card away.
+  await page.touchscreen.tap(marker.x + 60, marker.y - 60);
+  await expect(card(page)).toHaveCount(0);
+});
+
+test('a card goes for good when the filters or a wide screen take its marker away', async ({
+  page,
+}) => {
+  await openApp(page);
+  await jumpTo(page, SINGLE, 17);
+  await tapMarker(page, SINGLE_KEY);
+  await expect(card(page)).toContainText('1 bd');
+
+  // The tapped listing has one bedroom: asking for three takes it off the map.
+  await filtersButton(page).tap();
+  await sheet(page).getByRole('button', { name: '3 bedrooms', exact: true }).tap();
+  await sheet(page)
+    .getByRole('button', { name: /^Show \d/ })
+    .tap();
+  await expect(sheet(page)).toBeHidden();
+  await expect(card(page)).toHaveCount(0);
+  await expect.poll(() => highlighted(page)).toEqual([]);
+  // It does not come back on its own when the listing does.
+  await filtersButton(page).tap();
+  await sheet(page).getByRole('button', { name: 'Clear filters' }).tap();
+  await sheet(page).getByRole('button', { name: 'Show 1.177 listings' }).tap();
+  await expect(sheet(page)).toBeHidden();
+  await whenIdle(page);
+  await expect(card(page)).toHaveCount(0);
+  expect(await highlighted(page)).toEqual([]);
+
+  // Nor when the screen grows into the wide layout and shrinks back.
+  await tapMarker(page, SINGLE_KEY);
+  await expect(card(page)).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(page.getByRole('search')).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(100);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(filtersButton(page)).toBeVisible();
+  await expect(rows(page)).toHaveCount(0);
+  await expect(card(page)).toHaveCount(0);
+  await expect.poll(() => highlighted(page)).toEqual([]);
+});
+
+test('in the filters a finger on the track of a slider scrolls, and only a thumb moves it', async ({
+  page,
+}) => {
+  await openApp(page);
+  await filtersButton(page).tap();
+  await expect.poll(() => coversScreen(page, sheet(page))).toBe(true);
+  const show = sheet(page).getByRole('button', { name: /^Show \d/ });
+  const track = await sheet(page).locator('[data-slot="slider"]').first().boundingBox();
+  const middle = (track?.y ?? 0) + (track?.height ?? 0) / 2;
+  const along = (share: number) => ({
+    x: (track?.x ?? 0) + (track?.width ?? 0) * share,
+    y: middle,
+  });
+
+  // A tap on the track, nearer to the upper thumb, sets no maximum.
+  await page.touchscreen.tap(along(0.75).x, along(0.75).y);
+  // A finger that lands on it and moves up scrolls the filters, as anywhere else in them.
+  const scroller = sheet(page).locator('[data-slot="slider"]').first().locator(SCROLLER);
+  await drag(page, along(0.6), { x: along(0.6).x, y: middle - 220 });
+  await expect.poll(() => scroller.evaluate((box) => box.scrollTop)).toBeGreaterThan(100);
+  await expect(show).toHaveText('Show 1.177 listings');
+  await scroller.evaluate((box) => box.scrollTo({ top: 0 }));
+
+  // So does a finger that lands on a thumb and goes up: the thumb stays where it is.
+  const thumb = sheet(page).getByRole('slider', { name: 'Minimum: Price per month' });
+  const centreOf = async () => {
+    const at = await thumb.boundingBox();
+    return { x: (at?.x ?? 0) + (at?.width ?? 0) / 2, y: (at?.y ?? 0) + (at?.height ?? 0) / 2 };
+  };
+  const resting = await centreOf();
+  await drag(page, resting, { x: resting.x, y: resting.y - 200 });
+  await expect.poll(() => scroller.evaluate((box) => box.scrollTop)).toBeGreaterThan(100);
+  await expect(thumb).toHaveAttribute('aria-valuetext', 'No minimum');
+  await expect(show).toHaveText('Show 1.177 listings');
+  await scroller.evaluate((box) => box.scrollTo({ top: 0 }));
+
+  // A finger that starts sideways moves the thumb, and when it then goes up the browser takes
+  // it for a scroll and tells the slider no more: the thumb goes back to the filter.
+  const again = await centreOf();
+  const aside = { x: again.x + 8, y: again.y };
+  await drag(page, again, { x: aside.x, y: aside.y - 200 }, aside);
+  await expect.poll(() => scroller.evaluate((box) => box.scrollTop)).toBeGreaterThan(100);
+  await expect(thumb).toHaveAttribute('aria-valuetext', 'No minimum');
+  await expect(show).toHaveText('Show 1.177 listings');
+  await scroller.evaluate((box) => box.scrollTo({ top: 0 }));
+
+  // The lower thumb, taken by its edge (18 px from its centre), follows the finger.
+  const centre = await centreOf();
+  await drag(page, { x: centre.x + 18, y: centre.y }, { x: centre.x + 138, y: centre.y });
+  await expect.poll(() => Object.keys(query(page))).toEqual(['pmin']);
+  await expect(show).not.toHaveText('Show 1.177 listings');
+  // Nothing scrolled while the thumb moved.
+  expect(await scroller.evaluate((box) => box.scrollTop)).toBe(0);
+});
+
+test('a change of the count is said with the filters closed too', async ({ page }) => {
+  await openApp(page, '/?v=table');
+  // The line a screen reader hears. It is in the bar, so it is there with the sheet closed.
+  const said = page.locator('p[aria-live="polite"]', { hasText: 'match' });
+  await expect(said).toHaveText('1.177 of 1.180 listings match.');
+  await sidePanel(page).getByRole('button', { name: 'Show outliers' }).tap();
+  await expect(said).toHaveText('1.180 of 1.180 listings match.');
+
+  // The same line, and only that one, while the sheet is open.
+  await filtersButton(page).tap();
+  await sheet(page).getByRole('button', { name: '3 bedrooms', exact: true }).tap();
+  await expect(sheet(page).getByRole('button', { name: /^Show \d/ })).toHaveText(
+    'Show 315 listings',
+  );
+  await expect(said).toHaveCount(1);
+  await expect(said).toHaveText('315 of 1.180 listings match.');
+});
+
+/**
+ * The controls a finger must reach, with their sizes. MapLibre's own credit line is left out.
+ * A control may take the touch in a square larger than what it draws (the thumb of a slider
+ * does, with an `::after` that reaches out of it): then the square is what is measured.
+ */
+function tapTargets(page: Page) {
+  return page.evaluate(() => {
+    const controls = document.querySelectorAll<HTMLElement>(
+      'button, a[href], input, [role="slider"]',
+    );
+    return [...controls]
+      .filter(
+        (control) =>
+          !control.closest('.maplibregl-ctrl, [inert]') &&
+          control.checkVisibility({ visibilityProperty: true }),
+      )
+      .map((control) => {
+        const box = control.getBoundingClientRect();
+        const around = getComputedStyle(control, '::after');
+        const reaches = around.content !== 'none' && around.position === 'absolute';
+        const size = (own: number, reach: string) =>
+          reaches ? Math.max(own, Number.parseFloat(reach) || 0) : own;
+        // A thumb sits in a slider that lets touches through: it must take them itself.
+        const taken =
+          !control.matches('[role="slider"]') || getComputedStyle(control).pointerEvents !== 'none';
+        const name = control.getAttribute('aria-label') ?? control.textContent?.trim().slice(0, 40);
+        return {
+          name: `${control.tagName.toLowerCase()} "${name}"`,
+          width: taken ? size(box.width, around.width) : 0,
+          height: taken ? size(box.height, around.height) : 0,
+        };
+      });
+  });
+}
+
+test('every control is at least 44 px high and wide', async ({ page }) => {
+  const tooSmall = async () =>
+    (await tapTargets(page)).filter(({ width, height }) => width < 44 || height < 44);
+
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  expect(await tooSmall()).toEqual([]);
+
+  // The map, with a card and with the drawing of a zone.
+  await openApp(page);
+  await jumpTo(page, SINGLE, 17);
+  await tapMarker(page, SINGLE_KEY);
+  await expect(card(page)).toBeVisible();
+  expect((await tapTargets(page)).length).toBeGreaterThan(6);
+  expect(await tooSmall()).toEqual([]);
+  await mapRegion(page).getByRole('button', { name: 'Draw zone' }).tap();
+  await expect(mapRegion(page).getByRole('group', { name: 'Drawing a zone' })).toBeVisible();
+  expect(await tooSmall()).toEqual([]);
+  await page.getByRole('button', { name: 'Use the visible map' }).tap();
+  await expect(mapRegion(page).getByRole('button', { name: 'Clear zone' })).toBeVisible();
+  expect(await tooSmall()).toEqual([]);
+
+  // The filters.
+  await filtersButton(page).tap();
+  // The sheet slides up, and on its way a size reads a hair under what it is.
+  await expect.poll(() => coversScreen(page, sheet(page))).toBe(true);
+  expect((await tapTargets(page)).length).toBeGreaterThan(30);
+  expect(await tooSmall()).toEqual([]);
+  await sheet(page).getByRole('button', { name: 'Clear filters' }).tap();
+  await page.keyboard.press('Escape');
+
+  // The list, a listing and a building.
+  await view(page, 'List').tap();
+  await expect(rows(page)).toHaveCount(100);
+  expect(await tooSmall()).toEqual([]);
+  await sidePanel(page).getByRole('combobox', { name: 'Order' }).tap();
+  await expect(page.getByRole('option')).toHaveCount(8);
+  // The list grows into place: its options are measured once it has.
+  await expect
+    .poll(() =>
+      page
+        .getByRole('option')
+        .evaluateAll((options) =>
+          Math.min(...options.map((option) => option.getBoundingClientRect().height)),
+        ),
+    )
+    .toBeGreaterThanOrEqual(44);
+  await page.keyboard.press('Escape');
+  await page.goto('/?v=table&id=MOCK000004');
+  await whenIdle(page);
+  await expect(details(page)).toBeVisible();
+  expect(await tooSmall()).toEqual([]);
+  await details(page).getByRole('button', { name: '18 listings at this location' }).tap();
+  await expect(rows(page)).toHaveCount(18);
+  expect(await tooSmall()).toEqual([]);
+  await rows(page).first().tap();
+  await expect(details(page)).toContainText('1 of 18');
+  expect(await tooSmall()).toEqual([]);
+});

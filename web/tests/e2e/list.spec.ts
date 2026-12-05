@@ -25,7 +25,7 @@ test('the list shows 100 listings per page and keeps the page in the URL', async
   await expect(pager.getByText('Page 1 of 12')).toBeVisible();
   await expect(pager.getByRole('button', { name: 'Previous' })).toBeDisabled();
 
-  // The page never scrolls sideways, on a phone either.
+  // The page never scrolls sideways.
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );

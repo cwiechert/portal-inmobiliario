@@ -69,15 +69,20 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
             variant="outline"
             size="sm"
             onClick={() => select({ id: null, loc })}
-            className="tabular-nums"
+            className="min-w-0 shrink tabular-nums"
           >
             <ChevronLeft aria-hidden="true" data-icon="inline-start" />
-            {en.panel.backToLocation(formatInteger(building.ids.length))}
+            <span className="truncate">
+              {en.panel.backToLocation(formatInteger(building.ids.length))}
+            </span>
           </Button>
         )}
         {neighbours && (
-          <div className="ml-auto flex items-center gap-2">
-            <span aria-live="polite" className="text-xs tabular-nums text-foreground-soft">
+          <div className="ml-auto flex shrink-0 items-center gap-2 max-md:gap-1">
+            <span
+              aria-live="polite"
+              className="text-xs tabular-nums text-foreground-soft max-md:px-1"
+            >
               {en.panel.position(
                 formatInteger(neighbours.position),
                 formatInteger(neighbours.total),
@@ -111,7 +116,7 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
       {/* A new box per listing: Next shows the next one from its top, with its own picture. */}
       <div
         key={listing.id}
-        className="flex min-h-0 flex-1 flex-col gap-4 px-4 py-4 text-sm md:overflow-y-auto"
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-4 text-sm"
       >
         {!inResults && (
           <p role="status" className="rounded-md bg-muted px-3 py-2 text-foreground-soft">
@@ -213,7 +218,7 @@ function NewTabLink({ href, children }: { href: string; children: string }) {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 rounded-sm font-medium text-foreground underline decoration-input underline-offset-[3px] hover:decoration-foreground"
+      className="inline-flex items-center gap-1 rounded-sm font-medium text-foreground underline decoration-input underline-offset-[3px] hover:decoration-foreground max-md:min-h-11"
     >
       {children}
       <ExternalLink aria-hidden="true" className="size-3" />

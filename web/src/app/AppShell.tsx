@@ -1,7 +1,9 @@
 // The signed-in app: a header, the filters, the map, and next to it the panel with the results
-// or with the selected listing. On a narrow screen the panel goes below the map and the page
-// scrolls; the real phone layout is milestone 11.
-import { lazy, Suspense, useMemo, useState } from 'react';
+// or with the selected listing. Below 768 px it is the phone layout (design 5.5, amendment 17):
+// the map or the list, one at a time, and an open listing or building over the whole screen.
+import { cn } from 'cn';
+import { ChevronRight } from 'lucide-react';
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
 import { useApi } from '@/api';
 import { ApiError, type ApiErrorCode } from '@/api/types';
 import { ErrorBoundary } from '@/app/ErrorBoundary';
@@ -16,13 +18,17 @@ import { useSearchArea } from '@/data/searchArea';
 import { applyFilters, countOutliers } from '@/domain/filters';
 import { boundsOf, groupByLocation, toLocationCollection } from '@/domain/locations';
 import { areaBounds, toAreaOutline, unionBounds } from '@/domain/searchArea';
-import { selectedLocationKey } from '@/domain/selection';
+import { membersByPrice, selectedLocationKey } from '@/domain/selection';
 import { sortListings } from '@/domain/sort';
 import { SidePanel } from '@/features/detail/SidePanel';
 import { FilterBar } from '@/features/filters/FilterBar';
 import { setCurrentMap } from '@/features/map/mapInstance';
+import { PhoneBar } from '@/features/phone/PhoneBar';
+import { PhoneMapCard } from '@/features/phone/PhoneMapCard';
 import { en } from '@/i18n/en';
-import { formatCompactPrice, formatRate } from '@/lib/format';
+import { formatCompactPrice, formatInteger, formatRate } from '@/lib/format';
+import { useIsPhone } from '@/lib/useIsPhone';
+import { useUiStore } from '@/state/uiStore';
 import { useUrlState } from '@/state/urlState';
 
 // MapLibre is large: it is downloaded only after sign-in, when there are listings to show.
@@ -38,6 +44,12 @@ export function AppShell() {
   const session = useSession();
   const api = useApi();
   const [signOutError, setSignOutError] = useState<ApiErrorCode | null>(null);
+  const { id, loc } = useUrlState();
+  // On a phone an open listing or building covers the whole screen, this header included.
+  // Only once there are listings: while they load, or if they do not, nothing covers it.
+  const phone = useIsPhone();
+  const loaded = useListingsLoaded();
+  const covered = phone && loaded && (id !== null || loc !== null);
 
   // AuthProvider clears the cached data once the session is gone. supabase-js removes the local
   // session before it calls the server, so an error here only shows if this page is still up.
@@ -50,9 +62,13 @@ export function AppShell() {
   }
 
   return (
-    <div className="flex min-h-svh flex-col md:h-svh">
+    // The page itself never scrolls: the lists and the panels do, each in its own box.
+    <div className="flex h-dvh flex-col">
       {/* One line from 768 px. Narrower, the rates go below the name and the sign-out button. */}
-      <header className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b px-4 py-2 md:min-h-11 md:py-0">
+      <header
+        inert={covered}
+        className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-0.5 border-b px-4 py-1 md:min-h-11 md:py-0"
+      >
         <h1 className="flex items-center gap-2 text-md font-semibold tracking-tight">
           <MarkerDot />
           {en.app.name}
@@ -72,7 +88,7 @@ export function AppShell() {
           </p>
         )}
       </header>
-      <main className="flex flex-1 flex-col md:min-h-0">
+      <main className="flex min-h-0 flex-1 flex-col">
         <Listings />
       </main>
     </div>
@@ -94,6 +110,13 @@ function RatesLine() {
       {en.shell.ufToday} {value(uf)} · {en.shell.usdToday} {value(usd)}
     </p>
   );
+}
+
+/** True once `Listings` shows the map and the panel, and no longer a message. */
+function useListingsLoaded(): boolean {
+  const listings = useActiveListings();
+  const searchArea = useSearchArea();
+  return listings.isSuccess && !searchArea.isPending;
 }
 
 function Listings() {
@@ -149,7 +172,10 @@ function ListingsView(props: {
   searchArea: SearchArea | null;
 }) {
   const { rows, dropped, loadedAt, searchArea } = props;
-  const { id, loc, sort, filters, select, setFilters } = useUrlState();
+  const { id, loc, v, sort, filters, select, setFilters, setView } = useUrlState();
+  const phone = useIsPhone();
+  const tapped = useUiStore((state) => state.tapped);
+  const open = id !== null || loc !== null;
   // Derived once per load: every active listing, whatever the filters say.
   const { byId, allGroupByKey, dataBounds } = useMemo(() => {
     const groups = groupByLocation(rows);
@@ -177,7 +203,7 @@ function ListingsView(props: {
   const bounds = unionBounds(dataBounds, searchArea && areaBounds(searchArea));
 
   // One listing at the point opens it; several open the list of that location.
-  const handleLocationClick = (key: string) => {
+  const openLocation = (key: string) => {
     const group = groupByKey.get(key);
     const [only] = group?.ids ?? [];
     if (group?.ids.length === 1 && only !== undefined) {
@@ -186,52 +212,104 @@ function ListingsView(props: {
       select({ id: null, loc: key });
     }
   };
+  // On a phone a tap on a marker shows its card, and the card opens it; a tap anywhere else on
+  // the map takes the card away.
+  const handleLocationClick = (key: string | null) => {
+    if (phone) {
+      useUiStore.getState().setTapped(key);
+    } else if (key !== null) {
+      openLocation(key);
+    }
+  };
+  const tappedGroup = phone && tapped !== null ? groupByKey.get(tapped) : undefined;
+  // Only the phone layout has a card, and only for a marker that is on the map: one that the
+  // filters take away loses its card for good, so it cannot come back on its own later.
+  useEffect(() => {
+    if (tapped !== null && !tappedGroup) {
+      useUiStore.getState().setTapped(null);
+    }
+  }, [tapped, tappedGroup]);
+  // Nor does it outlive this view (the session ends, or the listings fail to load again).
+  useEffect(() => () => useUiStore.getState().setTapped(null), []);
+  // The phone shows the map or the list, and an open listing or building covers either.
+  const mapHidden = phone && v !== 'map';
 
   return (
     <CoverUrlsProvider rows={rows} loadedAt={loadedAt}>
-      <FilterBar rows={rows} shown={matching.length} />
-      <div className="flex flex-1 flex-col md:min-h-0 md:flex-row">
+      {phone ? (
+        <div inert={open} className="shrink-0">
+          <PhoneBar rows={rows} shown={matching.length} />
+        </div>
+      ) : (
+        <FilterBar rows={rows} shown={matching.length} />
+      )}
+      <div className="relative flex min-h-0 flex-1 flex-col md:flex-row">
+        {/* A hidden map keeps its size and its place, so it is as it was when it shows again.
+            `isolate`: MapLibre's controls have a z-index, which must not lift them over the
+            list that covers the map. */}
         <section
           aria-label={en.map.label}
-          className="relative h-[55svh] min-h-80 overflow-hidden bg-muted md:h-auto md:min-h-0 md:flex-1"
+          inert={mapHidden || (phone && open)}
+          className={cn(
+            'isolate flex flex-col overflow-hidden bg-muted max-md:absolute max-md:inset-0 md:min-h-0 md:flex-1',
+            mapHidden && 'invisible',
+          )}
         >
-          {/* If the map's code cannot be downloaded (connection lost, or a tab older than the
-              last deployment), only this area shows a message; the rest of the app keeps
-              working. */}
-          <ErrorBoundary
-            onError={() => setCurrentMap('failed')}
-            fallback={
-              <p
-                role="alert"
-                className="flex h-full items-center justify-center p-6 text-center text-sm text-foreground-soft"
-              >
-                {en.map.notLoaded}
-              </p>
-            }
-          >
-            <Suspense
-              fallback={
-                <p
-                  role="status"
-                  className="flex h-full items-center justify-center text-sm text-muted-foreground"
-                >
-                  {en.map.loading}
-                </p>
-              }
-            >
-              <ListingsMap
-                locations={locations}
-                searchArea={outline}
-                bounds={bounds}
-                byId={byId}
-                groupByKey={groupByKey}
-                selectedKey={selectedLocationKey({ id, loc }, byId)}
-                onLocationClick={handleLocationClick}
-                zone={filters.zone}
-                onZone={(zone) => setFilters({ zone })}
+          <div className="relative min-h-0 flex-1">
+            <div className="absolute inset-0">
+              <MapArea>
+                <ListingsMap
+                  locations={locations}
+                  searchArea={outline}
+                  bounds={bounds}
+                  byId={byId}
+                  groupByKey={groupByKey}
+                  // On a phone what is open covers the map, or the list does: a map nobody
+                  // sees stays where it was left.
+                  selectedKey={phone ? null : selectedLocationKey({ id, loc }, byId)}
+                  onLocationClick={handleLocationClick}
+                  zone={filters.zone}
+                  onZone={(zone) => setFilters({ zone })}
+                />
+              </MapArea>
+            </div>
+            {tappedGroup && (
+              <PhoneMapCard
+                group={tappedGroup}
+                members={membersByPrice(tappedGroup, byId)}
+                onOpen={() => openLocation(tappedGroup.key)}
+                onHide={() => {
+                  // The button that hides the card goes away with it.
+                  document
+                    .querySelector<HTMLElement>('[data-see-list]')
+                    ?.focus({ preventScroll: true });
+                  useUiStore.getState().setTapped(null);
+                }}
               />
-            </Suspense>
-          </ErrorBoundary>
+            )}
+          </div>
+          {/* The count is the heading of the list, which the phone's map view does not show. */}
+          {phone && (
+            <div className="shrink-0 border-t bg-background">
+              <Button
+                type="button"
+                variant="ghost"
+                // Where the focus goes when a panel closes over a map with no card, and when
+                // the card is hidden.
+                data-see-list
+                onClick={() => setView('table')}
+                className="w-full justify-between rounded-none px-4 tabular-nums"
+              >
+                <span className="truncate font-semibold">
+                  {en.results.count(formatInteger(matching.length), formatInteger(rows.length))}
+                </span>
+                <span className="flex items-center gap-1 font-normal text-foreground-soft">
+                  {en.phone.seeList}
+                  <ChevronRight aria-hidden="true" />
+                </span>
+              </Button>
+            </div>
+          )}
         </section>
         <SidePanel
           rows={visible}
@@ -244,5 +322,38 @@ function ListingsView(props: {
         />
       </div>
     </CoverUrlsProvider>
+  );
+}
+
+/**
+ * The box of the map. If the map's code cannot be downloaded (connection lost, or a tab older
+ * than the last deployment), only this area shows a message; the rest of the app keeps working.
+ */
+function MapArea({ children }: { children: ReactNode }) {
+  return (
+    <ErrorBoundary
+      onError={() => setCurrentMap('failed')}
+      fallback={
+        <p
+          role="alert"
+          className="flex h-full items-center justify-center p-6 text-center text-sm text-foreground-soft"
+        >
+          {en.map.notLoaded}
+        </p>
+      }
+    >
+      <Suspense
+        fallback={
+          <p
+            role="status"
+            className="flex h-full items-center justify-center text-sm text-muted-foreground"
+          >
+            {en.map.loading}
+          </p>
+        }
+      >
+        {children}
+      </Suspense>
+    </ErrorBoundary>
   );
 }

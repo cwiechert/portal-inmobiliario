@@ -253,6 +253,16 @@ export function rangeDomain(values: readonly number[], step: number): RangeDomai
 }
 
 /**
+ * The ends of the three sliders. They are measured on the listings that are not outliers,
+ * whatever the filters say, so the sliders keep their scale while the filters change.
+ */
+export function rangeDomains(rows: readonly ListingRow[]): Record<RangeName, RangeDomain | null> {
+  const normal = rows.filter((row) => !isOutlier(row));
+  const domainOf = (name: RangeName) => rangeDomain(rangeValues(normal, name), RANGES[name].step);
+  return { price: domainOf('price'), area: domainOf('area'), ppm2: domainOf('ppm2') };
+}
+
+/**
  * How many values fall in each of `bins` equal slices of the domain. Values beyond an end are
  * counted in the slice at that end, as the slider's last stops stand for "and beyond".
  */
