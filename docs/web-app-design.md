@@ -28,6 +28,10 @@
 >    data is as fresh as the last manual run: the sync time in the header and the stale-data
 >    banner are what tell the user. A stale exchange rate no longer produces a GitHub failure
 >    email; it only fails the manual run.
+>    **Scheduled again on 2026-12-05**, on GitHub's own runners: the requests to the portal go
+>    out with a browser's fingerprint (curl_cffi), through a proxy whose address is the secret
+>    `PORTAL_PROXY_URL`, and every URL gets several attempts
+>    (`src/portal_inmobiliario/portal_client.py`). A failed run sends GitHub's email again.
 > 8. **Milestone 4 as built (2026-12-04).** Where the scaffold differs from sections 4.1 and 6; every
 >    point was checked against the installed versions:
 >    - Left out to keep the workspace lean: `.nvmrc` (CI reads `engines.node` from

@@ -43,8 +43,10 @@ def main() -> None:
     except Exception:
         logger.exception('Exchange rates were not updated')
 
-    download_listing_details(engine)
+    # Before the listing pages: the blocks need nothing from them, and they are the step most
+    # likely to fail.
     assign_locations(engine)
+    download_listing_details(engine)
 
     # Last, so everything above is saved before a stale rate fails the run (and alerts by email).
     check_rates_fresh(engine)

@@ -9,7 +9,9 @@ from hashlib import sha256
 
 import numpy as np
 import pandas as pd
-import requests
+from curl_cffi.requests import Response
+
+from portal_inmobiliario.portal_client import PortalClient, PortalError
 
 logger = logging.getLogger(__name__)
 
@@ -17,12 +19,20 @@ API_URL = 'https://www.portalinmobiliario.com/api/arriendo/departamento/'
 PAGE_SIZE = 100
 # The API returns 404 past offset ~2100, so larger searches are split by area.
 MAX_RESULTS_PER_SEARCH = 2000
-REQUEST_TIMEOUT = 30
+# A search page that cannot be read stops the whole run: going on without it would mark its
+# listings as delisted. So it gets more attempts than the default.
+SEARCH_ATTEMPTS = 12
 FURNISHED_FILTER = '_FURNISHED_242085'
-MOBILE_USER_AGENT = (
-    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 '
-    '(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'
-)
+SEARCH_HEADERS = {
+    'accept': 'application/json, text/plain, */*',
+    'referer': (
+        'https://www.portalinmobiliario.com/arriendo/departamento/vitacura-metropolitana/'
+        '_DisplayType_M'
+    ),
+}
+# The browser to imitate for a listing's page: the portal sends a phone the whole gallery, and
+# a desktop browser only its first pictures.
+MOBILE_BROWSER = 'safari_ios'
 # The listing's own gallery, as embedded JSON: "pictures":[{"id":"776757-MLC81360217425_122024",...
 # Matching every picture id in the page instead would also pick up the logo some projects show
 # over the gallery (it comes first in the page) and the pictures of other listings.
@@ -34,13 +44,6 @@ PUBLISHED_PATTERN = re.compile(
 )
 DAYS_PER_UNIT = {  # keyed by the unit's first 3 letters
     'hor': 0, 'día': 1, 'dia': 1, 'sem': 7, 'mes': 30, 'año': 365, 'ano': 365,
-}
-HEADERS = {
-    'accept': 'application/json, text/plain, */*',
-    'user-agent': (
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-        '(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36'
-    ),
 }
 
 # Columns that define a listing's content, and therefore its hash.
@@ -80,21 +83,20 @@ def fetch_listings(
         f'_DisplayType_M_PriceRange_{min_price}CLP-{max_price}CLP'
         f'_BEDROOMS_{min_bedrooms}-{max_bedrooms}'
     )
-    with requests.Session() as session:
-        session.headers.update(HEADERS)
+    with PortalClient() as portal:
         if furnished_only:
-            listings = _search(session, filters + FURNISHED_FILTER, lat_range, lon_range)
+            listings = _search(portal, filters + FURNISHED_FILTER, lat_range, lon_range)
             listings['furnished'] = True
         else:
-            listings = _search(session, filters, lat_range, lon_range)
-            furnished = _search(session, filters + FURNISHED_FILTER, lat_range, lon_range)
+            listings = _search(portal, filters, lat_range, lon_range)
+            furnished = _search(portal, filters + FURNISHED_FILTER, lat_range, lon_range)
             listings['furnished'] = _ids(listings).isin(_ids(furnished))
 
     logger.info('Fetched %d listings (%d furnished)', len(listings), listings['furnished'].sum())
     return listings
 
 
-def _search(session: requests.Session, filters: str, lat_range: Range, lon_range: Range) -> pd.DataFrame:
+def _search(portal: PortalClient, filters: str, lat_range: Range, lon_range: Range) -> pd.DataFrame:
     """Fetch every result of a search, splitting the area in half while it's too large."""
     results = []
     pending = [(lat_range, lon_range)]
@@ -102,16 +104,25 @@ def _search(session: requests.Session, filters: str, lat_range: Range, lon_range
         lat, lon = pending.pop()
         area_filters = f'{filters}_item*location_lat:{lat[0]}*{lat[1]},lon:{lon[0]}*{lon[1]}'
 
-        data = _get_page(session, area_filters, start=1)
-        total = data['melidata_track']['event_data']['total']
+        # The first page often declares fewer results than the later ones, which are right (it
+        # said 1,922 where there were 2,008, and 194 where there were 206). So the largest
+        # figure seen says how far to read, and whether the area has to be split after all;
+        # and a full page is followed by the next whatever the figure, or 103 results declared
+        # as 99 would end at 100. A page past the last result comes back empty, not as an error.
+        cards, total, start = [], 1, 1
+        while start <= total <= MAX_RESULTS_PER_SEARCH:
+            data = _get_page(portal, area_filters, start)
+            total = max(total, data['melidata_track']['event_data']['total'])
+            if len(data['results']) >= PAGE_SIZE:
+                total = max(total, min(start + PAGE_SIZE, MAX_RESULTS_PER_SEARCH))
+            cards += _cards(data)
+            start += PAGE_SIZE
         if total > MAX_RESULTS_PER_SEARCH:
             logger.info('%d results in area, splitting it', total)
             pending += _split(lat, lon)
             continue
 
-        results += _cards(data)
-        for start in range(1 + PAGE_SIZE, total + 1, PAGE_SIZE):
-            results += _cards(_get_page(session, area_filters, start))
+        results += cards
         logger.info('Fetched %d listings so far', len(results))
 
     if not results:
@@ -121,21 +132,23 @@ def _search(session: requests.Session, filters: str, lat_range: Range, lon_range
     return df[~_ids(df).duplicated()].reset_index(drop=True)
 
 
-def _get_page(session: requests.Session, filters: str, start: int) -> dict:
+def _get_page(portal: PortalClient, filters: str, start: int) -> dict:
     page = '' if start == 1 else f'_Desde_{start}'
     time.sleep(1)  # be polite to the API
-    response = session.get(API_URL + page + filters, timeout=REQUEST_TIMEOUT)
-    response.raise_for_status()
+    return portal.get(
+        API_URL + page + filters, _read_search, headers=SEARCH_HEADERS, attempts=SEARCH_ATTEMPTS
+    )
+
+
+def _read_search(response: Response) -> dict:
+    """The search results in an answer of the API; ValueError when it holds something else."""
     try:
-        return response.json()
-    except requests.JSONDecodeError:
-        # A success status without JSON is not a search result: report what came back instead.
-        raise RuntimeError(
-            f'The portal answered HTTP {response.status_code} without search results: '
-            f'content type {response.headers.get("content-type")!r}, '
-            f'firewall action {response.headers.get("x-amzn-waf-action")!r}, '
-            f'{len(response.content)} bytes, starting with {response.text[:200]!r}'
-        ) from None
+        data = response.json()
+    except ValueError:
+        raise ValueError('not JSON') from None
+    if not isinstance(data, dict) or 'results' not in data:
+        raise ValueError('JSON without search results')
+    return data
 
 
 def _cards(data: dict) -> list[dict]:
@@ -233,21 +246,28 @@ class ListingPage:
     published_date: date | None     # approximate; None if the page doesn't show it
 
 
-def fetch_listing_page(session: requests.Session, listing_url: str) -> ListingPage:
+def fetch_listing_page(portal: PortalClient, listing_id: str, listing_url: str) -> ListingPage:
     """Read the details that only a listing's own page has.
 
-    Uses the mobile page: the desktop one only embeds the first 5 pictures.
+    `portal` must imitate a phone (MOBILE_BROWSER), to get the page with the whole gallery.
     """
-    response = session.get(
-        listing_url,
-        headers={'user-agent': MOBILE_USER_AGENT, 'accept': 'text/html'},
-        timeout=REQUEST_TIMEOUT,
-    )
-    response.raise_for_status()
-    return ListingPage(
-        picture_ids=parse_picture_ids(response.text),
-        published_date=parse_published_date(response.text, date.today()),
-    )
+    def read(response: Response) -> ListingPage:
+        page = response.text
+        # Its own page names the listing some ninety times as "MLC123", without the dash it
+        # has in the address. An answer with neither that nor a gallery is another page: the
+        # verification one.
+        if listing_id not in page and GALLERY_PATTERN.search(page) is None:
+            raise ValueError('not the page of a listing')
+        return ListingPage(
+            picture_ids=parse_picture_ids(page),
+            published_date=parse_published_date(page, date.today()),
+        )
+
+    if not listing_url:
+        raise PortalError(f'{listing_id} has no address stored')
+    # Straight to the host that the stored address redirects to: one request less.
+    url = listing_url.replace('//portalinmobiliario.com/', '//www.portalinmobiliario.com/', 1)
+    return portal.get(url, read)
 
 
 def parse_picture_ids(page: str) -> list[str]:

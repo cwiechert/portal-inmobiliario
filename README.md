@@ -8,13 +8,14 @@ plus a private web app to explore them on a map.
 ```
 ├── src/portal_inmobiliario/   Python code that is imported
 │   ├── scraper.py             search the portal and clean the listings
+│   ├── portal_client.py       requests to the portal: browser fingerprint, proxy, retries
 │   ├── database.py            tables, connection, sync and price history
 │   ├── listing_details.py     cover pictures and publication date
 │   ├── exchange_rates.py      daily UF and dollar values
 │   ├── locations.py           zoning block of each listing
 │   └── paths.py               folders of this repository used by the code
 ├── scripts/                   Python commands that are run
-│   ├── fetch_data.py          the full sync: scrape, rates, pictures, zoning blocks
+│   ├── fetch_data.py          the full sync: scrape, rates, zoning blocks, pictures
 │   ├── import_geo_data.py     load the zoning blocks in data/geo/
 │   ├── migrate.py             apply the SQL migrations
 │   ├── verify_db.py           check what the browser roles can reach
@@ -26,7 +27,7 @@ plus a private web app to explore them on a map.
 │   ├── src/                   application code; unit tests sit next to it as *.test.ts
 │   ├── tests/e2e/             browser tests (Playwright)
 │   └── scripts/               build checks
-└── .github/workflows/         checks for web/ on every push; the pipeline job (paused, see below)
+└── .github/workflows/         checks for web/ on every push; the daily pipeline job
 ```
 
 ## Setup
@@ -45,6 +46,10 @@ This installs the pinned dependencies and the project itself in editable mode, s
 Then create a `.env` file in the repository root (it is ignored by git) with three values:
 `DATABASE_URL` (the Supabase session pooler connection string), `SUPABASE_URL` and
 `SUPABASE_SECRET_KEY`. In GitHub Actions the same three names are repository secrets.
+
+A fourth one, `PORTAL_PROXY_URL` (`http://user:password@host:port`), sends the requests to
+the portal through a proxy. GitHub Actions needs it as a repository secret; on a home
+connection leave it out, and the requests go out directly.
 
 ### Web app
 
@@ -68,7 +73,7 @@ Run them from any folder; paths are resolved from the repository.
 
 | Command | What it does |
 |---|---|
-| `python scripts/fetch_data.py` | Full daily run: scrape, sync, exchange rates, pictures, zoning blocks |
+| `python scripts/fetch_data.py` | Full daily run: scrape, sync, exchange rates, zoning blocks, pictures |
 | `python scripts/migrate.py --status` | List applied and pending SQL migrations |
 | `python scripts/migrate.py` | Apply the pending SQL migrations |
 | `python scripts/verify_db.py` | Check grants, policies and views (`--write-checks` adds the write tests) |
@@ -78,9 +83,11 @@ Run them from any folder; paths are resolved from the repository.
 
 Do not apply migrations while a pipeline run is in progress.
 
-The pipeline is run by hand, from a home connection: Portal Inmobiliario answers GitHub's
-servers with a verification page instead of listings, so the scheduled GitHub Actions run is
-paused. `.github/workflows/daily-sync.yml` says how to resume it on a self-hosted runner.
+The full run is also scheduled every morning in GitHub Actions
+(`.github/workflows/daily-sync.yml`). Portal Inmobiliario answers GitHub's servers with a
+verification page instead of listings, so there the requests to the portal go through the
+proxy in `PORTAL_PROXY_URL`, and every URL gets several attempts
+(`src/portal_inmobiliario/portal_client.py`).
 
 ### Web app
 
