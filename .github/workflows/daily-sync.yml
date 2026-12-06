@@ -7,7 +7,10 @@ name: Daily sync
 # and the run fails at the first search page.
 on:
   schedule:
-    - cron: '0 11 * * *' # 11:00 UTC = 08:00 in Chile's summer time, 07:00 in winter time
+    # 11:23 UTC = 08:23 in Chile's summer time, 07:23 in winter time. Not on the hour: GitHub
+    # starts scheduled runs late at minute 0, when most of them are due, and can drop them
+    # (the first one set for 11:00 never started).
+    - cron: '23 11 * * *'
   workflow_dispatch:
 
 concurrency:
