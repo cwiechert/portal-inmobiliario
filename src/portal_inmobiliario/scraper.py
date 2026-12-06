@@ -23,6 +23,9 @@ MAX_RESULTS_PER_SEARCH = 2000
 # listings as delisted. So it gets more attempts than the default.
 SEARCH_ATTEMPTS = 12
 FURNISHED_FILTER = '_FURNISHED_242085'
+# In degrees, about a metre: an area this small that still has too many results is not
+# split again (the portal is not applying the area, and halving it would never end).
+MIN_AREA_SIDE = 1e-5
 SEARCH_HEADERS = {
     'accept': 'application/json, text/plain, */*',
     'referer': (
@@ -45,6 +48,23 @@ PUBLISHED_PATTERN = re.compile(
 DAYS_PER_UNIT = {  # keyed by the unit's first 3 letters
     'hor': 0, 'día': 1, 'dia': 1, 'sem': 7, 'mes': 30, 'año': 365, 'ano': 365,
 }
+# The building fees ("gastos comunes") in the page's embedded JSON. Most pages state them twice:
+# as a specification, {"id":"Gastos comunes","text":"350.000 CLP"}, and as the line under the
+# price, "maintenance_fee_vis":{...,"label":{"text":"Gastos comunes desde $ 350.000",... Of 80
+# pages, 71 had both, 8 only the line and 1 neither. The seller's description talks about them
+# too, in its own words ("gastos comunes aprox. $250.000"): that is not read.
+FEE_SPECIFICATION_PATTERN = re.compile(r'\{"id":"Gastos comunes","text":"([^"]*)"\}')
+FEE_LABEL_PATTERN = re.compile(
+    r'"maintenance_fee_vis":\{"id":"maintenance_fee_vis","type":"label_component",'
+    r'"state":"VISIBLE","label":\{"text":"([^"]*)"'
+)
+# What each of the two says for a fee in pesos, with dots between the thousands. The space
+# after the "$" is a no-break one (U+00A0), which \s matches too.
+PESOS = r'(\d{1,3}(?:\.\d{3})+|\d+)'
+FEE_SPECIFICATION_TEXT = re.compile(PESOS + ' CLP')
+FEE_LABEL_TEXT = re.compile(r'Gastos comunes desde \$\s?' + PESOS)
+# The largest number an integer column of Postgres holds (property_data.common_expenses_clp).
+MAX_INTEGER = 2**31 - 1
 
 # Columns that define a listing's content, and therefore its hash.
 CONTENT_COLUMNS = [
@@ -118,6 +138,11 @@ def _search(portal: PortalClient, filters: str, lat_range: Range, lon_range: Ran
             cards += _cards(data)
             start += PAGE_SIZE
         if total > MAX_RESULTS_PER_SEARCH:
+            if max(abs(lat[1] - lat[0]), abs(lon[1] - lon[0])) < MIN_AREA_SIDE:
+                raise RuntimeError(
+                    f'{total} results in an area about a metre wide: '
+                    'the portal is not applying the area of the search'
+                )
             logger.info('%d results in area, splitting it', total)
             pending += _split(lat, lon)
             continue
@@ -244,6 +269,7 @@ def parse_attributes(attributes: list[str]) -> dict:
 class ListingPage:
     picture_ids: list[str]          # gallery order, cover first
     published_date: date | None     # approximate; None if the page doesn't show it
+    common_expenses_clp: int | None  # monthly building fees in pesos; None if it states none
 
 
 def fetch_listing_page(portal: PortalClient, listing_id: str, listing_url: str) -> ListingPage:
@@ -261,6 +287,7 @@ def fetch_listing_page(portal: PortalClient, listing_id: str, listing_url: str) 
         return ListingPage(
             picture_ids=parse_picture_ids(page),
             published_date=parse_published_date(page, date.today()),
+            common_expenses_clp=parse_common_expenses(page),
         )
 
     if not listing_url:
@@ -293,6 +320,26 @@ def parse_published_date(page: str, today: date) -> date | None:
         n = 1 if amount in ('un', 'una') else int(amount)
         days_ago = n * DAYS_PER_UNIT[unit[:3]]
     return today - timedelta(days=days_ago)
+
+
+def parse_common_expenses(page: str) -> int | None:
+    """The monthly building fees ("gastos comunes") a listing's page states, in pesos.
+
+    The specification says it when the page has one, and the line under the price otherwise.
+    The figure is returned as stated, also when it cannot be right ("100 CLP"): the view
+    listings_v decides which ones count. None when the page states none, when it states one
+    in another currency, and when the figure does not fit the column.
+    """
+    stated = FEE_SPECIFICATION_PATTERN.search(page)
+    if stated:
+        amount = FEE_SPECIFICATION_TEXT.fullmatch(stated.group(1))
+    else:
+        stated = FEE_LABEL_PATTERN.search(page)
+        amount = FEE_LABEL_TEXT.fullmatch(stated.group(1)) if stated else None
+    if amount is None:
+        return None
+    pesos = int(amount.group(1).replace('.', ''))
+    return pesos if pesos <= MAX_INTEGER else None
 
 
 def picture_url(picture_id: str) -> str:

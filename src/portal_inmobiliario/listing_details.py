@@ -1,6 +1,14 @@
-"""Visit each listing's own page to store what search results don't have:
-its pictures (into Supabase Storage + property_pictures) and its publication date.
+"""Visit each listing's own page to store what search results don't have.
+
+That is its pictures (into Supabase Storage + property_pictures), its publication date and its
+building fees ("gastos comunes").
+
+    python -m portal_inmobiliario.listing_details                     the details step of the
+                                                                      daily run, on its own
+    python -m portal_inmobiliario.listing_details --common-expenses   by hand: only the fees, of
+                                                                      the listings without one
 """
+import argparse
 import logging
 import os
 import time
@@ -9,12 +17,12 @@ from datetime import datetime
 import requests
 from curl_cffi.requests import Response as PortalResponse
 from dotenv import load_dotenv
-from sqlalchemy import Engine, func, select, update
+from sqlalchemy import Connection, Engine, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from portal_inmobiliario.database import get_engine, properties, property_pictures
 from portal_inmobiliario.paths import ENV_FILE
-from portal_inmobiliario.portal_client import PortalClient, PortalError
+from portal_inmobiliario.portal_client import PortalClient, PortalError, PortalGone
 from portal_inmobiliario.scraper import (
     MOBILE_BROWSER, ListingPage, fetch_listing_page, picture_url,
 )
@@ -70,7 +78,8 @@ class SupabaseStorage:
 def download_listing_details(engine: Engine, max_images: int = MAX_IMAGES) -> None:
     """Visit every active listing with fewer than `max_images` stored pictures.
 
-    For each one, stores the missing pictures and the approximate publication date.
+    For each one, stores the missing pictures, the approximate publication date and the
+    building fees.
     Each listing is committed on its own, so an interrupted run keeps its progress,
     and a failing listing is logged and skipped instead of stopping the run. Only
     MAX_FAILURES_IN_A_ROW of them one after another stop it.
@@ -133,6 +142,11 @@ def _save_listing_details(
     already_stored: int,
     max_images: int,
 ) -> int:
+    if page.common_expenses_clp is not None:
+        # Before the pictures and on its own: a picture that fails must not cost the fee.
+        with engine.begin() as conn:
+            _save_common_expenses(conn, property_id, page.common_expenses_clp)
+
     rows = []
     for position, picture_id in enumerate(page.picture_ids[:max_images]):
         if position < already_stored:
@@ -167,6 +181,79 @@ def _save_listing_details(
     return len(rows)
 
 
+def _save_common_expenses(conn: Connection, property_id: str, common_expenses_clp: int) -> None:
+    """Store the building fees a listing's page states.
+
+    Not write-once like the publication date: the fee is an absolute figure, so every visit
+    stores what the page states now. The callers leave the stored one alone when the page
+    states none.
+    """
+    conn.execute(
+        update(properties)
+        .where(properties.c.id == property_id)
+        .values(common_expenses_clp=common_expenses_clp)
+    )
+
+
+def refresh_common_expenses(engine: Engine) -> int:
+    """Visit every active listing without stored building fees; return how many it stored.
+
+    For the listings visited before the fees were read, and now and then for another look at
+    the ones whose page stated none. It reads the page as the details step does (same browser,
+    attempts and pause) and takes no pictures. Each fee is committed on its own, so the run can
+    be interrupted and started again: it goes on with the listings still without one.
+    A listing the portal no longer has (404 or 410) is counted and skipped; any other failure
+    is logged and skipped, and MAX_FAILURES_IN_A_ROW of them one after another stop the run.
+    Run by hand (see the top of this file), never by the daily sync.
+    """
+    query = (
+        select(properties.c.id, properties.c.url)
+        .where(properties.c.delisted_at.is_(None), properties.c.common_expenses_clp.is_(None))
+        .order_by(properties.c.inserted_at.desc())
+    )
+    with engine.connect() as conn:
+        pending = conn.execute(query).all()
+    logger.info('%d active listings without building fees to visit', len(pending))
+
+    stored = not_stated = gone = failed = failed_in_a_row = 0
+    with PortalClient(MOBILE_BROWSER) as portal:
+        for i, (property_id, url) in enumerate(pending, start=1):
+            time.sleep(1)  # be polite to the portal
+            try:
+                page = fetch_listing_page(portal, property_id, url)
+            except PortalGone:
+                # Taken down since the last sync, which will mark it as delisted. It is an
+                # answer of the portal all the same, so it ends a run of failures.
+                gone += 1
+                failed_in_a_row = 0
+            except PortalError as e:
+                failed += 1
+                failed_in_a_row += 1
+                logger.warning('Skipping %s: %s', property_id, e)
+                if failed_in_a_row == MAX_FAILURES_IN_A_ROW:
+                    raise RuntimeError(
+                        f'{failed_in_a_row} listings in a row failed, after {i - failed} that '
+                        'were answered; the portal may be blocking requests.'
+                    ) from None
+            else:
+                failed_in_a_row = 0
+                if page.common_expenses_clp is None:
+                    not_stated += 1
+                else:
+                    with engine.begin() as conn:
+                        _save_common_expenses(conn, property_id, page.common_expenses_clp)
+                    stored += 1
+            if i % 100 == 0:
+                logger.info('Visited %d/%d listings, %d fees stored', i, len(pending), stored)
+
+    logger.info(
+        'Building fees done: %d stored, %d pages state none, %d listings no longer on the '
+        'portal, %d failed',
+        stored, not_stated, gone, failed,
+    )
+    return stored
+
+
 def _download_picture(
     session: requests.Session, portal: PortalClient, picture_id: str
 ) -> tuple[bytes, str]:
@@ -194,8 +281,18 @@ def _read_picture(response: requests.Response | PortalResponse) -> tuple[bytes, 
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        '--common-expenses', action='store_true',
+        help='only read the building fees of the active listings that have none stored',
+    )
+    args = parser.parse_args()
+
     logging.basicConfig(
         level=logging.INFO,
         format='%(asctime)s %(levelname)s %(name)s: %(message)s',
     )
-    download_listing_details(get_engine())
+    if args.common_expenses:
+        refresh_common_expenses(get_engine())
+    else:
+        download_listing_details(get_engine())

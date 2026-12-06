@@ -197,15 +197,35 @@ def check_default_privileges(engine: Engine) -> Check:
 
 
 def check_data(engine: Engine) -> Check:
-    """V5: the views return every row, with a CLP price and a consistent listing age."""
+    """V5: the views return every row, with a CLP price, a consistent listing age and total."""
     with read_only(engine) as conn:
-        base_rows, view_rows, missing_clp, bad_age_rows, history_ok = conn.execute(text("""
+        base_rows, view_rows, missing_clp, bad_age_rows, bad_totals, history_ok = conn.execute(text("""
             select (select count(*) from public.property_data),
                    (select count(*) from public.listings_v),
                    (select count(*) from public.listings_v where price_clp is null),
                    (select count(*) from public.listings_v
                      where (listed_date_source = 'unknown') <> (days_on_market is null)
                         or days_on_market < 0),
+                   -- Migration 008. The stored fee counts from 0.02 to 0.50 of the rent, the
+                   -- total is the rent plus the fee that counts, and the total per m2 is
+                   -- worked out from the rent before it is rounded, as the view does. While
+                   -- no fee is stored the first two prove little: run this again after
+                   -- `python -m portal_inmobiliario.listing_details --common-expenses`.
+                   (select count(*) from public.listings_v v
+                     join public.property_data p on p.id = v.id
+                     cross join public.current_rates_v r
+                     where v.common_expenses_clp is distinct from
+                             (case when p.common_expenses_clp
+                                        between 0.02 * v.price_clp and 0.50 * v.price_clp
+                                   then p.common_expenses_clp end)
+                        or v.total_clp is distinct from
+                             v.price_clp + coalesce(v.common_expenses_clp, 0)
+                        or v.total_clp_per_m2 is distinct from
+                             round(((case p.currency when 'CLP' then p.price
+                                                     when 'CLF' then p.price * r.uf_clp
+                                                     when 'USD' then p.price * r.usd_clp
+                                     end)::numeric
+                                    + coalesce(v.common_expenses_clp, 0)) / v.area_m2)),
                    (select count(*) from public.price_history_v)
                      = (select count(*) from public.property_history)
         """)).one()
@@ -224,6 +244,8 @@ def check_data(engine: Engine) -> Check:
         problems.append(f'{missing_clp} listings without a CLP price')
     if bad_age_rows:
         problems.append(f'{bad_age_rows} listings with an inconsistent age')
+    if bad_totals:
+        problems.append(f'{bad_totals} listings whose common expenses or total break the rule')
     if not history_ok:
         problems.append('price_history_v and property_history differ in row count')
     if len(rates) != 1:

@@ -25,11 +25,13 @@ and the three `property_*` tables) are defined in `src/portal_inmobiliario/datab
 | `004_grants_and_policies.sql` | `anon` gets nothing; `authenticated` reads data and writes its own state rows |
 | `005_storage_policy.sql` | Signed-in users may sign picture URLs, nothing else |
 | `006_geo_locations.sql` | `property_data.location_id` points at a zoning block; the blocks table stays closed to the browser roles |
+| `007_search_runs.sql` | Signed-in users may read `search_runs`, the rectangle each pipeline run searched |
+| `008_common_expenses.sql` | `property_data.common_expenses_clp`, the building fees as the listing's page states them; `listings_v` again, with `common_expenses_clp` (only a fee from 2% to 50% of the rent), `total_clp` and `total_clp_per_m2` at the end |
 
 ## Rollback
 
-Roll back in reverse order (006, 005, 004, 003, 002, 001) with the statements in the comment at
-the end of each file. After each one:
+Roll back in reverse order (008, 007, 006, 005, 004, 003, 002, 001) with the statements in the
+comment at the end of each file. After each one:
 
 ```sql
 delete from public.schema_migrations where version = 'NNN';
@@ -37,6 +39,10 @@ delete from public.schema_migrations where version = 'NNN';
 
 Before rolling back 002, run `python scripts/export_user_state.py`: dropping the table loses
 favorites and notes.
+
+Rolling back 008 loses the stored building fees, and the code that writes or reads them has to
+go first: the pipeline's, and the count of the 008 rule in `scripts/verify_db.py` (see the
+comment at the end of the file).
 
 Dropping `exchange_rates` takes three steps, in this order:
 

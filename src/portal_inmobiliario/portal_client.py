@@ -29,10 +29,18 @@ RETRY_PAUSE = 1             # seconds before the second attempt; each later one 
 REQUEST_TIMEOUT = (10, 30)  # seconds to connect (through the proxy), then to get the answer
 FINAL_STATUSES = (404, 410)  # the address does not exist: another attempt would say the same
 HEADERS = {'accept-language': 'es-CL,es;q=0.9'}
+# Where curl names the proxy's host in an error: "... over proxy HOST after 14 ms" and
+# "Could not resolve proxy: HOST". It writes the host in its own spelling ("::1" for
+# "0:0:0:0:0:0:0:1"), so the host is taken out by where it stands, not by what it says.
+PROXY_HOST_PATTERN = re.compile(r'(over proxy |resolve proxy: )\S+')
 
 
 class PortalError(RuntimeError):
     """A URL of the portal gave no usable answer in any attempt."""
+
+
+class PortalGone(PortalError):
+    """The portal says the address does not exist (FINAL_STATUSES): a listing taken down."""
 
 
 class PortalClient:
@@ -79,7 +87,7 @@ class PortalClient:
         An attempt fails on a network or proxy error, on any status other than 200, and when
         `read` raises ValueError: that is how it says the answer is not what the URL should
         give (usually the verification page). Raises PortalError when every attempt fails,
-        and at once when the portal says the address does not exist.
+        and at once, as PortalGone, when the portal says the address does not exist.
         """
         problem = ''
         for attempt in range(1, attempts + 1):
@@ -113,7 +121,7 @@ class PortalClient:
         except CurlError as error:  # every network, proxy and curl error
             raise ValueError(str(error)) from None
         if response.status_code in FINAL_STATUSES:
-            raise PortalError(f'HTTP {response.status_code} from {url}')
+            raise PortalGone(f'HTTP {response.status_code} from {url}')
         try:
             if response.status_code != 200:
                 raise ValueError('not a 200')
@@ -131,6 +139,7 @@ class PortalClient:
         cut = message.find('Unsupported proxy')
         if cut != -1:
             message = message[:cut] + f'the proxy address in {PROXY_VARIABLE} cannot be read'
+        message = PROXY_HOST_PATTERN.sub(r'\1<proxy>', message)
         # Whatever the capitals: curl repeats the host as it was written, urlsplit lowers it.
         for secret in self._secrets:
             message = re.sub(re.escape(secret), '<proxy>', message, flags=re.IGNORECASE)
@@ -148,7 +157,13 @@ def _secrets(proxy: str | None) -> list[str]:
             proxy, parts.netloc, host_and_port, parts.username, parts.password, parts.hostname,
         }
     except ValueError:
-        pieces = {proxy}
+        # urlsplit refuses some addresses that curl accepts (a bracket in the password):
+        # the same pieces, cut by hand.
+        netloc = proxy.rpartition('://')[2].partition('/')[0]
+        credentials, _, host_and_port = netloc.rpartition('@')
+        user, _, password = credentials.partition(':')
+        host = host_and_port.rpartition(':')[0]
+        pieces = {proxy, netloc, host_and_port, user, password, host}
     return sorted((piece for piece in pieces if piece), key=len, reverse=True)
 
 

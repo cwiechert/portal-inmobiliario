@@ -43,6 +43,10 @@ properties = Table(
     # Zoning block the coordinates fall in (set by locations.py); NULL outside the loaded blocks.
     Column('location_id', Text, ForeignKey('geo_locations.block_id', ondelete='SET NULL'),
            index=True),
+    # Monthly building fees ("gastos comunes") in pesos, exactly as the listing page states
+    # them, junk included; NULL while the page was not read or states none. listings_v
+    # decides which ones count.
+    Column('common_expenses_clp', Integer),
 )
 
 # Columns written straight from the search results (and therefore overwritten on update).
@@ -50,7 +54,7 @@ DATA_COLUMNS = [
     c.name for c in properties.columns
     if c.name not in (
         'inserted_at', 'updated_at', 'last_seen_at', 'delisted_at', 'published_date_approx',
-        'location_id',
+        'location_id', 'common_expenses_clp',
     )
 ]
 
