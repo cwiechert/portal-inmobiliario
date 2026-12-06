@@ -27,10 +27,11 @@ and the three `property_*` tables) are defined in `src/portal_inmobiliario/datab
 | `006_geo_locations.sql` | `property_data.location_id` points at a zoning block; the blocks table stays closed to the browser roles |
 | `007_search_runs.sql` | Signed-in users may read `search_runs`, the rectangle each pipeline run searched |
 | `008_common_expenses.sql` | `property_data.common_expenses_clp`, the building fees as the listing's page states them; `listings_v` again, with `common_expenses_clp` (only a fee from 2% to 50% of the rent), `total_clp` and `total_clp_per_m2` at the end |
+| `009_drop_postgis.sql` | Removes the PostGIS extension, which nothing used and which sat in schema `public`, open to the browser roles |
 
 ## Rollback
 
-Roll back in reverse order (008, 007, 006, 005, 004, 003, 002, 001) with the statements in the
+Roll back in reverse order (009, 008, 007, 006, 005, 004, 003, 002, 001) with the statements in the
 comment at the end of each file. After each one:
 
 ```sql
