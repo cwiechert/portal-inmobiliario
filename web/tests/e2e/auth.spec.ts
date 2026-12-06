@@ -2,9 +2,9 @@ import {
   collectErrors,
   expect,
   type Page,
+  query,
   rowIds,
   rows,
-  sidePanel,
   signIn,
   test,
   whenIdle,
@@ -38,9 +38,13 @@ test('login keeps the URL, survives a reload, and logout ends the session', asyn
   await signIn(page);
   await whenIdle(page);
 
-  // The view state in the URL was there before login and is still there after it.
-  expect(new URL(page.url()).search).toBe('?v=table&id=MOCK000005');
-  const selected = sidePanel(page).getByText('MOCK000005');
+  // The view state in the URL was there before login and is still there after it: the table
+  // view, with that listing open under the small map (the table adds the page of its row).
+  await expect.poll(() => query(page)).toMatchObject({ v: 'table', id: 'MOCK000005' });
+  await expect(page.getByRole('region', { name: 'Table of listings' })).toBeVisible();
+  const selected = page
+    .getByRole('region', { name: 'Selection', exact: true })
+    .getByText('MOCK000005');
   await expect(selected).toBeVisible();
 
   // The signed cover URLs are kept in the browser for the next visit.

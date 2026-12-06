@@ -25,6 +25,9 @@ export const DEFAULT_BOUNDS: [[number, number], [number, number]] = [
   [-70.45, -33.3],
 ];
 
+/** The room left around what the first view frames, in pixels. */
+export const FIRST_VIEW_PADDING = 40;
+
 export const SEARCH_AREA_SOURCE = 'search-area';
 export const SEARCH_AREA_LAYER = 'search-area-outline';
 export const ZONE_SOURCE = 'zone';

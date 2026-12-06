@@ -17,9 +17,29 @@ export type SortKey = (typeof SORT_KEYS)[number];
 /** Newest first. */
 export const DEFAULT_SORT: SortKey = 'listed_date.desc';
 
-type Column = 'listed_date' | 'total_clp' | 'total_clp_per_m2' | 'area_m2';
+/** The columns the results can be ordered by; the table's headers of the same name order it. */
+export const SORT_COLUMNS = ['listed_date', 'total_clp', 'total_clp_per_m2', 'area_m2'] as const;
+export type SortColumn = (typeof SORT_COLUMNS)[number];
+export type SortDirection = 'asc' | 'desc';
 
-function sortValue(row: ListingRow, column: Column): number | string | null {
+/** The two halves of a key: `total_clp.asc` is the column `total_clp`, ascending. */
+export function sortParts(sort: SortKey): { column: SortColumn; direction: SortDirection } {
+  const [column, direction] = sort.split('.') as [SortColumn, SortDirection];
+  return { column, direction };
+}
+
+/**
+ * The order after a click on the header of `column` in the table. A column that is not the
+ * current order starts with its first key in `SORT_KEYS` (the cheapest, the largest, the newest
+ * first); a click on the column of the current order turns it round.
+ */
+export function sortAfterClick(current: SortKey, column: SortColumn): SortKey {
+  // A column has two keys: the first that is not the current order is the one wanted.
+  const next = SORT_KEYS.find((key) => key !== current && sortParts(key).column === column);
+  return next ?? current;
+}
+
+function sortValue(row: ListingRow, column: SortColumn): number | string | null {
   if (column === 'listed_date') {
     // A listing without a known date has no place in an order by date.
     return row.listed_date_source === 'unknown' ? null : row.listed_date;
@@ -32,7 +52,7 @@ function sortValue(row: ListingRow, column: Column): number | string | null {
  * id, so the order is always the same.
  */
 export function sortListings(rows: readonly ListingRow[], sort: SortKey): ListingRow[] {
-  const [column, direction] = sort.split('.') as [Column, 'asc' | 'desc'];
+  const { column, direction } = sortParts(sort);
   const sign = direction === 'asc' ? 1 : -1;
   const byId = (a: ListingRow, b: ListingRow) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   return [...rows].sort((a, b) => {

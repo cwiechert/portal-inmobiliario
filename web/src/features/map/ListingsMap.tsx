@@ -16,6 +16,7 @@ import { en } from '@/i18n/en';
 import { animationMs } from '@/lib/motion';
 import { useIsPhone } from '@/lib/useIsPhone';
 import { finishDraft, useUiStore } from '@/state/uiStore';
+import { DockCamera } from './DockCamera';
 import { Highlight } from './Highlight';
 import { HoverPopup } from './HoverPopup';
 import {
@@ -23,6 +24,7 @@ import {
   CLUSTERS_LAYER,
   DEFAULT_BOUNDS,
   FALLBACK_STYLE,
+  FIRST_VIEW_PADDING,
   HIT_LAYER,
   LOCATION_LAYERS,
   LOCATIONS_SOURCE,
@@ -51,6 +53,13 @@ type Props = {
   /** The zone drawn on the map that filters the listings, or null. */
   zone: Zone | null;
   onZone: (zone: Zone | null) => void;
+  /**
+   * True while the map is the small one of the table view: it keeps every matching listing in
+   * view (`matchBounds`), and has no controls to draw a zone.
+   */
+  docked: boolean;
+  /** The box around the locations of the matching listings; null when nothing matches. */
+  matchBounds: Bounds | null;
 };
 
 const INTERACTIVE_LAYERS = [CLUSTERS_LAYER, HIT_LAYER];
@@ -143,7 +152,7 @@ function drawClick(event: MapLayerMouseEvent, onZone: (zone: Zone) => void) {
 
 export function ListingsMap(props: Props) {
   const { locations, searchArea, bounds, byId, groupByKey, selectedKey, onLocationClick } = props;
-  const { zone, onZone } = props;
+  const { zone, onZone, docked, matchBounds } = props;
   const [mapStyle, setMapStyle] = useState<MapProps['mapStyle']>(STYLE_URL);
   const [failed, setFailed] = useState(false);
   const [cursor, setCursor] = useState('');
@@ -236,7 +245,10 @@ export function ListingsMap(props: Props) {
     <MapView
       mapLib={maplibregl}
       mapStyle={mapStyle}
-      initialViewState={{ bounds: bounds ?? DEFAULT_BOUNDS, fitBoundsOptions: { padding: 40 } }}
+      initialViewState={{
+        bounds: bounds ?? DEFAULT_BOUNDS,
+        fitBoundsOptions: { padding: FIRST_VIEW_PADDING },
+      }}
       minZoom={10}
       maxZoom={19}
       dragRotate={false}
@@ -288,17 +300,21 @@ export function ListingsMap(props: Props) {
         ))}
       </Source>
       <ZoneLayer zone={zone} />
-      <Highlight groupByKey={groupByKey} selectedKey={selectedKey} />
-      <HoverPopup byId={byId} groupByKey={groupByKey} />
-      {/* Above the map's own canvas, which comes later in the page. */}
-      <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-col items-start gap-2 max-md:right-2.5">
-        {searchArea.features.length > 0 && (
-          <p className="rounded-md bg-background px-2 py-1 text-xs text-muted-foreground shadow-overlay">
-            {en.map.searchArea}
-          </p>
-        )}
-        <ZoneControls zone={zone} onZone={onZone} />
-      </div>
+      <Highlight groupByKey={groupByKey} selectedKey={selectedKey} docked={docked} />
+      <HoverPopup byId={byId} groupByKey={groupByKey} compact={docked} />
+      <DockCamera docked={docked} matchBounds={matchBounds} firstBounds={bounds} />
+      {/* Above the map's own canvas, which comes later in the page. The small map of the
+          table view has no room for them: a zone is drawn on the big one. */}
+      {!docked && (
+        <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-col items-start gap-2 max-md:right-2.5">
+          {searchArea.features.length > 0 && (
+            <p className="rounded-md bg-background px-2 py-1 text-xs text-muted-foreground shadow-overlay">
+              {en.map.searchArea}
+            </p>
+          )}
+          <ZoneControls zone={zone} onZone={onZone} />
+        </div>
+      )}
     </MapView>
   );
 }

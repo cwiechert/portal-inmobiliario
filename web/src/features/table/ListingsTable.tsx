@@ -1,0 +1,265 @@
+import { FlexRender, type Header, type Row, useTable } from '@tanstack/react-table';
+import { cn } from 'cn';
+import { ArrowDown, ArrowUp } from 'lucide-react';
+import { useEffect, useMemo, useRef } from 'react';
+import { handleRowKeyDown, rowSelector } from '@/app/listKeyboard';
+import { clearRowHoverOf, useRowHover } from '@/app/useRowHover';
+import type { ListingRow } from '@/data/schema';
+import { locationKey } from '@/domain/locations';
+import { SORT_COLUMNS, type SortColumn, sortAfterClick, sortParts } from '@/domain/sort';
+import { Pager } from '@/features/list/Pager';
+import {
+  DroppedNote,
+  NoResults,
+  OutliersNote,
+  ResultsCount,
+  RowRange,
+  useStartAtTop,
+} from '@/features/list/resultsParts';
+import { en } from '@/i18n/en';
+import { useHasActiveRow, useIsHovered, useUiStore } from '@/state/uiStore';
+import { listPage, pageOfIndex, useUrlState } from '@/state/urlState';
+import { columns, features } from './columns';
+
+type Props = {
+  /** The listings the filters keep, in the order to show them. */
+  rows: readonly ListingRow[];
+  /** How many active listings there are, whatever the filters. */
+  total: number;
+  /** How many outliers the other filters keep: hidden by default, or shown. */
+  outliers: number;
+  /** Rows the server sent that could not be read. */
+  dropped: number;
+};
+
+/**
+ * The results as a table, in the table view of a computer (`?v=table` from 768 px): the same
+ * listings, the same order and the same page as the list, one line each. The headers of the
+ * columns the results can be ordered by are buttons. A row opens its listing next to the table,
+ * under the small map.
+ */
+export function ListingsTable({ rows: allRows, total, outliers, dropped }: Props) {
+  const { p, id, sort, select, setPage, setSort, followToPage } = useUrlState();
+  // The table library asks for the same array while its rows are the same.
+  const { page, pages, start, rows } = useMemo(() => listPage(allRows, p), [allRows, p]);
+  // Without a row the keyboard has been on, the first one is in the Tab order.
+  const activeOnPage = useHasActiveRow(rows);
+
+  const scroller = useRef<HTMLDivElement>(null);
+  const focusFirstRowNext = useStartAtTop(allRows, page, false, scroller);
+
+  // A listing opened somewhere else (a marker of the small map, Previous and Next of the panel,
+  // an address) may be on another page: the table goes there. Only when a listing opens, so the
+  // pages can still be turned while it is open.
+  const followed = useRef<string | null>(null);
+  useEffect(() => {
+    if (followed.current === id) {
+      return;
+    }
+    followed.current = id;
+    const index = id === null ? -1 : allRows.findIndex((row) => row.id === id);
+    if (index !== -1 && pageOfIndex(index) !== page) {
+      followToPage(pageOfIndex(index));
+    }
+  });
+
+  // Its row comes into view, and the focus stays where it is (in the panel, or on the map).
+  const openOnPage = id !== null && rows.some((row) => row.id === id);
+  useEffect(() => {
+    if (id !== null && openOnPage) {
+      scroller.current
+        ?.querySelector<HTMLElement>(rowSelector(id))
+        ?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [id, openOnPage]);
+
+  // The order lives in the URL; the table only needs to know which header to mark.
+  const sorting = useMemo(() => {
+    const { column, direction } = sortParts(sort);
+    return [{ id: column, desc: direction === 'desc' }];
+  }, [sort]);
+  const table = useTable({
+    features,
+    columns,
+    data: rows,
+    getRowId: (row) => row.id,
+    manualSorting: true,
+    state: { sorting },
+  });
+
+  return (
+    <section
+      aria-label={en.table.label}
+      // Where SidePanel looks for the row to give the focus back to.
+      data-table
+      className="flex min-h-0 min-w-0 flex-col bg-background md:col-start-1 md:row-span-2 md:row-start-1"
+    >
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-2">
+        <ResultsCount shown={allRows.length} total={total} />
+        <RowRange start={start} count={rows.length} />
+        <OutliersNote outliers={outliers} />
+        <DroppedNote dropped={dropped} />
+        <div className="ml-auto">
+          <Pager page={page} pages={pages} onPage={setPage} />
+        </div>
+      </div>
+      {allRows.length === 0 && <NoResults onClear={focusFirstRowNext} />}
+      {/* The box that scrolls the rows, sideways too when the columns do not fit. The header
+          row stays at its top, so a row brought into view stops below it (`scroll-pt-9`). */}
+      <div
+        ref={scroller}
+        data-rows
+        hidden={allRows.length === 0}
+        className="min-h-0 flex-1 scroll-pt-9 overflow-auto overscroll-contain"
+      >
+        <table
+          aria-label={en.panel.results}
+          className="w-full border-separate border-spacing-0 text-sm tabular-nums"
+        >
+          <thead>
+            {table.getHeaderGroups().map((group) => (
+              <tr key={group.id}>
+                {group.headers.map((header) => (
+                  <HeaderCell
+                    key={header.id}
+                    header={header}
+                    onSort={(column) => setSort(sortAfterClick(sort, column))}
+                  />
+                ))}
+              </tr>
+            ))}
+          </thead>
+          <tbody>
+            {table.getRowModel().rows.map((row, index) => (
+              <TableRow
+                key={row.id}
+                row={row}
+                selected={row.id === id}
+                firstTabStop={index === 0 && !activeOnPage}
+                onOpen={(listingId) => select({ id: listingId, loc: null })}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * A header. For a column the results can be ordered by it is a button, and the header of the
+ * current order says which way it runs (`aria-sort`, and an arrow).
+ */
+function HeaderCell(props: {
+  header: Header<typeof features, ListingRow, unknown>;
+  onSort: (column: SortColumn) => void;
+}) {
+  const { header, onSort } = props;
+  const meta = header.column.columnDef.meta;
+  const sortColumn = SORT_COLUMNS.find((column) => column === header.column.id);
+  const sorted = header.column.getIsSorted();
+  let ariaSort: 'ascending' | 'descending' | undefined;
+  if (sorted !== false) {
+    ariaSort = sorted === 'asc' ? 'ascending' : 'descending';
+  }
+  return (
+    <th
+      scope="col"
+      aria-sort={ariaSort}
+      className={cn(
+        'sticky top-0 z-10 h-9 border-b bg-background px-3 text-xs font-medium whitespace-nowrap text-muted-foreground',
+        meta?.figure ? 'text-right' : 'text-left',
+        meta?.rest && 'w-full max-xl:hidden',
+      )}
+    >
+      {sortColumn && header.column.getCanSort() ? (
+        <button
+          type="button"
+          onClick={() => onSort(sortColumn)}
+          className={cn(
+            'inline-flex items-center gap-1 rounded-sm hover:text-foreground',
+            sorted !== false && 'text-foreground',
+            // The arrow goes before the name of a figure, so the name stays over the figures.
+            meta?.figure && 'flex-row-reverse',
+          )}
+        >
+          <FlexRender header={header} />
+          {sorted === 'asc' && <ArrowUp aria-hidden="true" className="size-3" />}
+          {sorted === 'desc' && <ArrowDown aria-hidden="true" className="size-3" />}
+          {/* The room of the arrow, so a header does not move when it gets one. */}
+          {sorted === false && <span aria-hidden="true" className="size-3" />}
+        </button>
+      ) : (
+        <FlexRender header={header} />
+      )}
+    </th>
+  );
+}
+
+/**
+ * One listing: 36 px, one line. The whole row opens it, with a click or with Enter or Space;
+ * the arrow keys go from row to row as in the list. The row of the open listing carries the
+ * copper edge; the one under the pointer, the hover wash.
+ */
+function TableRow(props: {
+  row: Row<typeof features, ListingRow>;
+  selected: boolean;
+  /** The row that is in the Tab order when the keyboard has not been on any row of the page. */
+  firstTabStop: boolean;
+  onOpen: (id: string) => void;
+}) {
+  const { row, selected, firstTabStop, onOpen } = props;
+  const listing = row.original;
+  const locKey = locationKey(listing.lat, listing.lon);
+  const hovered = useIsHovered(listing.id, locKey);
+  const active = useUiStore((state) => state.activeRowId === listing.id);
+  const { onFocus, ...hoverHandlers } = useRowHover(listing.id, locKey);
+
+  // A row taken away while the pointer is on it gets no "leave" event.
+  useEffect(() => () => clearRowHoverOf(listing.id), [listing.id]);
+
+  return (
+    <tr
+      data-row={listing.id}
+      data-hovered={hovered || undefined}
+      aria-selected={selected || undefined}
+      tabIndex={active || firstTabStop ? 0 : -1}
+      onClick={() => onOpen(listing.id)}
+      onKeyDown={(event) => {
+        // A row is not a button: these two keys open it as they would press one.
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault(); // Space would scroll the table
+          onOpen(listing.id);
+          return;
+        }
+        handleRowKeyDown(event);
+      }}
+      onFocus={(event) => {
+        useUiStore.getState().setActiveRow(listing.id);
+        onFocus(event);
+      }}
+      {...hoverHandlers}
+      // The focus outline of index.css, drawn inside: the box that scrolls would cut it.
+      className="group cursor-pointer focus-visible:-outline-offset-2 data-hovered:bg-accent"
+    >
+      {row.getAllCells().map((cell, index) => {
+        const meta = cell.column.columnDef.meta;
+        return (
+          <td
+            key={cell.id}
+            className={cn(
+              'h-9 border-b px-3 whitespace-nowrap',
+              meta?.figure && 'text-right',
+              // `max-w-0` lets the column shrink to the width that is left, and cut its text.
+              meta?.rest && 'w-full max-w-0 max-xl:hidden',
+              index === 0 &&
+                'relative before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-highlight before:opacity-0 group-aria-selected:before:opacity-100',
+            )}
+          >
+            <FlexRender cell={cell} />
+          </td>
+        );
+      })}
+    </tr>
+  );
+}

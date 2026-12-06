@@ -1,6 +1,8 @@
 // The signed-in app: a header, the filters, the map, and next to it the panel with the results
-// or with the selected listing. Below 768 px it is the phone layout (design 5.5, amendment 17):
-// the map or the list, one at a time, and an open listing or building over the whole screen.
+// or with the selected listing. The table view (`?v=table`, design 4.7) shows the results as a
+// table instead, with the same map small at the top of the right column and what is open under
+// it. Below 768 px it is the phone layout (design 5.5, amendment 17): the map or the list, one
+// at a time, and an open listing or building over the whole screen.
 import { cn } from 'cn';
 import { ChevronRight } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
@@ -10,6 +12,7 @@ import { ErrorBoundary } from '@/app/ErrorBoundary';
 import { useSession } from '@/auth/AuthProvider';
 import { MarkerDot } from '@/components/MarkerDot';
 import { Button } from '@/components/ui/button';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { CoverUrlsProvider } from '@/data/coverUrls';
 import { useActiveListings } from '@/data/listings';
 import { useRates } from '@/data/rates';
@@ -25,11 +28,12 @@ import { FilterBar } from '@/features/filters/FilterBar';
 import { setCurrentMap } from '@/features/map/mapInstance';
 import { PhoneBar } from '@/features/phone/PhoneBar';
 import { PhoneMapCard } from '@/features/phone/PhoneMapCard';
+import { ListingsTable } from '@/features/table/ListingsTable';
 import { en } from '@/i18n/en';
 import { formatCompactPrice, formatInteger, formatRate } from '@/lib/format';
 import { useIsPhone } from '@/lib/useIsPhone';
 import { useUiStore } from '@/state/uiStore';
-import { useUrlState } from '@/state/urlState';
+import { useUrlState, VIEWS } from '@/state/urlState';
 
 // MapLibre is large: it is downloaded only after sign-in, when there are listings to show.
 const ListingsMap = lazy(() =>
@@ -75,6 +79,8 @@ export function AppShell() {
           <MarkerDot className="border-primary-foreground" />
           {en.app.name}
         </h1>
+        {/* The phone has its own choice, between the map and the list, in the bar below. */}
+        {!phone && <ViewToggle />}
         <RatesLine />
         <div className="order-2 ml-auto flex items-center gap-3 text-xs md:order-3">
           <span className="hidden text-primary-soft lg:inline">
@@ -100,6 +106,40 @@ export function AppShell() {
         <Listings />
       </main>
     </div>
+  );
+}
+
+/**
+ * The big map with the list, or the table with the small map: the `v` of the URL, and each
+ * change a step of the history. On the petrol band the chosen one is paper with petrol text.
+ */
+function ViewToggle() {
+  const { v, setView } = useUrlState();
+  const item =
+    'border-primary-foreground/40 px-3 text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground data-[state=on]:border-primary-foreground data-[state=on]:bg-primary-foreground data-[state=on]:text-primary';
+  return (
+    <ToggleGroup
+      type="single"
+      variant="outline"
+      size="sm"
+      spacing={0}
+      aria-label={en.shell.view}
+      value={v}
+      onValueChange={(next) => {
+        // A click on the view already showing would leave none chosen: it changes nothing.
+        const view = VIEWS.find((option) => option === next);
+        if (view && view !== v) {
+          setView(view);
+        }
+      }}
+    >
+      <ToggleGroupItem value="map" className={item}>
+        {en.shell.viewMap}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="table" className={item}>
+        {en.shell.viewTable}
+      </ToggleGroupItem>
+    </ToggleGroup>
   );
 }
 
@@ -196,19 +236,25 @@ function ListingsView(props: {
   // The listings the filters keep. The map, the list and the panels all show these and no other:
   // a marker counts the matching listings of its building.
   const matching = useMemo(() => applyFilters(rows, filters), [rows, filters]);
-  const { groupByKey, locations } = useMemo(() => {
+  const { groupByKey, locations, matchBounds } = useMemo(() => {
     const groups = groupByLocation(matching);
     return {
       groupByKey: new Map(groups.map((group) => [group.key, group])),
       locations: toLocationCollection(groups, byId, priceLabel),
+      // What the small map of the table view keeps in sight.
+      matchBounds: boundsOf(groups),
     };
   }, [matching, byId]);
   // In the order of the list, which Previous and Next of the detail panel follow too.
   const visible = useMemo(() => sortListings(matching, sort), [matching, sort]);
   const outliers = useMemo(() => countOutliers(rows, filters), [rows, filters]);
   const outline = useMemo(() => toAreaOutline(searchArea), [searchArea]);
-  // The first view shows the whole searched area and every listing; filters do not move the map.
-  const bounds = unionBounds(dataBounds, searchArea && areaBounds(searchArea));
+  // The first view shows the whole searched area and every listing; filters do not move the
+  // big map.
+  const bounds = useMemo(
+    () => unionBounds(dataBounds, searchArea && areaBounds(searchArea)),
+    [dataBounds, searchArea],
+  );
 
   // One listing at the point opens it; several open the list of that location.
   const openLocation = (key: string) => {
@@ -241,6 +287,9 @@ function ListingsView(props: {
   useEffect(() => () => useUiStore.getState().setTapped(null), []);
   // The phone shows the map or the list, and an open listing or building covers either.
   const mapHidden = phone && v !== 'map';
+  // A computer's table view: the table on the left, the map small above what is open. The map
+  // is the same element in both views (it only changes cell), so it is never made again.
+  const docked = !phone && v === 'table';
 
   return (
     <CoverUrlsProvider rows={rows} loadedAt={loadedAt}>
@@ -251,7 +300,18 @@ function ListingsView(props: {
       ) : (
         <FilterBar rows={rows} shown={matching.length} />
       )}
-      <div className="relative flex min-h-0 flex-1 flex-col md:flex-row">
+      {/* From 768 px a grid of two columns, the right one 420 px. Map view: the map, and the
+          panel next to it. Table view: the table over both rows of the left column; on the
+          right the map in a row 320 px high, and the panel under it. */}
+      <div
+        className={cn(
+          'relative flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[minmax(0,1fr)_420px]',
+          docked ? 'md:grid-rows-[320px_minmax(0,1fr)]' : 'md:grid-rows-[minmax(0,1fr)]',
+        )}
+      >
+        {docked && (
+          <ListingsTable rows={visible} total={rows.length} outliers={outliers} dropped={dropped} />
+        )}
         {/* A hidden map keeps its size and its place, so it is as it was when it shows again.
             `isolate`: MapLibre's controls have a z-index, which must not lift them over the
             list that covers the map. */}
@@ -259,7 +319,8 @@ function ListingsView(props: {
           aria-label={en.map.label}
           inert={mapHidden || (phone && open)}
           className={cn(
-            'isolate flex flex-col overflow-hidden bg-muted max-md:absolute max-md:inset-0 md:min-h-0 md:flex-1',
+            'isolate flex flex-col overflow-hidden bg-muted max-md:absolute max-md:inset-0 md:row-start-1 md:min-h-0 md:min-w-0',
+            docked ? 'md:col-start-2 md:border-b md:border-l' : 'md:col-start-1',
             mapHidden && 'invisible',
           )}
         >
@@ -278,6 +339,8 @@ function ListingsView(props: {
                   onLocationClick={handleLocationClick}
                   zone={filters.zone}
                   onZone={(zone) => setFilters({ zone })}
+                  docked={docked}
+                  matchBounds={matchBounds}
                 />
               </MapArea>
             </div>
@@ -327,6 +390,7 @@ function ListingsView(props: {
           byId={byId}
           groupByKey={groupByKey}
           allGroupByKey={allGroupByKey}
+          tableView={docked}
         />
       </div>
     </CoverUrlsProvider>

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SORT, SORT_KEYS, sortListings } from './sort';
+import {
+  DEFAULT_SORT,
+  SORT_COLUMNS,
+  SORT_KEYS,
+  sortAfterClick,
+  sortListings,
+  sortParts,
+} from './sort';
 import { listing } from './testListing';
 
 const dated = (id: string, listed_date: string, extra: Parameters<typeof listing>[3] = {}) =>
@@ -94,6 +101,63 @@ describe('sortListings', () => {
     const rows = [dated('A', '2026-12-01'), dated('B', '2026-12-02')];
     for (const key of SORT_KEYS) {
       expect(sortListings(rows, key)).toHaveLength(2);
+    }
+  });
+});
+
+describe('sortParts', () => {
+  it('splits a key into its column and its direction', () => {
+    expect(sortParts('total_clp.asc')).toEqual({ column: 'total_clp', direction: 'asc' });
+    expect(sortParts('total_clp_per_m2.desc')).toEqual({
+      column: 'total_clp_per_m2',
+      direction: 'desc',
+    });
+  });
+
+  it('finds every key in a column that can be ordered by, twice each', () => {
+    for (const column of SORT_COLUMNS) {
+      const directions = SORT_KEYS.filter((key) => sortParts(key).column === column).map(
+        (key) => sortParts(key).direction,
+      );
+      expect([...directions].sort()).toEqual(['asc', 'desc']);
+    }
+    expect(SORT_KEYS).toHaveLength(SORT_COLUMNS.length * 2);
+  });
+});
+
+describe('sortAfterClick', () => {
+  it('starts another column with its first key: cheapest, largest, newest first', () => {
+    expect(sortAfterClick('listed_date.desc', 'total_clp')).toBe('total_clp.asc');
+    expect(sortAfterClick('listed_date.desc', 'total_clp_per_m2')).toBe('total_clp_per_m2.asc');
+    expect(sortAfterClick('listed_date.desc', 'area_m2')).toBe('area_m2.desc');
+    expect(sortAfterClick('total_clp.asc', 'listed_date')).toBe('listed_date.desc');
+  });
+
+  it('starts with the first key whatever the direction of the order it leaves', () => {
+    expect(sortAfterClick('total_clp.desc', 'area_m2')).toBe('area_m2.desc');
+    expect(sortAfterClick('area_m2.asc', 'total_clp')).toBe('total_clp.asc');
+  });
+
+  it('turns the current column round, and back again', () => {
+    expect(sortAfterClick('total_clp.asc', 'total_clp')).toBe('total_clp.desc');
+    expect(sortAfterClick('total_clp.desc', 'total_clp')).toBe('total_clp.asc');
+    expect(sortAfterClick('listed_date.desc', 'listed_date')).toBe('listed_date.asc');
+    expect(sortAfterClick('area_m2.desc', 'area_m2')).toBe('area_m2.asc');
+  });
+
+  it('does not take the price for the price per m²', () => {
+    // The two columns start with the same letters.
+    expect(sortAfterClick('total_clp_per_m2.asc', 'total_clp')).toBe('total_clp.asc');
+    expect(sortAfterClick('total_clp.asc', 'total_clp_per_m2')).toBe('total_clp_per_m2.asc');
+  });
+
+  it('always gives a key the results can be ordered by', () => {
+    for (const current of SORT_KEYS) {
+      for (const column of SORT_COLUMNS) {
+        const next = sortAfterClick(current, column);
+        expect(SORT_KEYS).toContain(next);
+        expect(sortParts(next).column).toBe(column);
+      }
     }
   });
 });

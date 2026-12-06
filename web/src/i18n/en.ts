@@ -19,6 +19,10 @@ export const en = {
   shell: {
     signedInAs: 'Signed in as',
     signOut: 'Sign out',
+    /** The choice of the header, from 768 px: the big map with the list, or the table. */
+    view: 'View',
+    viewMap: 'Map',
+    viewTable: 'Table',
     ufToday: 'UF today',
     usdToday: 'Dollar today',
     loadingListings: 'Loading listings…',
@@ -128,6 +132,23 @@ export const en = {
       zone: 'Zone drawn on the map',
     },
   },
+  /** The table view (from 768 px): the results as a table, next to the small map. */
+  table: {
+    label: 'Table of listings',
+    /** The headers, by the field each column shows. */
+    columns: {
+      total_clp: 'Price',
+      total_clp_per_m2: 'Price per m²',
+      bedrooms: 'Beds',
+      bathrooms: 'Baths',
+      area_m2: 'Area',
+      furnished: 'Furnished',
+      listed_date: 'Listed',
+      title: 'Title',
+    },
+    yes: 'Yes',
+    no: 'No',
+  },
   /** The filters of the phone layout, in a sheet over the whole screen. */
   sheet: {
     /** The button that opens it: `Filters`, or `Filters (3)` with three in use. */
@@ -177,6 +198,9 @@ export const en = {
   },
   panel: {
     label: 'Listings',
+    /** The same column in the table view: under the small map, what was chosen in the table. */
+    selection: 'Selection',
+    selectHint: 'Select a listing to see it here.',
     results: 'Results',
     listing: 'Listing details',
     building: 'Listings at this location',

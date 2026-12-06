@@ -91,6 +91,22 @@ export function clampPage(requested: number, rowCount: number, pageSize: number)
   return Math.min(Math.max(1, Math.trunc(requested) || 1), last);
 }
 
+/**
+ * The page of the results to show, for the list and for the table alike: which one it is, of
+ * how many, where it starts among all the rows, and its rows.
+ */
+export function listPage<T>(allRows: readonly T[], requested: number) {
+  const pages = Math.max(1, Math.ceil(allRows.length / LIST_PAGE_SIZE));
+  const page = clampPage(requested, allRows.length, LIST_PAGE_SIZE);
+  const start = (page - 1) * LIST_PAGE_SIZE;
+  return { page, pages, start, rows: allRows.slice(start, start + LIST_PAGE_SIZE) };
+}
+
+/** The page that shows the row at `index` (from 0) of the results. */
+export function pageOfIndex(index: number): number {
+  return Math.floor(index / LIST_PAGE_SIZE) + 1;
+}
+
 /** While the search text is being typed, the address bar is rewritten only after this pause. */
 const TYPING_PAUSE_MS = 300;
 /** nuqs then writes the address a little later still (it batches its updates). */
@@ -136,6 +152,14 @@ export function useUrlState() {
     void setState({ p: page }, { history: 'push' });
   };
 
+  /**
+   * The table goes to the page of the listing that was just opened. It is part of opening it,
+   * so the entry is replaced: Back, or closing the panel, returns to the page before.
+   */
+  const followToPage = (page: number) => {
+    void setState({ p: page }, { history: 'replace' });
+  };
+
   // The filters as one object that stays the same while none of them changes (opening a listing
   // must not filter two thousand rows again). nuqs keeps the arrays it parsed or was given.
   const { q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, dmin, dmax, outl, zone } =
@@ -176,5 +200,15 @@ export function useUrlState() {
     void setState({ sort, p: null }, { history: 'replace' });
   };
 
-  return { ...state, filters, select, setView, setPage, setFilters, clearFilters, setSort };
+  return {
+    ...state,
+    filters,
+    select,
+    setView,
+    setPage,
+    followToPage,
+    setFilters,
+    clearFilters,
+    setSort,
+  };
 }

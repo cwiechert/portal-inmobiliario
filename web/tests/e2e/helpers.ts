@@ -59,6 +59,9 @@ export type TestWindow = {
       jumpTo(options: { center: [number, number]; zoom: number }): void;
       project(lngLat: [number, number]): { x: number; y: number };
       getCanvas(): HTMLCanvasElement;
+      getSource(id: string): {
+        getData(): Promise<{ features: Array<{ geometry: { coordinates: [number, number] } }> }>;
+      };
       queryRenderedFeatures(options: { layers: string[] }): Array<{
         properties: Record<string, unknown>;
         geometry: { coordinates: [number, number] };

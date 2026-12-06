@@ -1,3 +1,4 @@
+import { cn } from 'cn';
 import { useEffect, useMemo, useRef } from 'react';
 import { rowSelector } from '@/app/listKeyboard';
 import { clearRowHover } from '@/app/useRowHover';
@@ -26,6 +27,11 @@ type Props = {
   groupByKey: ReadonlyMap<string, LocationGroup>;
   /** The locations of every active listing. */
   allGroupByKey: ReadonlyMap<string, LocationGroup>;
+  /**
+   * True in the table view of a computer: the results are the table next to this column, so
+   * the column holds only what is open, under the small map.
+   */
+  tableView: boolean;
 };
 
 type Shown = 'results' | 'listing' | 'building';
@@ -72,10 +78,11 @@ function rowInSight(list: HTMLElement | null): HTMLElement | null {
  * The column next to the map. It shows the results; a selected listing (`?id=`) or building
  * (`?loc=`) covers them, and the list keeps its place underneath for when the panel closes.
  * On a phone the column is the list view (`?v=table`), in the place of the map, and a selected
- * listing or building covers the whole screen.
+ * listing or building covers the whole screen. In the table view of a computer the results are
+ * the table: the column, under the small map, shows what is open, or a hint.
  */
 export function SidePanel(props: Props) {
-  const { rows, total, outliers, dropped, byId, groupByKey, allGroupByKey } = props;
+  const { rows, total, outliers, dropped, byId, groupByKey, allGroupByKey, tableView } = props;
   const { id, loc, v, select } = useUrlState();
   const phone = useIsPhone();
   let shown: Shown = 'results';
@@ -116,6 +123,18 @@ export function SidePanel(props: Props) {
     const active = useUiStore.getState().activeRowId;
 
     if (shown === 'results') {
+      // The table view: its rows are next to this column and stayed in sight. Back on the row
+      // of the listing that was open; when that row is on another page, on the count.
+      if (tableView) {
+        const table = document.querySelector<HTMLElement>('[data-table]');
+        const row = rowIn(table, active);
+        if (row) {
+          focusRow(row);
+        } else {
+          table?.querySelector<HTMLElement>('[data-results-count]')?.focus({ preventScroll: true });
+        }
+        return;
+      }
       // The phone's map view has no list: back on the card that opened the panel. With no card
       // (a link opened the listing), on the button under the map that leads to the list.
       if (list.current?.closest('[hidden]')) {
@@ -138,8 +157,11 @@ export function SidePanel(props: Props) {
       }
       return;
     }
-    // A row under the pointer was hidden or removed without the pointer leaving it.
-    clearRowHover();
+    // A row under the pointer was hidden or removed without the pointer leaving it. The rows
+    // of the table stay where they are.
+    if (!tableView) {
+      clearRowHover();
+    }
     // From a listing back to its building: on that listing's row.
     const row = was === 'listing' ? rowIn(panel.current, active) : null;
     if (row) {
@@ -147,7 +169,7 @@ export function SidePanel(props: Props) {
     } else {
       panel.current?.focus({ preventScroll: true });
     }
-  }, [shown, id]);
+  }, [shown, id, tableView]);
 
   // The phone's list took the place of the map, and the button under the map that asked for it
   // went with the map: the focus goes to the list, on a row that shows (the list may be
@@ -184,18 +206,28 @@ export function SidePanel(props: Props) {
   return (
     // A section, not an aside: this is the main content, and it sits inside <main>.
     <section
-      aria-label={en.panel.label}
+      aria-label={tableView ? en.panel.selection : en.panel.label}
       hidden={offScreen}
-      className="flex min-h-0 flex-col bg-background max-md:absolute max-md:inset-0 md:w-[420px] md:shrink-0 md:border-l"
+      // From 768 px it is the right column of the shell's grid: next to the map, or under it.
+      className={cn(
+        'flex min-h-0 flex-col bg-background max-md:absolute max-md:inset-0 md:col-start-2 md:border-l',
+        tableView ? 'md:row-start-2' : 'md:row-start-1',
+      )}
     >
       <div ref={list} hidden={open} className="flex min-h-0 flex-1 flex-col">
-        <ResultsList
-          rows={rows}
-          total={total}
-          outliers={outliers}
-          dropped={dropped}
-          covered={open || offScreen}
-        />
+        {tableView ? (
+          <p className="m-auto px-6 text-center text-sm text-muted-foreground">
+            {en.panel.selectHint}
+          </p>
+        ) : (
+          <ResultsList
+            rows={rows}
+            total={total}
+            outliers={outliers}
+            dropped={dropped}
+            covered={open || offScreen}
+          />
+        )}
       </div>
       {open && (
         <section

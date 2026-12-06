@@ -6,13 +6,20 @@ import { useUiStore } from '@/state/uiStore';
 import { HIGHLIGHT_LAYERS, HIGHLIGHT_SOURCE, TOP_LOCATIONS_LAYER } from './layers';
 import { useLayerAdded } from './useLayerAdded';
 
-/** A selected marker closer than this to the edge of the map counts as out of view. */
+/**
+ * A selected marker closer than this to the edge of the map counts as out of view. The small
+ * map of the table view frames the listings with less room around them than that (24 px), so
+ * there only a marker at the very edge does.
+ */
 const VIEW_PADDING = 40;
+const DOCK_VIEW_PADDING = 12;
 
 type Props = {
   groupByKey: ReadonlyMap<string, LocationGroup>;
   /** The location of the open listing or building, or null. */
   selectedKey: string | null;
+  /** True while the map is the small one of the table view. */
+  docked: boolean;
 };
 
 /**
@@ -21,7 +28,7 @@ type Props = {
  * Hover never moves the map. Selecting pans it, without zooming, only when the marker is out of
  * view. On a phone nothing hovers: the marked location is the one that was tapped.
  */
-export function Highlight({ groupByKey, selectedKey }: Props) {
+export function Highlight({ groupByKey, selectedKey, docked }: Props) {
   const hoverKey = useUiStore((state) => state.hover.locKey ?? state.tapped);
   const data = useMemo(
     () => toHighlightCollection(groupByKey, hoverKey, selectedKey),
@@ -48,15 +55,16 @@ export function Highlight({ groupByKey, selectedKey }: Props) {
     }
     const point = map.project([lon, lat]);
     const { clientWidth: width, clientHeight: height } = map.getContainer();
+    const padding = docked ? DOCK_VIEW_PADDING : VIEW_PADDING;
     const inView =
-      point.x >= VIEW_PADDING &&
-      point.x <= width - VIEW_PADDING &&
-      point.y >= VIEW_PADDING &&
-      point.y <= height - VIEW_PADDING;
+      point.x >= padding &&
+      point.x <= width - padding &&
+      point.y >= padding &&
+      point.y <= height - padding;
     if (!inView) {
       map.easeTo({ center: [lon, lat], duration: animationMs() });
     }
-  }, [map, selectedKey, lon, lat]);
+  }, [map, selectedKey, lon, lat, docked]);
 
   if (!markersAdded) {
     return null;

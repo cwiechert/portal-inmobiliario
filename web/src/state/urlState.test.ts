@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { clampPage, historyModeForSelection, serializeUrlState, urlParsers } from './urlState';
+import {
+  clampPage,
+  historyModeForSelection,
+  LIST_PAGE_SIZE,
+  listPage,
+  pageOfIndex,
+  serializeUrlState,
+  urlParsers,
+} from './urlState';
 
 describe('clampPage', () => {
   it('keeps the page between the first and the last', () => {
@@ -12,6 +20,46 @@ describe('clampPage', () => {
 
   it('shows page 1 when there are no rows', () => {
     expect(clampPage(5, 0, 100)).toBe(1);
+  });
+});
+
+describe('listPage', () => {
+  const rows = Array.from({ length: 250 }, (_, index) => index);
+
+  it('gives the rows of the page asked for, and where they start', () => {
+    expect(LIST_PAGE_SIZE).toBe(100);
+    const first = listPage(rows, 1);
+    expect(first).toMatchObject({ page: 1, pages: 3, start: 0 });
+    expect(first.rows).toEqual(rows.slice(0, 100));
+
+    const last = listPage(rows, 3);
+    expect(last).toMatchObject({ page: 3, pages: 3, start: 200 });
+    expect(last.rows).toEqual(rows.slice(200));
+  });
+
+  it('shows the last page for a page past the end, and the first for one before it', () => {
+    expect(listPage(rows, 99)).toMatchObject({ page: 3, start: 200 });
+    expect(listPage(rows, 0)).toMatchObject({ page: 1, start: 0 });
+  });
+
+  it('is one empty page when there are no rows', () => {
+    expect(listPage([], 4)).toEqual({ page: 1, pages: 1, start: 0, rows: [] });
+  });
+});
+
+describe('pageOfIndex', () => {
+  it('finds the page that shows a row of the results', () => {
+    expect(pageOfIndex(0)).toBe(1);
+    expect(pageOfIndex(99)).toBe(1);
+    expect(pageOfIndex(100)).toBe(2);
+    expect(pageOfIndex(273)).toBe(3);
+  });
+
+  it('agrees with the rows listPage gives', () => {
+    const rows = Array.from({ length: 250 }, (_, index) => index);
+    for (const index of [0, 99, 100, 199, 200, 249]) {
+      expect(listPage(rows, pageOfIndex(index)).rows).toContain(index);
+    }
   });
 });
 

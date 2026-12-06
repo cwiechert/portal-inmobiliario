@@ -537,6 +537,57 @@
 >       GitHub starts scheduled runs late on the hour and can drop them. It is now due at
 >       11:23 UTC (08:23 in Chile's summer time). If a run is missed again, the next step is
 >       a second time of day that does nothing when the day's run already wrote.
+> 20. **Milestone 12 as built (2026-12-06): the table view.** Where it settles or changes 4.7
+>     and 5.2:
+>     - **The switch.** [Map | Table] in the header band, from 768 px only (the phone keeps its
+>       own, between the map and the list). It writes `v` and adds a history entry.
+>     - **Layout.** From 768 px the shell under the filters is one grid of two columns, the
+>       right one 420 px. Map view: the map, and the panel next to it. Table view: the table
+>       over the whole left column; at the right the map in a row 320 px high and under it
+>       the panel, which holds only what is open (a listing, a building) or the hint "Select
+>       a listing to see it here." Its region is named "Selection" then. The analysis of
+>       milestone 14 goes in that place.
+>     - **One map.** The map is the same element in both views; only its grid cell changes,
+>       and MapLibre takes the new size by itself. `features/map/DockCamera.tsx` sets the
+>       camera once that `resize` has come. Turning small, it remembers where the big map was
+>       and frames every matching listing (`fitBounds`, 24 px around, no closer than zoom 15,
+>       no animation); it frames them again 200 ms after the matching listings change, and
+>       never on hover, selection, page or order. With no match it stays. Turning big, it
+>       goes back to where it was; a page that opened in the table view gets the first view
+>       of the big map. The small map has no controls to draw a zone and no caption (a zone
+>       that is set still filters and is still drawn), its popup is the text alone (no
+>       picture, no list of a building), its credits start folded behind their button, and
+>       opening a listing pans it only when the marker is within 12 px of an edge.
+>     - **The table** (`features/table/`, `@tanstack/react-table` 9.3.1). The same sorted
+>       array and the same page of 100 as the list, no virtualization (amendment 11), rows of
+>       36 px under a header that stays. Columns: Price (the total with its parts, as in a
+>       row of the list), Price per m², Beds, Baths, Area, Furnished, Listed (the list's
+>       short text) and Title with the New and Outlier tags. The title is left out below
+>       1280 px; narrower than about 1070 px the table scrolls sideways inside its box, never
+>       the page. The price change column waits for milestone 16 and the favourite's for 13.
+>     - **Order.** The headers of Price, Price per m², Area and Listed are buttons. A click
+>       on a column that is not the order takes its first key in `SORT_KEYS` (cheapest,
+>       largest, newest first); a click on the column of the order turns it round
+>       (`sortAfterClick` in `domain/sort.ts`). Only that header has `aria-sort`, and an
+>       arrow. The order is the URL's `sort`, shared with the list.
+>     - **Rows.** A row is a `tr` that can take the focus, with `data-row` in a `data-rows`
+>       box like the rows of the list, so the same arrow keys and the same single Tab stop
+>       apply; Enter and Space open it. This replaces the `role="grid"` with
+>       `aria-activedescendant` of 4.17, as amendment 14 did for the list. The open row has
+>       `aria-selected` and the copper edge; the one under the pointer, the wash, and its
+>       marker the price label.
+>     - **Following.** A listing opened from the small map, from an address or with Previous
+>       and Next may be on another page: the table goes there (`followToPage`, a replace)
+>       and brings its row into view. The pages still turn while a listing is open. Closing
+>       goes back over the entry that opening pushed, so it also returns to the page from
+>       before. When the panel closes, the focus returns to the row, or to the count when
+>       the row is on another page.
+>     - **Shared with the list.** `features/list/resultsParts.tsx` holds the count, the range
+>       of rows, the outliers line, the empty message and the rule that a new page starts at
+>       its top; `listPage` (`state/urlState.ts`) cuts the page for both.
+>     - **Checked.** `table.spec.ts` (7 tests): the switch and the camera, the order and
+>       `aria-sort`, the keyboard, hover and selection on the small map, following a listing
+>       to its page, the small map following the filters, and the widths.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

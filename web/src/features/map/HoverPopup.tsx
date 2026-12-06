@@ -18,6 +18,12 @@ const GROUP_ROWS = 5;
 type Props = {
   byId: ReadonlyMap<string, ListingRow>;
   groupByKey: ReadonlyMap<string, LocationGroup>;
+  /**
+   * True in the small map of the table view: the text alone, without the picture of a listing
+   * or the list of a building. That keeps the window low enough to fit above or below any
+   * marker of a box 320 px high, which is how MapLibre places it.
+   */
+  compact: boolean;
 };
 
 /**
@@ -25,7 +31,7 @@ type Props = {
  * listings of a building); hovering a row of the list only labels its marker, because the row
  * already shows the rest. No `anchor`: MapLibre picks the side that keeps it inside the map.
  */
-export function HoverPopup({ byId, groupByKey }: Props) {
+export function HoverPopup({ byId, groupByKey, compact }: Props) {
   const hover = useUiStore((state) => state.hover);
   const { current: map } = useMap();
   const group = hover.locKey === null ? undefined : groupByKey.get(hover.locKey);
@@ -60,9 +66,9 @@ export function HoverPopup({ byId, groupByKey }: Props) {
       {!fromMap ? (
         <RowLabel listing={hovered ?? only} count={members.length} />
       ) : members.length === 1 ? (
-        <ListingPreview listing={only} />
+        <ListingPreview listing={only} cover={!compact} />
       ) : (
-        <GroupPreview members={members} />
+        <GroupPreview members={members} rows={compact ? 0 : GROUP_ROWS} />
       )}
     </Popup>
   );
@@ -83,22 +89,27 @@ function RowLabel({ listing, count }: { listing: ListingRow; count: number }) {
   );
 }
 
-function ListingPreview({ listing }: { listing: ListingRow }) {
+/** The cover of a listing in its popup, asked for only once the pointer has rested on it. */
+function PreviewCover({ path }: { path: string | null }) {
   // The box is there from the start, so the popup does not change size when the picture comes.
   const [showCover, setShowCover] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setShowCover(true), COVER_DELAY_MS);
     return () => clearTimeout(timer);
   }, []);
+  return showCover ? (
+    <CoverImage path={path} alt="" className="h-[140px] w-full rounded-none" />
+  ) : (
+    <span aria-hidden="true" className="block h-[140px] w-full bg-muted" />
+  );
+}
+
+function ListingPreview({ listing, cover }: { listing: ListingRow; cover: boolean }) {
   const facts = factsLine(listing);
 
   return (
     <div className="flex w-56 flex-col text-sm">
-      {showCover ? (
-        <CoverImage path={listing.cover_path} alt="" className="h-[140px] w-full rounded-none" />
-      ) : (
-        <span aria-hidden="true" className="block h-[140px] w-full bg-muted" />
-      )}
+      {cover && <PreviewCover path={listing.cover_path} />}
       {/* As a row of the list: the price, with what it is made of under it here, the flat, then
           the title. */}
       <div className="flex flex-col gap-0.5 px-3 py-2.5">
@@ -116,11 +127,15 @@ function ListingPreview({ listing }: { listing: ListingRow }) {
   );
 }
 
-function GroupPreview({ members }: { members: readonly ListingRow[] }) {
+/**
+ * A building: how many listings, their prices from the lowest to the highest, and the cheapest
+ * `rows` of them.
+ */
+function GroupPreview({ members, rows }: { members: readonly ListingRow[]; rows: number }) {
   const prices = members.flatMap((member) => member.total_clp ?? []);
   const lowest = Math.min(...prices);
   const highest = Math.max(...prices);
-  const extra = members.length - GROUP_ROWS;
+  const extra = members.length - rows;
 
   return (
     <div className="flex w-60 flex-col gap-1 px-3 py-2.5 text-sm">
@@ -134,17 +149,19 @@ function GroupPreview({ members }: { members: readonly ListingRow[] }) {
             : en.map.priceRange(formatClp(lowest), formatClp(highest))}
         </p>
       )}
-      <ul className="mt-1 flex flex-col gap-1 border-t pt-2 tabular-nums">
-        {members.slice(0, GROUP_ROWS).map((member) => (
-          <li key={member.id} className="flex items-baseline justify-between gap-3">
-            <span className="font-semibold whitespace-nowrap">
-              {displayPrice(member).main ?? en.shell.missing}
-            </span>
-            <span className="truncate text-xs text-foreground-soft">{factsLine(member)}</span>
-          </li>
-        ))}
-      </ul>
-      {extra > 0 && (
+      {rows > 0 && (
+        <ul className="mt-1 flex flex-col gap-1 border-t pt-2 tabular-nums">
+          {members.slice(0, rows).map((member) => (
+            <li key={member.id} className="flex items-baseline justify-between gap-3">
+              <span className="font-semibold whitespace-nowrap">
+                {displayPrice(member).main ?? en.shell.missing}
+              </span>
+              <span className="truncate text-xs text-foreground-soft">{factsLine(member)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {rows > 0 && extra > 0 && (
         <p className="text-xs text-muted-foreground">{en.map.more(formatInteger(extra))}</p>
       )}
     </div>
