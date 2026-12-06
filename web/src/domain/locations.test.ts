@@ -45,9 +45,9 @@ describe('groupByLocation', () => {
 describe('toLocationCollection', () => {
   it('builds one point per group with count, median price per m² and label', () => {
     const rows = [
-      listing('A', -33.41, -70.56, { price_uf_per_m2: 0.3, price_clp: 900_000 }),
-      listing('B', -33.41, -70.56, { price_uf_per_m2: 0.5, price_clp: 1_200_000 }),
-      listing('C', -33.41, -70.56, { price_uf_per_m2: 0.7, price_clp: 700_000 }),
+      listing('A', -33.41, -70.56, { price_uf_per_m2: 0.3, total_clp: 900_000 }),
+      listing('B', -33.41, -70.56, { price_uf_per_m2: 0.5, total_clp: 1_200_000 }),
+      listing('C', -33.41, -70.56, { price_uf_per_m2: 0.7, total_clp: 700_000 }),
     ];
     const byId = new Map(rows.map((row) => [row.id, row]));
 
@@ -62,10 +62,27 @@ describe('toLocationCollection', () => {
     ]);
   });
 
+  it('labels a group with its lowest rent plus building fees', () => {
+    // A has the lower rent, and with its fees the higher price.
+    const rows = [
+      listing('A', -33.41, -70.56, {
+        price_clp: 700_000,
+        common_expenses_clp: 150_000,
+        total_clp: 850_000,
+      }),
+      listing('B', -33.41, -70.56, { price_clp: 800_000, total_clp: 800_000 }),
+    ];
+    const byId = new Map(rows.map((row) => [row.id, row]));
+
+    const [feature] = toLocationCollection(groupByLocation(rows), byId, label).features;
+
+    expect(feature?.properties.label).toBe('2x800000');
+  });
+
   it('leaves out the properties that have no value', () => {
     const rows = [
-      listing('A', -33.41, -70.56, { price_uf_per_m2: null, price_clp: null }),
-      listing('B', -33.41, -70.56, { price_uf_per_m2: null, price_clp: null }),
+      listing('A', -33.41, -70.56, { price_uf_per_m2: null, total_clp: null }),
+      listing('B', -33.41, -70.56, { price_uf_per_m2: null, total_clp: null }),
     ];
     const byId = new Map(rows.map((row) => [row.id, row]));
 
@@ -76,8 +93,8 @@ describe('toLocationCollection', () => {
 
   it('ignores members without a value when others have one', () => {
     const rows = [
-      listing('A', -33.41, -70.56, { price_uf_per_m2: null, price_clp: null }),
-      listing('B', -33.41, -70.56, { price_uf_per_m2: 0.6, price_clp: 800_000 }),
+      listing('A', -33.41, -70.56, { price_uf_per_m2: null, total_clp: null }),
+      listing('B', -33.41, -70.56, { price_uf_per_m2: 0.6, total_clp: 800_000 }),
     ];
     const byId = new Map(rows.map((row) => [row.id, row]));
 

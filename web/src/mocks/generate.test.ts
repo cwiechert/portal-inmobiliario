@@ -82,6 +82,73 @@ describe('mock data', () => {
     }
   });
 
+  it('gives about nine listings in ten building fees, in thousands, of 8% to 25% of the rent', () => {
+    const withFee = rows.filter((row) => row.common_expenses_clp !== null);
+    const share = withFee.length / rows.length;
+    expect(share).toBeGreaterThan(0.87);
+    expect(share).toBeLessThan(0.93);
+    for (const row of withFee) {
+      const fee = row.common_expenses_clp ?? 0;
+      const rent = row.price_clp ?? 0;
+      expect(fee % 1000).toBe(0);
+      expect(fee).toBeGreaterThanOrEqual(rent * 0.08);
+      expect(fee).toBeLessThanOrEqual(rent * 0.25);
+    }
+  });
+
+  it('adds the fees to the rent the way listings_v does', () => {
+    // The view divides before it rounds, so for the price per m² the rent is taken with its
+    // decimals. The total is the rounded rent plus the fee, to the peso: the rent and the fee
+    // shown under a price must add up to it.
+    const rate = { CLP: 1, CLF: MOCK_RATES.uf_clp ?? 0, USD: MOCK_RATES.usd_clp ?? 0 };
+    for (const row of rows) {
+      const rent = (row.price ?? 0) * rate[row.currency ?? 'CLP'];
+      const total = rent + (row.common_expenses_clp ?? 0);
+      expect(row.price_clp).toBe(Math.round(rent));
+      expect(row.total_clp).toBe((row.price_clp ?? 0) + (row.common_expenses_clp ?? 0));
+      expect(row.total_clp_per_m2).toBe(
+        row.area_m2 === null ? null : Math.round(total / row.area_m2),
+      );
+    }
+  });
+
+  it('leaves the total of a listing without fees at its rent', () => {
+    const rentOnly = rows.filter((row) => row.common_expenses_clp === null);
+    expect(rentOnly.length).toBeGreaterThan(0);
+    for (const row of rentOnly) {
+      expect(row.total_clp).toBe(row.price_clp);
+      expect(row.total_clp_per_m2).toBe(row.price_clp_per_m2);
+    }
+  });
+
+  it('draws the fees from numbers of their own: the listings the specs know are as before', () => {
+    // What the end-to-end specs read of these two listings. The fields from before the fees
+    // (place, rent, area) must stay as they were when anything is added to the generator.
+    expect(rows[60]).toMatchObject({
+      id: 'MOCK000061',
+      lat: -33.404826,
+      lon: -70.564239,
+      price: 940_000,
+      currency: 'CLP',
+      area_m2: 46,
+      price_clp_per_m2: 20_435,
+      common_expenses_clp: 173_000,
+      total_clp: 1_113_000,
+      total_clp_per_m2: 24_196,
+    });
+    expect(rows[6]).toMatchObject({
+      id: 'MOCK000007',
+      lat: -33.425876,
+      lon: -70.614559,
+      price: 730_000,
+      currency: 'CLP',
+      area_m2: 45,
+      common_expenses_clp: null,
+      total_clp: 730_000,
+      total_clp_per_m2: 16_222,
+    });
+  });
+
   it('has a listing that dropped and then rose', () => {
     const rose = rows.filter(
       (row) =>

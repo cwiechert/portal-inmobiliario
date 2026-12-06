@@ -40,6 +40,11 @@ export const ListingRowSchema = z.object({
   price_change_pct: z.number().nullable(),
   drop_from_peak_pct: z.number().nullable(),
   price_change_count: z.number().int(),
+  // The building fees ("gastos comunes") the listing's page states, when the view believes them
+  // (2% to 50% of the rent); the rent plus that fee, or the rent alone; and that total per m².
+  common_expenses_clp: z.number().int().nullable(),
+  total_clp: z.number().nullable(),
+  total_clp_per_m2: z.number().nullable(),
 });
 export type ListingRow = z.infer<typeof ListingRowSchema>;
 export const LISTING_COLUMNS = Object.keys(ListingRowSchema.shape).join(',');

@@ -39,6 +39,10 @@ export function listing(
     price_change_pct: null,
     drop_from_peak_pct: null,
     price_change_count: 0,
+    // No building fees: the total is the rent alone.
+    common_expenses_clp: null,
+    total_clp: 1_000_000,
+    total_clp_per_m2: 16_667,
     ...extra,
   };
 }

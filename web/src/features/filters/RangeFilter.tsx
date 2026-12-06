@@ -23,7 +23,7 @@ type EditorProps = {
   /** The bars over the slider, from `rangeBars`. */
   bars: readonly number[];
   onChange: (min: number | null, max: number | null) => void;
-  /** A line under the fields: what the range can never match. */
+  /** A line under the fields: what the range reads, or what it can never match. */
   note?: string | null;
   /** The id of that line, for whatever it describes. */
   noteId?: string;

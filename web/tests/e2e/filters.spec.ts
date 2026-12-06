@@ -14,10 +14,11 @@ import {
 } from './helpers.ts';
 
 // Mock mode: 1,180 active listings at 1,132 locations; 3 outliers, each alone at its location,
-// are hidden until asked for.
+// are hidden until asked for. A price is the rent plus the common expenses, which nine listings
+// in ten state.
 const ALL = '1.177 of 1.180 active listings';
 const BUILDING: [number, number] = [-70.614559, -33.425876];
-const BUILDING_KEY = '-33.425876,-70.614559'; // 18 listings, from $730.000 to $2.405.112
+const BUILDING_KEY = '-33.425876,-70.614559'; // 18 listings, from $730.000 to $2.935.645
 // A rectangle over the middle of the searched area; the building is outside it.
 const ZONE = '-33.385,-70.6~-33.385,-70.55~-33.425,-70.55~-33.425,-70.6';
 const ZONE_IN_URL = /^(-?\d+\.\d+,-?\d+\.\d+~){3}-?\d+\.\d+,-?\d+\.\d+$/;
@@ -63,52 +64,54 @@ test('each filter narrows the list and the map, and shows as a chip that removes
   await expect(count(page)).toHaveText('718 of 1.180 active listings');
   await expect.poll(() => features(page)).toBe(691);
 
-  // Price: a typed bound, then the slider with the keyboard (one step is $50.000).
+  // Price: a typed bound, then the slider with the keyboard (one step is $50.000). The track
+  // starts at $500.000, and no listing with two or three bedrooms costs less than $650.000.
   await bar(page).getByRole('button', { name: 'Price', exact: true }).click();
   const price = page.getByRole('dialog', { name: 'Price per month' });
   await price.getByLabel('To', { exact: true }).fill('2000000');
   await price.getByLabel('To', { exact: true }).press('Enter');
-  await expect(count(page)).toHaveText('543 of 1.180 active listings');
+  await expect(count(page)).toHaveText('401 of 1.180 active listings');
   await expect(price.getByLabel('To', { exact: true })).toHaveValue('2.000.000');
   const minimum = price.getByRole('slider', { name: 'Minimum: Price per month' });
   await minimum.focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
-  await expect(minimum).toHaveAttribute('aria-valuetext', '$600.000');
-  await expect(price.getByLabel('From', { exact: true })).toHaveValue('600.000');
+  await expect(minimum).toHaveAttribute('aria-valuetext', '$650.000');
+  await expect(price.getByLabel('From', { exact: true })).toHaveValue('650.000');
+  await expect(count(page)).toHaveText('401 of 1.180 active listings');
   await page.keyboard.press('Escape');
   await expect(price).toBeHidden();
 
   // Furnishing: a list with one choice.
   await bar(page).getByRole('combobox', { name: 'Furnishing' }).click();
   await page.getByRole('option', { name: 'Furnished', exact: true }).click();
-  await expect(count(page)).toHaveText('109 of 1.180 active listings');
+  await expect(count(page)).toHaveText('78 of 1.180 active listings');
 
   // Days on market: a range like the price. Its note counts the listings without a known
   // date among those the other filters keep.
   await bar(page).getByRole('button', { name: 'Days on market', exact: true }).click();
   const days = page.getByRole('dialog', { name: 'Days on market' });
-  await expect(days).toHaveAccessibleDescription('2 listings have no known date and never match.');
+  await expect(days).toHaveAccessibleDescription('1 listing has no known date and never matches.');
   await days.getByLabel('To', { exact: true }).fill('90');
   await days.getByLabel('To', { exact: true }).press('Enter');
-  await expect(count(page)).toHaveText('31 of 1.180 active listings');
+  await expect(count(page)).toHaveText('26 of 1.180 active listings');
   await page.keyboard.press('Escape');
   await expect(days).toBeHidden();
 
   await expect(chips(page)).toHaveText([
-    'Price: $600.000 to $2.000.000',
+    'Price: $650.000 to $2.000.000',
     'Bedrooms: 2, 3',
     'Furnished',
     'Up to 90 days on market',
   ]);
   await expect
     .poll(() => query(page))
-    .toEqual({ beds: '2,3', pmin: '600000', pmax: '2000000', furn: 'yes', dmax: '90' });
+    .toEqual({ beds: '2,3', pmin: '650000', pmax: '2000000', furn: 'yes', dmax: '90' });
 
   // A chip removes its filter, and the keyboard stays in the line of chips.
   await bar(page).getByRole('button', { name: 'Remove the filter: Furnished' }).click();
-  await expect(count(page)).toHaveText('138 of 1.180 active listings');
+  await expect(count(page)).toHaveText('100 of 1.180 active listings');
   await expect(
     bar(page).getByRole('button', { name: 'Remove the filter: Up to 90 days on market' }),
   ).toBeFocused();
@@ -132,7 +135,7 @@ test('a copied address opens the same view in another tab', async ({ page, conte
   await page.getByRole('option', { name: 'Price: low to high' }).click();
   await expect
     .poll(() => query(page))
-    .toEqual({ q: 'las condes', beds: '2', furn: 'no', sort: 'price_clp.asc' });
+    .toEqual({ q: 'las condes', beds: '2', furn: 'no', sort: 'total_clp.asc' });
   await whenIdle(page);
 
   const view = async (tab: Page) => ({
@@ -169,8 +172,9 @@ test('the order of the results is kept in the address and starts at the first pa
 
   await order.click();
   await page.getByRole('option', { name: 'Price: low to high' }).click();
-  await expect.poll(() => query(page)).toEqual({ sort: 'price_clp.asc' });
+  await expect.poll(() => query(page)).toEqual({ sort: 'total_clp.asc' });
   await expect(page.getByRole('navigation', { name: 'Pages' })).toContainText('Page 1 of 12');
+  // The first figure of a row is its price: the rent plus the common expenses.
   const prices = await rows(page).evaluateAll((items) =>
     items.map((item) =>
       Number(/\$([\d.]+)/.exec(item.textContent ?? '')?.[1]?.replaceAll('.', '')),
@@ -184,6 +188,98 @@ test('the order of the results is kept in the address and starts at the first pa
   await whenIdle(page);
   await expect(order).toHaveText('Price: low to high');
   expect(await rowIds(page)).toEqual(ids);
+});
+
+test('the order by price goes by the rent plus the common expenses', async ({ page }) => {
+  await openApp(page, '/?sort=total_clp.asc');
+  const panel = sidePanel(page);
+  await expect(panel.getByRole('combobox', { name: 'Order' })).toHaveText('Price: low to high');
+
+  // The three cheapest ask the same rent, UF 8,00: their common expenses put them in order.
+  // By the rent alone they would go by their ids, MOCK000263 first.
+  const ids = await rowIds(page);
+  expect(ids.slice(0, 3)).toEqual(['MOCK000373', 'MOCK000590', 'MOCK000263']);
+  await expect(rows(page).nth(0)).toContainText('$358.740 UF 8,00 + $27.000');
+  await expect(rows(page).nth(1)).toContainText('$366.740 UF 8,00 + $35.000');
+  await expect(rows(page).nth(2)).toContainText('$392.740 UF 8,00 + $61.000');
+
+  // A rent of $480.000 without common expenses comes before one of $410.000 with $75.000.
+  expect(ids.slice(6, 8)).toEqual(['MOCK000152', 'MOCK000111']);
+  await expect(rows(page).nth(6)).toContainText('$480.000 rent only');
+  await expect(rows(page).nth(7)).toContainText('$485.000 $410.000 + $75.000');
+
+  // The other way round the dearest comes first: a rent of $3.770.000 plus $550.000.
+  await panel.getByRole('combobox', { name: 'Order' }).click();
+  await page.getByRole('option', { name: 'Price: high to low' }).click();
+  await expect.poll(() => query(page)).toEqual({ sort: 'total_clp.desc' });
+  await expect(rows(page).first()).toContainText('$4.320.000 $3.770.000 + $550.000');
+  expect((await rowIds(page)).slice(0, 2)).toEqual(['MOCK000882', 'MOCK001119']);
+
+  // The price per m² is on that price as well: the lowest is a listing without common expenses.
+  await panel.getByRole('combobox', { name: 'Order' }).click();
+  await page.getByRole('option', { name: 'Price per m²: low to high' }).click();
+  await expect.poll(() => query(page)).toEqual({ sort: 'total_clp_per_m2.asc' });
+  await expect(rows(page).first()).toContainText('$880.000 rent only');
+  await expect(rows(page).first()).toContainText('$13.750/m²');
+  const perM2 = await rows(page).evaluateAll((items) =>
+    items.map((item) =>
+      Number(/\$([\d.]+)\/m²/.exec(item.textContent ?? '')?.[1]?.replaceAll('.', '')),
+    ),
+  );
+  expect(perM2).toHaveLength(100);
+  expect(perM2).toEqual([...perM2].sort((a, b) => a - b));
+});
+
+test('an address from before the common expenses, ordered by the rent, opens newest first', async ({
+  page,
+}) => {
+  // The orders by price were called `price_clp` then; the address has no such order now.
+  await openApp(page, '/?sort=price_clp.asc');
+  await expect(sidePanel(page).getByRole('combobox', { name: 'Order' })).toHaveText('Newest first');
+  await expect(count(page)).toHaveText(ALL);
+  expect((await rowIds(page))[0]).toBe('MOCK000118');
+  await expect(rows(page).first()).toContainText('Today');
+});
+
+test('the price and the price per m² are filtered on the rent plus the common expenses', async ({
+  page,
+}) => {
+  // MOCK000061: a rent of $940.000 and common expenses of $173.000 make $1.113.000, on 46 m².
+  // Its rent is under this limit; its price is over it.
+  await openApp(page, '/?q=mock000061&pmax=1000000');
+  await expect(count(page)).toHaveText('0 of 1.180 active listings');
+  await expect(chips(page)).toHaveText(['Text: mock000061', 'Price: up to $1.000.000']);
+
+  // Both ends count: from the limit its rent passes, up to its price to the peso.
+  await page.goto('/?q=mock000061&pmin=1000000&pmax=1113000');
+  await whenIdle(page);
+  await expect(count(page)).toHaveText('1 of 1.180 active listings');
+  await expect(rows(page)).toContainText('$1.113.000 $940.000 + $173.000');
+  await page.goto('/?q=mock000061&pmax=1112999');
+  await whenIdle(page);
+  await expect(count(page)).toHaveText('0 of 1.180 active listings');
+
+  // The price per m² the same: $20.435/m² on the rent, $24.196/m² on the price.
+  await page.goto('/?q=mock000061&ppmax=24000');
+  await whenIdle(page);
+  await expect(count(page)).toHaveText('0 of 1.180 active listings');
+  await page.goto('/?q=mock000061&ppmin=24000');
+  await whenIdle(page);
+  await expect(count(page)).toHaveText('1 of 1.180 active listings');
+  await expect(rows(page)).toContainText('$24.196/m²');
+
+  // Each of the two ranges says what it reads: written in its popover, and said with its name.
+  const priceNote = 'Rent plus common expenses, when the listing states them.';
+  await bar(page).getByRole('button', { name: 'Price', exact: true }).click();
+  const price = page.getByRole('dialog', { name: 'Price per month' });
+  await expect(price.getByText(priceNote)).toBeVisible();
+  await expect(price).toHaveAccessibleDescription(priceNote);
+  await page.keyboard.press('Escape');
+  await expect(price).toBeHidden();
+  await bar(page).getByRole('button', { name: 'Price/m²: from $24.000/m²', exact: true }).click();
+  const perM2 = page.getByRole('dialog', { name: 'Price per m²' });
+  await expect(perM2.getByText('On the rent plus common expenses.')).toBeVisible();
+  await expect(perM2).toHaveAccessibleDescription('On the rent plus common expenses.');
 });
 
 test('the search finds listings by words of the title or by id, and an empty result offers a way out', async ({
@@ -516,15 +612,13 @@ test('a building lists only its listings that match, and says how many do not', 
   await openApp(page, `/?loc=${BUILDING_KEY}&pmax=1000000`);
   const panel = sidePanel(page);
 
-  const matching = await rows(page).count();
-  expect(matching).toBeGreaterThan(0);
-  expect(matching).toBeLessThan(18);
-  await expect(panel.getByRole('heading', { level: 2 })).toHaveText(
-    `${matching} listings at this location`,
-  );
-  await expect(panel).toContainText(
-    `${18 - matching} more at this location do not match the current filters.`,
-  );
+  // Three of the 18 ask a rent of up to $1.000.000. One of them, MOCK000014, asks $940.000
+  // plus $177.000 of common expenses: its price is over the limit, and two are left.
+  await expect(panel.getByRole('heading', { level: 2 })).toHaveText('2 listings at this location');
+  expect(await rowIds(page)).toEqual(['MOCK000007', 'MOCK000010']);
+  await expect(rows(page).nth(0)).toContainText('$730.000 rent only');
+  await expect(rows(page).nth(1)).toContainText('$877.414 UF 18,00 + $131.000');
+  await expect(panel).toContainText('16 more at this location do not match the current filters.');
 
   // None of them is inside this zone.
   await page.goto(`/?loc=${BUILDING_KEY}&zone=${ZONE}`);

@@ -58,16 +58,39 @@ describe('applyFilters', () => {
 
   describe('ranges', () => {
     const rows = [
-      row('A', { price_clp: 900_000, area_m2: 40, price_clp_per_m2: 22_500 }),
-      row('B', { price_clp: 1_500_000, area_m2: 75, price_clp_per_m2: 20_000 }),
-      row('C', { price_clp: 2_400_000, area_m2: 150, price_clp_per_m2: 16_000 }),
-      row('D', { price_clp: null, area_m2: null, price_clp_per_m2: null }),
+      row('A', { total_clp: 900_000, area_m2: 40, total_clp_per_m2: 22_500 }),
+      row('B', { total_clp: 1_500_000, area_m2: 75, total_clp_per_m2: 20_000 }),
+      row('C', { total_clp: 2_400_000, area_m2: 150, total_clp_per_m2: 16_000 }),
+      row('D', { total_clp: null, area_m2: null, total_clp_per_m2: null }),
     ];
 
     it('includes both ends of the price', () => {
       expect(filtered(rows, { pmin: 900_000, pmax: 1_500_000 })).toBe('A B');
       expect(filtered(rows, { pmin: 1_500_001 })).toBe('C');
       expect(filtered(rows, { pmax: 899_999 })).toBe('');
+    });
+
+    it('reads the price as the rent plus the building fees, and the price per m² on it', () => {
+      // The rent of E is under a bound of $1.000.000; with its fees the price is over it.
+      const withFees = [
+        row('E', {
+          price_clp: 950_000,
+          common_expenses_clp: 120_000,
+          total_clp: 1_070_000,
+          price_clp_per_m2: 15_833,
+          total_clp_per_m2: 17_833,
+        }),
+        row('F', {
+          price_clp: 980_000,
+          total_clp: 980_000,
+          price_clp_per_m2: 16_333,
+          total_clp_per_m2: 16_333,
+        }),
+      ];
+      expect(filtered(withFees, { pmax: 1_000_000 })).toBe('F');
+      expect(filtered(withFees, { pmin: 1_000_000 })).toBe('E');
+      expect(filtered(withFees, { ppmax: 17_000 })).toBe('F');
+      expect(filtered(withFees, { ppmin: 17_000 })).toBe('E');
     });
 
     it('leaves out a listing without the value only once a bound is set', () => {
@@ -191,19 +214,19 @@ describe('applyFilters', () => {
 
   it('combines filters: a listing must pass them all', () => {
     const rows = [
-      row('A', { bedrooms: 2, furnished: true, price_clp: 1_200_000 }),
-      row('B', { bedrooms: 2, furnished: false, price_clp: 1_200_000 }),
-      row('C', { bedrooms: 3, furnished: true, price_clp: 1_200_000 }),
-      row('D', { bedrooms: 2, furnished: true, price_clp: 2_500_000 }),
+      row('A', { bedrooms: 2, furnished: true, total_clp: 1_200_000 }),
+      row('B', { bedrooms: 2, furnished: false, total_clp: 1_200_000 }),
+      row('C', { bedrooms: 3, furnished: true, total_clp: 1_200_000 }),
+      row('D', { bedrooms: 2, furnished: true, total_clp: 2_500_000 }),
     ];
     expect(filtered(rows, { beds: [2], furn: 'yes', pmax: 2_000_000 })).toBe('A');
   });
 
   it('can leave one control out, for the histogram behind its slider', () => {
     const rows = [
-      row('A', { bedrooms: 2, price_clp: 1_000_000 }),
-      row('B', { bedrooms: 2, price_clp: 3_000_000 }),
-      row('C', { bedrooms: 4, price_clp: 1_000_000 }),
+      row('A', { bedrooms: 2, total_clp: 1_000_000 }),
+      row('B', { bedrooms: 2, total_clp: 3_000_000 }),
+      row('C', { bedrooms: 4, total_clp: 1_000_000 }),
     ];
     const filters = { ...NO_FILTERS, beds: [2 as const], pmax: 2_000_000 };
     expect(ids(applyFilters(rows, filters))).toBe('A');
@@ -294,23 +317,23 @@ describe('rangeDomains', () => {
       row('A', {
         ...dated,
         area_m2: 40,
-        price_clp: 800_000,
-        price_clp_per_m2: 20_000,
+        total_clp: 800_000,
+        total_clp_per_m2: 20_000,
         days_on_market: 3,
       }),
       row('B', {
         ...dated,
         area_m2: 90,
-        price_clp: 1_900_000,
-        price_clp_per_m2: 21_111,
+        total_clp: 1_900_000,
+        total_clp_per_m2: 21_111,
         days_on_market: 45,
       }),
       // 19.356 m²: an outlier, which would stretch the track of the area out of use.
       row('C', {
         ...dated,
         area_m2: 19_356,
-        price_clp: 60_000_000,
-        price_clp_per_m2: 3_100,
+        total_clp: 60_000_000,
+        total_clp_per_m2: 3_100,
         days_on_market: 900,
       }),
     ];
@@ -323,7 +346,7 @@ describe('rangeDomains', () => {
   });
 
   it('has no slider for a column without values', () => {
-    const rows = [row('A', { area_m2: null, price_clp_per_m2: null })];
+    const rows = [row('A', { area_m2: null, total_clp_per_m2: null })];
     expect(rangeDomains(rows)).toEqual({
       price: { min: 1_000_000, max: 1_050_000, step: 50_000 },
       area: null,

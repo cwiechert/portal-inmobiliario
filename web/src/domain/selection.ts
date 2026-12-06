@@ -17,13 +17,16 @@ export function selectedLocationKey(
   return listing ? locationKey(listing.lat, listing.lon) : null;
 }
 
-/** The listings of a location, cheapest first; those without a price in pesos go last. */
+/**
+ * The listings of a location, cheapest first by the rent plus the building fees; those without
+ * a price in pesos go last.
+ */
 export function membersByPrice(
   group: LocationGroup | undefined,
   byId: ReadonlyMap<string, ListingRow>,
 ): ListingRow[] {
   const members = (group?.ids ?? []).flatMap((id) => byId.get(id) ?? []);
-  const price = (row: ListingRow) => row.price_clp ?? Number.POSITIVE_INFINITY;
+  const price = (row: ListingRow) => row.total_clp ?? Number.POSITIVE_INFINITY;
   return members.sort((a, b) => price(a) - price(b) || (a.id < b.id ? -1 : 1));
 }
 

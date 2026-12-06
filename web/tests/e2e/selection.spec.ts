@@ -42,7 +42,9 @@ test('a marker opens its listing in the panel, with its details', async ({ page 
   await expect(panel.getByRole('heading', { level: 2 })).toHaveText(
     '1 bedroom apartment in Las Condes',
   );
-  await expect(panel).toContainText('$940.000 per month');
+  // The price is the rent plus the common expenses, with the two parts under it.
+  await expect(panel).toContainText('$1.113.000 per month');
+  await expect(panel).toContainText('Rent $940.000 + common expenses $173.000');
   await expect(panel).toContainText('274 of 1.177');
   await expect(panel.getByRole('img', { name: /^Cover picture of/ })).toBeVisible();
   const link = panel.getByRole('link', { name: 'Open on Portal Inmobiliario' });
@@ -61,8 +63,10 @@ test('a marker opens its listing in the panel, with its details', async ({ page 
 test('a listing published in UF shows the rate behind its price in pesos', async ({ page }) => {
   await openApp(page, '/?id=MOCK000001');
 
+  // UF 31,00 are $1.285.491 at that rate; the common expenses, $114.000, come on top.
   const panel = sidePanel(page);
-  await expect(panel).toContainText('$1.285.491 per month');
+  await expect(panel).toContainText('$1.399.491 per month');
+  await expect(panel).toContainText('Rent $1.285.491 + common expenses $114.000');
   await expect(panel).toContainText('Published at UF 31,00 \u00b7 UF of 04-12-2026: $41.467,45');
 });
 
@@ -78,7 +82,11 @@ test('a building opens its list, a row opens the listing, and Back returns to th
   const panel = sidePanel(page);
   await expect(panel.getByRole('heading', { level: 2 })).toHaveText('18 listings at this location');
   await expect(rows(page)).toHaveCount(18);
-  await expect(rows(page).first()).toContainText('$730.000'); // cheapest first
+  // Cheapest first, by the rent plus the common expenses. The first states none. The fourth
+  // asks a higher rent than the fifth, and less with the common expenses.
+  await expect(rows(page).first()).toContainText('$730.000 rent only');
+  await expect(rows(page).nth(3)).toContainText('$1.294.000 $1.160.000 + $134.000');
+  await expect(rows(page).nth(4)).toContainText('$1.307.000 $1.140.000 + $167.000');
 
   await rows(page).nth(1).click();
   await expect(page).toHaveURL(new RegExp(`\\?loc=${BUILDING_KEY}&id=MOCK\\d+$`));

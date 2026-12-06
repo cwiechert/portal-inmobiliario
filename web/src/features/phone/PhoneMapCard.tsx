@@ -79,7 +79,10 @@ export function PhoneMapCard({ group, members, onOpen, onHide }: Props) {
   );
 }
 
-/** The same three lines as a row of the list: figures, the flat, then the title. */
+/**
+ * As a row of the list: the price, with what it is made of under it here, the flat, then the
+ * title.
+ */
 function One({ listing }: { listing: ListingRow }) {
   const facts = factsLine(listing);
   return (
@@ -87,12 +90,12 @@ function One({ listing }: { listing: ListingRow }) {
       <CoverImage path={listing.cover_path} alt="" className="h-[60px] w-20" />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-md font-semibold tracking-tight">
-          <PriceText listing={listing} layout="inline" />
+          <PriceText listing={listing} layout="stacked" />
         </span>
         <span className="truncate tabular-nums text-foreground-soft">
           {facts}
-          {facts !== '' && listing.price_clp_per_m2 !== null && ' · '}
-          {listing.price_clp_per_m2 !== null && formatPerM2(listing.price_clp_per_m2)}
+          {facts !== '' && listing.total_clp_per_m2 !== null && ' · '}
+          {listing.total_clp_per_m2 !== null && formatPerM2(listing.total_clp_per_m2)}
         </span>
         <span className="truncate text-xs text-muted-foreground">
           {listing.title ?? listing.id}
@@ -103,7 +106,7 @@ function One({ listing }: { listing: ListingRow }) {
 }
 
 function Several({ members }: { members: readonly ListingRow[] }) {
-  const prices = members.flatMap((member) => member.price_clp ?? []);
+  const prices = members.flatMap((member) => member.total_clp ?? []);
   const lowest = Math.min(...prices);
   const highest = Math.max(...prices);
   return (

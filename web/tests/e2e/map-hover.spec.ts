@@ -42,8 +42,13 @@ test('hovering a marker shows the listing and marks its row; leaving the map rem
 
   const marker = await markerPoint(page, SINGLE_KEY);
   await page.mouse.move(marker.x, marker.y);
-  await expect(popup).toContainText('$940.000');
-  await expect(popup).toContainText('1 bd \u00b7 2 ba \u00b7 46 m\u00b2');
+  // The price is the rent plus the common expenses; the two parts are on a line of their own.
+  await expect(popup).toContainText('$1.113.000');
+  await expect(popup.getByText('$940.000 + $173.000', { exact: true })).toHaveCSS(
+    'display',
+    'block',
+  );
+  await expect(popup).toContainText('1 bd \u00b7 2 ba \u00b7 46 m\u00b2 \u00b7 $24.196/m\u00b2');
   await expect(popup.locator('img')).toBeVisible(); // the cover arrives a moment later
   await expect(row).toHaveAttribute('data-hovered', 'true');
   await expect.poll(() => highlighted(page)).toEqual([`hover:${SINGLE_KEY}`]);
@@ -72,7 +77,10 @@ test('hovering a building lists its cheapest listings', async ({ page }) => {
 
   const popup = page.locator('.listing-popup');
   await expect(popup).toContainText('18 listings at this location');
-  await expect(popup).toContainText('$730.000 to $2.405.112');
+  // From the cheapest to the dearest, common expenses included.
+  await expect(popup).toContainText('$730.000 to $2.935.645');
+  await expect(popup.getByRole('listitem').first()).toContainText('$730.000');
+  await expect(popup.getByRole('listitem').nth(1)).toContainText('$877.414');
   await expect(popup.getByRole('listitem')).toHaveCount(5);
   await expect(popup).toContainText('+13 more');
   // Every row of the building that is on this page is marked.
@@ -90,8 +98,9 @@ test('hovering a row marks its marker and never moves the map', async ({ page })
   const popup = page.locator('.listing-popup');
   await sidePanel(page).locator('[data-row="MOCK000004"]').hover();
   await expect.poll(() => highlighted(page)).toEqual([`hover:${BUILDING_KEY}`]);
-  await expect(popup).toContainText('$1.202.556');
-  await expect(popup).toContainText('1 of 18 here');
+  // The label is the price alone, the rent (UF 29,00) plus the common expenses: its parts are
+  // in the row under the pointer.
+  await expect(popup).toHaveText('$1.477.556 \u00b7 1 of 18 here');
   expect(await center(page)).toEqual(before);
 
   // A row whose marker is off screen (two pages back): no label, and the map stays where it is.
@@ -222,7 +231,7 @@ test('the pretend mouse of the test hook hovers and clicks a marker', async ({ p
     (key) => (window as unknown as TestWindow).__test.hoverLocation(key),
     SINGLE_KEY,
   );
-  await expect(page.locator('.listing-popup')).toContainText('$940.000');
+  await expect(page.locator('.listing-popup')).toContainText('$1.113.000');
 
   await page.evaluate(
     (key) => (window as unknown as TestWindow).__test.clickLocation(key),

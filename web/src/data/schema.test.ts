@@ -35,6 +35,9 @@ const row = {
   price_change_pct: null,
   drop_from_peak_pct: null,
   price_change_count: 0,
+  common_expenses_clp: 166000,
+  total_clp: 2032035,
+  total_clp_per_m2: 29029,
 };
 
 describe('ListingRowSchema', () => {
@@ -50,6 +53,32 @@ describe('ListingRowSchema', () => {
       days_on_market: null,
     };
     expect(ListingRowSchema.safeParse(undated).success).toBe(true);
+  });
+
+  it('parses a listing without building fees: the total is the rent', () => {
+    const rentOnly = {
+      ...row,
+      common_expenses_clp: null,
+      total_clp: row.price_clp,
+      total_clp_per_m2: row.price_clp_per_m2,
+    };
+    expect(ListingRowSchema.parse(rentOnly)).toEqual(rentOnly);
+  });
+
+  it('parses a listing without a price in pesos or an area: no total either', () => {
+    const noRate = { ...row, price_clp: null, common_expenses_clp: null, total_clp: null };
+    expect(ListingRowSchema.safeParse(noRate).success).toBe(true);
+    expect(ListingRowSchema.safeParse({ ...row, total_clp_per_m2: null }).success).toBe(true);
+  });
+
+  it('rejects a row without the building fees or with fees that are not whole pesos', () => {
+    // A row of the view as it was before migration 008.
+    const { common_expenses_clp, total_clp, total_clp_per_m2, ...before008 } = row;
+    expect(ListingRowSchema.safeParse(before008).success).toBe(false);
+    expect(ListingRowSchema.safeParse({ ...row, common_expenses_clp: 166000.5 }).success).toBe(
+      false,
+    );
+    expect(ListingRowSchema.safeParse({ ...row, total_clp: '2032035' }).success).toBe(false);
   });
 
   it('rejects a malformed row', () => {

@@ -98,7 +98,7 @@ export function FilterBar({ rows, shown }: Props) {
           />
         </div>
 
-        {range('price', en.filters.price)}
+        {range('price', en.filters.price, en.filters.priceNote)}
 
         <div className="flex shrink-0 items-center gap-1.5">
           <span id={bedsLabel} className="text-xs text-muted-foreground">
@@ -143,7 +143,7 @@ export function FilterBar({ rows, shown }: Props) {
         />
 
         {range('area', en.filters.area)}
-        {range('ppm2', en.filters.ppm2Short)}
+        {range('ppm2', en.filters.ppm2Short, en.filters.ppm2Note)}
 
         <Choice
           label={en.filters.furnishing}

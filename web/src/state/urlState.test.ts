@@ -87,7 +87,7 @@ describe('filters in the URL', () => {
         { lat: -33.4, lon: -70.5 },
         { lat: -33.5, lon: -70.55 },
       ],
-      sort: 'price_clp.asc' as const,
+      sort: 'total_clp.asc' as const,
     };
     const search = serializeUrlState(view);
     expect(read(search)).toEqual(view);
@@ -131,6 +131,11 @@ describe('filters in the URL', () => {
     expect(urlParsers.dmax.parse('a week')).toBeNull();
     expect(urlParsers.sort.parse('id.asc')).toBeNull();
     expect(urlParsers.sort.defaultValue).toBe('listed_date.desc');
+    // The orders by price were named after the rent before the price took in the building
+    // fees: an address from then opens with the default order.
+    expect(urlParsers.sort.parse('price_clp.asc')).toBeNull();
+    expect(urlParsers.sort.parse('price_clp_per_m2.desc')).toBeNull();
+    expect(urlParsers.sort.parse('total_clp.asc')).toBe('total_clp.asc');
     expect(urlParsers.zone.parse('-33.4,-70.6~-33.4,-70.5')).toBeNull();
   });
 });

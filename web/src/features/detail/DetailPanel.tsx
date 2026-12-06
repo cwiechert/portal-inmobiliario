@@ -144,6 +144,14 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
             </span>{' '}
             <span className="text-muted-foreground">{en.listing.perMonth}</span>
           </p>
+          {/* What the price is made of. Nothing without a rate: it is the published rent. */}
+          {price.rent !== null && (
+            <p className="text-foreground-soft">
+              {price.fee !== null
+                ? en.listing.rentPlusFee(price.rent, price.fee)
+                : en.listing.noFeeStated}
+            </p>
+          )}
           {price.original !== null && (
             <p className="text-xs text-muted-foreground">
               {en.listing.publishedAt(price.original)}
@@ -244,7 +252,7 @@ function Facts({ listing }: { listing: ListingRow }) {
       <Fact label={facts.usefulArea}>{area(listing.useful_area_m2)}</Fact>
       <Fact label={facts.totalArea}>{area(listing.total_area_m2)}</Fact>
       <Fact label={facts.perM2}>
-        {listing.price_clp_per_m2 === null ? missing : formatPerM2(listing.price_clp_per_m2)}
+        {listing.total_clp_per_m2 === null ? missing : formatPerM2(listing.total_clp_per_m2)}
       </Fact>
       <Fact label={facts.daysOnMarket}>
         {listing.days_on_market === null

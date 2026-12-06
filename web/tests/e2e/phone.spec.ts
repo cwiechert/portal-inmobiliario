@@ -164,8 +164,13 @@ test('a tap on a marker shows its card, and the card opens the listing over the 
   await jumpTo(page, SINGLE, 17);
 
   await tapMarker(page, SINGLE_KEY);
-  await expect(card(page)).toContainText('$940.000');
-  await expect(card(page)).toContainText('1 bd · 2 ba · 46 m²');
+  // The price is the rent plus the common expenses; the two parts are on a line of their own.
+  await expect(card(page)).toContainText('$1.113.000');
+  await expect(card(page).getByText('$940.000 + $173.000', { exact: true })).toHaveCSS(
+    'display',
+    'block',
+  );
+  await expect(card(page)).toContainText('1 bd · 2 ba · 46 m² · $24.196/m²');
   // Nothing is open yet: the marker is only marked.
   await expect(details(page)).toHaveCount(0);
   await expect.poll(() => highlighted(page)).toEqual([`hover:${SINGLE_KEY}`]);
@@ -247,7 +252,8 @@ test("a building's card opens its list, and a listing opened there goes back to 
 
   await tapMarker(page, BUILDING_KEY);
   await expect(card(page)).toContainText('18 listings at this location');
-  await expect(card(page)).toContainText('$730.000 to $2.405.112');
+  // From the cheapest to the dearest, common expenses included.
+  await expect(card(page)).toContainText('$730.000 to $2.935.645');
   await card(page).locator('[data-map-card]').tap();
   await expect(page).toHaveURL(new RegExp(`\\?loc=${BUILDING_KEY}$`));
 
@@ -310,6 +316,42 @@ test('a row of the list opens the listing, and closing it returns to that row', 
   expect(await rowIds(page)).not.toContain(ids[0]);
 });
 
+test('a row shows the rent plus the common expenses on its three lines, and the listing says it in full', async ({
+  page,
+}) => {
+  await openApp(page, '/?v=table');
+  const row = (id: string) => sidePanel(page).locator(`[data-row="${id}"]`);
+
+  // As on a wide screen: the price, then the rent as it was published plus the common
+  // expenses, or that there are none.
+  await expect(row('MOCK000118')).toContainText('$1.377.024 UF 30,00 + $133.000');
+  await expect(row('MOCK000195')).toContainText('$1.279.000 $1.070.000 + $209.000');
+  await expect(row('MOCK000348')).toContainText('$3.470.000 rent only');
+  await expect(row('MOCK000017')).toContainText('$1.534.296 UF 37,00 · rent only');
+  // On a screen this narrow too, every row keeps its three lines: 81 px, the cover (60) with
+  // the row's padding (20) and its hairline.
+  const heights = await rows(page).evaluateAll((items) =>
+    items.map((item) => Math.round(item.getBoundingClientRect().height)),
+  );
+  expect(heights).toHaveLength(100);
+  expect(new Set(heights)).toEqual(new Set([81]));
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+
+  await row('MOCK000118').tap();
+  await expect(details(page)).toContainText('$1.377.024 per month');
+  await expect(details(page)).toContainText('Rent $1.244.024 + common expenses $133.000');
+  await expect(page).toHaveURL(/\?v=table&id=MOCK000118$/);
+  await details(page).getByRole('button', { name: 'Close' }).tap();
+  await expect(page).toHaveURL(/\?v=table$/);
+
+  await row('MOCK000348').tap();
+  await expect(details(page)).toContainText('$3.470.000 per month');
+  await expect(details(page)).toContainText(
+    'No common expenses stated: the price is the rent alone.',
+  );
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+});
+
 test('the filters open over the whole screen and act at once', async ({ page }) => {
   const errors = collectErrors(page);
   await openApp(page);
@@ -331,18 +373,23 @@ test('the filters open over the whole screen and act at once', async ({ page }) 
   const to = sheet(page).getByLabel('To', { exact: true }).first();
   await to.fill('2000000');
   await to.press('Enter');
-  await expect(show).toHaveText('Show 543 listings');
+  await expect(show).toHaveText('Show 401 listings');
   await expect(price).toHaveAttribute('aria-valuetext', '$2.000.000');
+  // The two ranges with a price say what the price is.
+  await expect(
+    sheet(page).getByText('Rent plus common expenses, when the listing states them.'),
+  ).toBeVisible();
+  await expect(sheet(page).getByText('On the rent plus common expenses.')).toBeVisible();
   await sheet(page)
     .getByRole('radiogroup', { name: 'Furnishing' })
     .getByRole('radio', { name: 'Furnished', exact: true })
     .tap();
-  await expect(show).toHaveText('Show 109 listings');
+  await expect(show).toHaveText('Show 78 listings');
   // The days on market are the last range of the sheet.
   const days = sheet(page).getByLabel('To', { exact: true }).last();
   await days.fill('90');
   await days.press('Enter');
-  await expect(show).toHaveText('Show 31 listings');
+  await expect(show).toHaveText('Show 26 listings');
   await expect
     .poll(() => query(page))
     .toEqual({ beds: '2,3', pmax: '2000000', furn: 'yes', dmax: '90' });
@@ -352,7 +399,7 @@ test('the filters open over the whole screen and act at once', async ({ page }) 
   await expect(sheet(page)).toBeHidden();
   await expect(filtersButton(page)).toHaveText('Filters (4)');
   await expect(mapRegion(page).getByRole('button', { name: 'See the list' })).toContainText(
-    '31 of 1.180 active listings',
+    '26 of 1.180 active listings',
   );
 
   // Everything set shows as set when the sheet opens again, and one button clears it.
@@ -442,7 +489,7 @@ test('a tap next to a marker counts as a tap on it', async ({ page }) => {
 
   // 20 px from its centre: off the dot and off the circle that takes a pointer, but a finger.
   await page.touchscreen.tap(marker.x + 20, marker.y);
-  await expect(card(page)).toContainText('$940.000');
+  await expect(card(page)).toContainText('$1.113.000');
   // Just beyond that reach (22 px) it is a tap on the map, which takes the card away. On the
   // other side of the marker: a second tap within 30 px of the first is a double tap, which
   // zooms the map and is no tap at all.
@@ -602,7 +649,8 @@ test('two thumbs that look like one knob: to the right the upper one goes', asyn
 });
 
 test('of two thumbs close together, the one nearest to the finger moves', async ({ page }) => {
-  await openApp(page, '/?pmin=1000000&pmax=1180000');
+  // $200.000 apart on a track that runs from $500.000 to $3.700.000.
+  await openApp(page, '/?pmin=1000000&pmax=1200000');
   await filtersButton(page).tap();
   await expect.poll(() => coversScreen(page, sheet(page))).toBe(true);
   const lower = sheet(page).getByRole('slider', { name: 'Minimum: Price per month' });
@@ -610,10 +658,10 @@ test('of two thumbs close together, the one nearest to the finger moves', async 
 
   // Each thumb takes a finger in a square of 46 px, and here they are closer than half of
   // that: at the centre of the lower thumb the finger is on the square of the upper one,
-  // which lies over it.
+  // which lies over it. Their discs (20 px) do not overlap: these are two knobs, not one.
   const low = await centreOfBox(lower);
   const high = await centreOfBox(upper);
-  expect(high.x - low.x).toBeGreaterThan(0);
+  expect(high.x - low.x).toBeGreaterThan(20);
   expect(high.x - low.x).toBeLessThan(23);
   const under = await page.evaluate(
     (at) => document.elementFromPoint(at.x, at.y)?.getAttribute('aria-label'),
@@ -624,14 +672,14 @@ test('of two thumbs close together, the one nearest to the finger moves', async 
   // The lower thumb is the one that goes left with the finger; the upper one stays.
   await drag(page, low, { x: low.x - 60, y: low.y });
   await expect.poll(() => Number(query(page).pmin)).toBeLessThan(1_000_000);
-  expect(query(page).pmax).toBe('1180000');
-  await expect(upper).toHaveAttribute('aria-valuetext', '$1.180.000');
+  expect(query(page).pmax).toBe('1200000');
+  await expect(upper).toHaveAttribute('aria-valuetext', '$1.200.000');
 
   // And a finger at the centre of the upper thumb takes that one.
   const before = query(page).pmin;
   const top = await centreOfBox(upper);
   await drag(page, top, { x: top.x + 60, y: top.y });
-  await expect.poll(() => Number(query(page).pmax)).toBeGreaterThan(1_180_000);
+  await expect.poll(() => Number(query(page).pmax)).toBeGreaterThan(1_200_000);
   expect(query(page).pmin).toBe(before);
 });
 

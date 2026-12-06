@@ -161,7 +161,7 @@ function Controls({ rows }: { rows: readonly ListingRow[] }) {
         />
       </Part>
 
-      {range('price')}
+      {range('price', en.filters.priceNote)}
 
       <Part>
         <p id={bedsLabel} className="font-semibold tracking-tight">
@@ -207,7 +207,7 @@ function Controls({ rows }: { rows: readonly ListingRow[] }) {
       </Part>
 
       {range('area')}
-      {range('ppm2')}
+      {range('ppm2', en.filters.ppm2Note)}
 
       <Part>
         <OneOf

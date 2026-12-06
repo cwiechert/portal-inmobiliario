@@ -21,9 +21,10 @@ type Props = {
 
 /**
  * One listing as a row of the results or of a building's list. The whole row is a button.
- * Figures first: the price and, at the right edge, the price per m², so both can be compared
- * down the list; then what the flat is and how long it has been listed; the portal's title last,
- * in the faint ink.
+ * Three lines. The price first (the rent plus the building fees), with what it is made of next
+ * to it in small type, so that line has nothing else. Then what the flat is and, at the right
+ * edge, the price per m², in one column down the list. The portal's title last, in the faint
+ * ink, with how long it has been listed and the tags at its right.
  * The hovered row carries the copper of its marker on its left edge.
  */
 export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
@@ -54,31 +55,27 @@ export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
       >
         <CoverImage path={listing.cover_path} alt="" lazy className="h-[60px] w-20" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex items-baseline justify-between gap-3">
-            <span className="text-md font-semibold tracking-tight">
-              <PriceText listing={listing} layout="inline" />
-            </span>
-            {listing.price_clp_per_m2 !== null && (
-              <span className="shrink-0 tabular-nums text-foreground-soft">
-                {formatPerM2(listing.price_clp_per_m2)}
-              </span>
-            )}
+          <span className="text-md font-semibold tracking-tight">
+            <PriceText listing={listing} layout="inline" />
           </span>
-          <span className="flex items-baseline justify-between gap-3 tabular-nums">
-            <span className="truncate text-foreground-soft">{factsLine(listing)}</span>
-            <span className="shrink-0 text-xs text-muted-foreground">{listedLine(listing)}</span>
+          <span className="flex items-baseline justify-between gap-3 tabular-nums text-foreground-soft">
+            <span className="truncate">{factsLine(listing)}</span>
+            {listing.total_clp_per_m2 !== null && (
+              <span className="shrink-0">{formatPerM2(listing.total_clp_per_m2)}</span>
+            )}
           </span>
           <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span className="truncate">{listing.title ?? listing.id}</span>
-            {(isNew(listing) || listing.furnished === true || outlier) && (
-              <span className="flex shrink-0 gap-1">
-                {isNew(listing) && <Badge variant="fresh">{en.listing.isNew}</Badge>}
-                {listing.furnished === true && (
-                  <Badge variant="furnished">{en.listing.furnished}</Badge>
-                )}
-                {outlier && <Badge variant="outline">{en.quality.badge}</Badge>}
-              </span>
-            )}
+            <span className="min-w-0 flex-1 truncate">{listing.title ?? listing.id}</span>
+            {/* The title takes what is left. With three tags on a narrow screen nothing is,
+                and then the listed text is cut too: the row never grows wider than the list. */}
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate tabular-nums">{listedLine(listing)}</span>
+              {isNew(listing) && <Badge variant="fresh">{en.listing.isNew}</Badge>}
+              {listing.furnished === true && (
+                <Badge variant="furnished">{en.listing.furnished}</Badge>
+              )}
+              {outlier && <Badge variant="outline">{en.quality.badge}</Badge>}
+            </span>
           </span>
         </span>
       </button>

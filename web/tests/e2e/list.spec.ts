@@ -9,7 +9,8 @@ import {
   whenIdle,
 } from './helpers.ts';
 
-// Mock mode: 1,180 active listings; 3 of them are outliers, hidden until asked for.
+// Mock mode: 1,180 active listings; 3 of them are outliers, hidden until asked for. Nine in ten
+// state their common expenses, which are part of the price.
 
 test('the list shows 100 listings per page and keeps the page in the URL', async ({ page }) => {
   const errors = collectErrors(page);
@@ -31,14 +32,14 @@ test('the list shows 100 listings per page and keeps the page in the URL', async
   );
   expect(overflow).toBe(0);
 
-  // The newest listing comes first. Prices are shown in pesos; a UF or dollar price keeps its
-  // published value next to it.
+  // The newest listing comes first. Its price is in pesos, the rent plus the common expenses;
+  // next to it the two parts, the rent as it was published (UF 30,00 are $1.244.024).
   const first = rows(page).first();
-  await expect(first).toContainText('Listed today');
-  await expect(first).toContainText('$1.244.024');
-  await expect(first).toContainText('UF 30,00');
+  await expect(first).toContainText('Today');
+  await expect(first).toContainText('$1.377.024 UF 30,00 + $133.000');
   await expect(first).toContainText('2 bd \u00b7 3 ba \u00b7 64 m\u00b2');
-  await expect(first).toContainText('$19.438/m\u00b2');
+  // On that price too: $1.377.024 over 64 square metres.
+  await expect(first).toContainText('$21.516/m\u00b2');
 
   await pager.getByRole('button', { name: 'Next' }).click();
   await expect(page).toHaveURL(/\?p=2$/);
@@ -51,6 +52,62 @@ test('the list shows 100 listings per page and keeps the page in the URL', async
   await page.goBack();
   await expect(pager.getByText('Page 1 of 12')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('a row and its panel show the rent plus the common expenses, or say there are none', async ({
+  page,
+}) => {
+  await openApp(page);
+  const panel = sidePanel(page);
+  const row = (id: string) => panel.locator(`[data-row="${id}"]`);
+
+  // The price, then what it is made of: the rent as it was published, in UF or in dollars,
+  // or in pesos, plus the common expenses.
+  await expect(row('MOCK000118')).toContainText('$1.377.024 UF 30,00 + $133.000');
+  await expect(row('MOCK000195')).toContainText('$1.279.000 $1.070.000 + $209.000');
+  await expect(row('MOCK000230')).toContainText('$1.235.710 US$1.100 + $107.000');
+  // In a row the two parts stay on the line of the price.
+  await expect(row('MOCK000195').getByText('$1.070.000 + $209.000', { exact: true })).toHaveCSS(
+    'display',
+    'inline',
+  );
+  // The price per square metre is on the same price: $1.279.000 over 66 of them.
+  await expect(row('MOCK000195')).toContainText('$19.379/m\u00b2');
+  // A listing that states no common expenses shows its rent, and says so.
+  await expect(row('MOCK000348')).toContainText('$3.470.000 rent only');
+  await expect(row('MOCK000348')).toContainText('$22.680/m\u00b2');
+  await expect(row('MOCK000017')).toContainText('$1.534.296 UF 37,00 \u00b7 rent only');
+
+  // With all that, every row keeps its three lines. 81 px: the cover (60), the row's padding
+  // (20) and its hairline (1). A fourth line, or a line that wraps, makes a row higher.
+  const heights = await rows(page).evaluateAll((items) =>
+    items.map((item) => Math.round(item.getBoundingClientRect().height)),
+  );
+  expect(heights).toHaveLength(100);
+  expect(new Set(heights)).toEqual(new Set([81]));
+
+  // The panel of a listing says it in full, under the price, and keeps the rate of the day.
+  await row('MOCK000118').click();
+  await expect(page).toHaveURL(/\?id=MOCK000118$/);
+  await expect(panel).toContainText('$1.377.024 per month');
+  await expect(panel).toContainText('Rent $1.244.024 + common expenses $133.000');
+  await expect(panel).toContainText('Published at UF 30,00 \u00b7 UF of 04-12-2026: $41.467,45');
+  await expect(panel.locator('dl')).toContainText('$21.516/m\u00b2');
+  await page.keyboard.press('Escape');
+
+  await row('MOCK000348').click();
+  await expect(page).toHaveURL(/\?id=MOCK000348$/);
+  await expect(panel).toContainText('$3.470.000 per month');
+  await expect(panel).toContainText('No common expenses stated: the price is the rent alone.');
+  await expect(panel).not.toContainText('+ common expenses');
+  await expect(panel.locator('dl')).toContainText('$22.680/m\u00b2');
+  await page.keyboard.press('Escape');
+
+  // A rent in UF without common expenses: both lines, one after the other.
+  await row('MOCK000017').click();
+  await expect(page).toHaveURL(/\?id=MOCK000017$/);
+  await expect(panel).toContainText('No common expenses stated: the price is the rent alone.');
+  await expect(panel).toContainText('Published at UF 37,00 \u00b7 UF of 04-12-2026: $41.467,45');
 });
 
 test('a page past the end shows the last page', async ({ page }) => {

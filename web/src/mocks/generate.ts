@@ -1,6 +1,7 @@
 // Synthetic data for mock mode and end-to-end tests. Nothing here comes from the real database.
 // The generator is seeded, so every run produces the same 1,200 listings. Derived columns follow
-// the formulas of listings_v (sql/migrations/003_views.sql), so the rows look like real ones.
+// the formulas of listings_v (sql/migrations/003_views.sql and 008_common_expenses.sql), so the
+// rows look like real ones.
 import type { Currency, ListingRow, Rates, SearchArea } from '@/data/schema';
 
 /** check-bundle.mjs fails a normal build that contains `41467.45`, this module's UF value. */
@@ -29,6 +30,10 @@ export const MOCK_LISTING_COUNT = 1200;
 export const MOCK_ID_PREFIX = 'MOCK';
 
 const SEED = 20261204;
+/** The building fees are drawn from numbers of their own (see `generateListings`). */
+const FEE_SEED = 20261205;
+/** Nine listings in ten state their building fees. */
+const WITH_FEE = 0.9;
 const DELISTED = 20;
 const UNDATED = 30;
 const CHANGED = 40;
@@ -97,6 +102,9 @@ function locationIndex(index: number): number {
 
 export function generateListings(): ListingRow[] {
   const random = makeRandom(SEED);
+  // The fees came after everything else: drawn from `random`, they would have moved every
+  // other field of every listing, and with them what the end-to-end tests expect.
+  const feeRandom = makeRandom(FEE_SEED);
   const today = MOCK_RATES.today_cl;
   const trackingStart = MOCK_RATES.tracking_start_date ?? today;
 
@@ -196,6 +204,16 @@ export function generateListings(): ListingRow[] {
     const areaM2 = useful ?? total;
     const prevClp = prevPrice === null ? null : toClp(prevPrice, currency);
 
+    // Building fees: a multiple of $1.000 between 8% and 25% of the rent. Both numbers are
+    // drawn for every listing, so a fee does not depend on which other listings have one.
+    const statesFee = feeRandom.chance(WITH_FEE);
+    const feeThousands = feeRandom.int(
+      Math.ceil((priceClp * 0.08) / 1000),
+      Math.floor((priceClp * 0.25) / 1000),
+    );
+    const fee = statesFee ? feeThousands * 1000 : null;
+    const totalClp = priceClp + (fee ?? 0);
+
     return {
       id,
       title:
@@ -231,6 +249,11 @@ export function generateListings(): ListingRow[] {
       price_change_pct: prevClp === null ? null : round(((priceClp - prevClp) / prevClp) * 100, 1),
       drop_from_peak_pct: round(((priceClp - peakClp) / peakClp) * 100, 1),
       price_change_count: changeCount,
+      common_expenses_clp: fee,
+      // The rent rounded, plus the fee: what the view's exact arithmetic gives. Rounding the
+      // sum of floats instead can land a peso higher (UF 50 is 2.073.372,4999999998 here).
+      total_clp: Math.round(priceClp) + (fee ?? 0),
+      total_clp_per_m2: areaM2 ? Math.round(totalClp / areaM2) : null,
     };
   });
 }

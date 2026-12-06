@@ -495,6 +495,48 @@
 >       that `urlsplit` refuses are cut by hand. A search area about a metre wide that still
 >       has more than 2,000 results stops the run with an error; before, it was halved for
 >       ever. A listing the portal no longer has is `PortalGone`, a kind of `PortalError`.
+> 19. **The building fees in the web app, and the schedule (2026-12-06).** Migration 008 is
+>     applied, and the fees of the listings already stored were read that day with the by-hand
+>     command of amendment 18.
+>     - **The price is the total.** `ListingRowSchema` ends with `common_expenses_clp`,
+>       `total_clp` and `total_clp_per_m2`. Wherever the app shows, filters, orders or labels
+>       a price it reads `total_clp`: rows, popups, the phone's card, the detail panel, the
+>       label under a marker, the price range of a building, the order inside a building, the
+>       Price filter (`pmin`, `pmax`) and the Price per m² filter (`ppmin`, `ppmax`, on
+>       `total_clp_per_m2`). The order keys are now `total_clp.asc`, `total_clp.desc`,
+>       `total_clp_per_m2.asc` and `total_clp_per_m2.desc`, in place of the `price_clp` ones
+>       this document names; an old address with one of those opens in the default order.
+>       What stays on the rent: the outlier rules (`quality.ts`, in UF; the fee has its own
+>       check in the view), the price history, and the UF median per m² kept for milestone 14.
+>     - **What is written next to a price** (`PriceText`): with a fee, the rent as published
+>       and the fee, `UF 45,00 + $166.000` or `$1.700.000 + $166.000`; without one, `rent only`
+>       (after the published UF or dollar rent, if any); nothing when there is no rate and the
+>       price is the published rent itself. The app cannot tell a page that states no fee
+>       from one that states junk, so it says only that the price is the rent. The detail
+>       panel says it in full under the price: "Rent $1.866.000 + common expenses $166.000",
+>       or "No common expenses stated: the price is the rent alone.", then the "Published at"
+>       line as before. The Price and the Price per m² filters carry a note saying what they
+>       measure.
+>     - **The row keeps three lines** (81 px, which the specs check): the price with its
+>       parts and nothing else; the facts with the price per m² at the right edge, still one
+>       column down the list; the title, with the listed text and the tags at its right. The
+>       listed text lost its first word for that ("Today", "12 days ago"). With three tags on
+>       a narrow screen the title has no room and the listed text is cut too; the row never
+>       grows wider than the list. The popup of one listing and the phone's card put the
+>       parts on a line of their own; the label over a marker for a hovered row is the price
+>       alone.
+>     - **Mock data.** Nine listings in ten have a fee, a multiple of $1.000 between 8% and
+>       25% of the rent, drawn from a random stream of its own so that no earlier field of any
+>       listing moved. The total is the rounded rent plus the fee, to the peso, as the view's
+>       exact arithmetic gives it.
+>     - **Known gap, for milestone 17:** in the phone's filter sheet the notes of the ranges
+>       (these two and the one of the days) are plain text after their fields; nothing ties
+>       them to the fields for a screen reader, as the popover's description does on a
+>       computer.
+>     - **Schedule.** The first scheduled "Daily sync", set for 11:00 UTC, never started;
+>       GitHub starts scheduled runs late on the hour and can drop them. It is now due at
+>       11:23 UTC (08:23 in Chile's summer time). If a run is missed again, the next step is
+>       a second time of day that does nothing when the day's run already wrote.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

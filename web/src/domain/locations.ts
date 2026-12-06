@@ -49,7 +49,7 @@ export function groupByLocation(listings: readonly ListingRow[]): LocationGroup[
 
 /**
  * The GeoJSON the map draws: one point per group. `labelFor` turns the lowest price of a group
- * (in pesos) and its size into the text under the marker.
+ * (the rent plus the building fees, in pesos) and its size into the text under the marker.
  */
 export function toLocationCollection(
   groups: readonly LocationGroup[],
@@ -64,7 +64,7 @@ export function toLocationCollection(
     if (ppm2 !== null) {
       properties.ppm2 = ppm2;
     }
-    const prices = members.flatMap((row) => row.price_clp ?? []);
+    const prices = members.flatMap((row) => row.total_clp ?? []);
     if (prices.length > 0) {
       properties.label = labelFor(Math.min(...prices), group.ids.length);
     }

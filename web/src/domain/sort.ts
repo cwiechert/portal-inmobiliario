@@ -1,13 +1,14 @@
 // The order of the results. The key is `<column>.<direction>`, as it is written in the URL.
+// The price is the rent plus the building fees (`total_clp`), as everywhere a price is shown.
 import type { ListingRow } from '@/data/schema';
 
 export const SORT_KEYS = [
   'listed_date.desc',
   'listed_date.asc',
-  'price_clp.asc',
-  'price_clp.desc',
-  'price_clp_per_m2.asc',
-  'price_clp_per_m2.desc',
+  'total_clp.asc',
+  'total_clp.desc',
+  'total_clp_per_m2.asc',
+  'total_clp_per_m2.desc',
   'area_m2.desc',
   'area_m2.asc',
 ] as const;
@@ -16,7 +17,7 @@ export type SortKey = (typeof SORT_KEYS)[number];
 /** Newest first. */
 export const DEFAULT_SORT: SortKey = 'listed_date.desc';
 
-type Column = 'listed_date' | 'price_clp' | 'price_clp_per_m2' | 'area_m2';
+type Column = 'listed_date' | 'total_clp' | 'total_clp_per_m2' | 'area_m2';
 
 function sortValue(row: ListingRow, column: Column): number | string | null {
   if (column === 'listed_date') {

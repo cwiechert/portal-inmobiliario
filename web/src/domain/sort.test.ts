@@ -34,24 +34,47 @@ describe('sortListings', () => {
 
   it('sorts by price in both directions, without a price last', () => {
     const rows = [
-      listing('A', -33.4, -70.6, { price_clp: 2_000_000 }),
-      listing('B', -33.4, -70.6, { price_clp: null }),
-      listing('C', -33.4, -70.6, { price_clp: 900_000 }),
+      listing('A', -33.4, -70.6, { total_clp: 2_000_000 }),
+      listing('B', -33.4, -70.6, { price_clp: null, total_clp: null }),
+      listing('C', -33.4, -70.6, { total_clp: 900_000 }),
     ];
-    expect(ids(sortListings(rows, 'price_clp.asc'))).toBe('C A B');
-    expect(ids(sortListings(rows, 'price_clp.desc'))).toBe('A C B');
+    expect(ids(sortListings(rows, 'total_clp.asc'))).toBe('C A B');
+    expect(ids(sortListings(rows, 'total_clp.desc'))).toBe('A C B');
+  });
+
+  it('takes the price to be the rent plus the building fees', () => {
+    // A has the lower rent, and with its fees the higher price.
+    const rows = [
+      listing('A', -33.4, -70.6, {
+        price_clp: 1_000_000,
+        common_expenses_clp: 300_000,
+        total_clp: 1_300_000,
+      }),
+      listing('B', -33.4, -70.6, { price_clp: 1_200_000, total_clp: 1_200_000 }),
+    ];
+    expect(ids(sortListings(rows, 'total_clp.asc'))).toBe('B A');
+    expect(ids(sortListings(rows, 'total_clp.desc'))).toBe('A B');
   });
 
   it('sorts by price per m² and by area', () => {
     const rows = [
-      listing('A', -33.4, -70.6, { price_clp_per_m2: 20_000, area_m2: 50 }),
-      listing('B', -33.4, -70.6, { price_clp_per_m2: 12_000, area_m2: 120 }),
-      listing('C', -33.4, -70.6, { price_clp_per_m2: null, area_m2: null }),
+      listing('A', -33.4, -70.6, { total_clp_per_m2: 20_000, area_m2: 50 }),
+      listing('B', -33.4, -70.6, { total_clp_per_m2: 12_000, area_m2: 120 }),
+      listing('C', -33.4, -70.6, { total_clp_per_m2: null, area_m2: null }),
     ];
-    expect(ids(sortListings(rows, 'price_clp_per_m2.asc'))).toBe('B A C');
-    expect(ids(sortListings(rows, 'price_clp_per_m2.desc'))).toBe('A B C');
+    expect(ids(sortListings(rows, 'total_clp_per_m2.asc'))).toBe('B A C');
+    expect(ids(sortListings(rows, 'total_clp_per_m2.desc'))).toBe('A B C');
     expect(ids(sortListings(rows, 'area_m2.desc'))).toBe('B A C');
     expect(ids(sortListings(rows, 'area_m2.asc'))).toBe('A B C');
+  });
+
+  it('takes the price per m² on the rent plus the building fees too', () => {
+    const rows = [
+      listing('A', -33.4, -70.6, { price_clp_per_m2: 15_000, total_clp_per_m2: 19_000 }),
+      listing('B', -33.4, -70.6, { price_clp_per_m2: 17_000, total_clp_per_m2: 17_000 }),
+    ];
+    expect(ids(sortListings(rows, 'total_clp_per_m2.asc'))).toBe('B A');
+    expect(ids(sortListings(rows, 'total_clp_per_m2.desc'))).toBe('A B');
   });
 
   it('settles ties by id, in both directions', () => {

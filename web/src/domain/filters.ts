@@ -16,7 +16,7 @@ export const FURNISHED = ['yes', 'no'] as const;
 export type Filters = {
   /** Words that must all be in the title, or a listing id. */
   q: string;
-  /** Monthly price in pesos, both ends included. */
+  /** Monthly price in pesos (the rent plus the building fees), both ends included. */
   pmin: number | null;
   pmax: number | null;
   beds: readonly (typeof BEDS)[number][];
@@ -24,7 +24,7 @@ export type Filters = {
   /** Area in m². */
   amin: number | null;
   amax: number | null;
-  /** Pesos per m². */
+  /** That price per m², in pesos. */
   ppmin: number | null;
   ppmax: number | null;
   furn: (typeof FURNISHED)[number] | null;
@@ -74,9 +74,9 @@ export type FilterGroup = (typeof FILTER_GROUPS)[number];
  * are the ends of a slider that are not measured on the listings.
  */
 export const RANGES = {
-  price: { column: 'price_clp', min: 'pmin', max: 'pmax', step: 50_000, ends: null },
+  price: { column: 'total_clp', min: 'pmin', max: 'pmax', step: 50_000, ends: null },
   area: { column: 'area_m2', min: 'amin', max: 'amax', step: 5, ends: null },
-  ppm2: { column: 'price_clp_per_m2', min: 'ppmin', max: 'ppmax', step: 500, ends: null },
+  ppm2: { column: 'total_clp_per_m2', min: 'ppmin', max: 'ppmax', step: 500, ends: null },
   // Half of the listings are under a month old and a few are years old: measured ends would
   // leave less than a pixel per day. Three months keep every day within reach of the pointer;
   // a longer time is typed in the fields.

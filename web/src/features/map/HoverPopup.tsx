@@ -68,10 +68,11 @@ export function HoverPopup({ byId, groupByKey }: Props) {
   );
 }
 
+/** The price alone: what it is made of is in the row under the pointer. */
 function RowLabel({ listing, count }: { listing: ListingRow; count: number }) {
   return (
-    <p className="px-2.5 py-1.5 text-sm font-semibold tracking-tight whitespace-nowrap">
-      <PriceText listing={listing} layout="inline" />
+    <p className="px-2.5 py-1.5 text-sm font-semibold tracking-tight whitespace-nowrap tabular-nums">
+      {displayPrice(listing).main ?? en.shell.missing}
       {count > 1 && (
         <span className="text-xs font-normal tracking-normal text-muted-foreground">
           {' · '}
@@ -98,15 +99,16 @@ function ListingPreview({ listing }: { listing: ListingRow }) {
       ) : (
         <span aria-hidden="true" className="block h-[140px] w-full bg-muted" />
       )}
-      {/* The same three lines as a row of the list: figures, the flat, then the title. */}
+      {/* As a row of the list: the price, with what it is made of under it here, the flat, then
+          the title. */}
       <div className="flex flex-col gap-0.5 px-3 py-2.5">
         <p className="text-md font-semibold tracking-tight">
-          <PriceText listing={listing} layout="inline" />
+          <PriceText listing={listing} layout="stacked" />
         </p>
         <p className="tabular-nums text-foreground-soft">
           {facts}
-          {facts !== '' && listing.price_clp_per_m2 !== null && ' · '}
-          {listing.price_clp_per_m2 !== null && formatPerM2(listing.price_clp_per_m2)}
+          {facts !== '' && listing.total_clp_per_m2 !== null && ' · '}
+          {listing.total_clp_per_m2 !== null && formatPerM2(listing.total_clp_per_m2)}
         </p>
         <p className="truncate text-xs text-muted-foreground">{listing.title ?? listing.id}</p>
       </div>
@@ -115,7 +117,7 @@ function ListingPreview({ listing }: { listing: ListingRow }) {
 }
 
 function GroupPreview({ members }: { members: readonly ListingRow[] }) {
-  const prices = members.flatMap((member) => member.price_clp ?? []);
+  const prices = members.flatMap((member) => member.total_clp ?? []);
   const lowest = Math.min(...prices);
   const highest = Math.max(...prices);
   const extra = members.length - GROUP_ROWS;

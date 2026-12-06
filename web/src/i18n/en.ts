@@ -47,10 +47,10 @@ export const en = {
     sort: {
       'listed_date.desc': 'Newest first',
       'listed_date.asc': 'Oldest first',
-      'price_clp.asc': 'Price: low to high',
-      'price_clp.desc': 'Price: high to low',
-      'price_clp_per_m2.asc': 'Price per m²: low to high',
-      'price_clp_per_m2.desc': 'Price per m²: high to low',
+      'total_clp.asc': 'Price: low to high',
+      'total_clp.desc': 'Price: high to low',
+      'total_clp_per_m2.asc': 'Price per m²: low to high',
+      'total_clp_per_m2.desc': 'Price per m²: high to low',
       'area_m2.desc': 'Area: largest first',
       'area_m2.asc': 'Area: smallest first',
     },
@@ -70,6 +70,8 @@ export const en = {
     searchPlaceholder: 'Title or id',
     price: 'Price',
     priceTitle: 'Price per month',
+    /** Under the fields of the price range: what the price is. */
+    priceNote: 'Rent plus common expenses, when the listing states them.',
     bedsShort: 'Beds',
     /** The chips: `1` … `4`, and `5+` for the last. */
     bedsChip: (count: string, orMore: boolean) => (orMore ? `${count}+` : count),
@@ -81,6 +83,7 @@ export const en = {
     area: 'Area',
     ppm2: 'Price per m²',
     ppm2Short: 'Price/m²',
+    ppm2Note: 'On the rent plus common expenses.',
     furnishing: 'Furnishing',
     furnished: { yes: 'Furnished', no: 'Unfurnished' },
     days: 'Days on market',
@@ -197,16 +200,23 @@ export const en = {
   },
   listing: {
     perMonth: 'per month',
+    /** What the price is made of, under the price of an open listing. */
+    rentPlusFee: (rent: string, fee: string) => `Rent ${rent} + common expenses ${fee}`,
+    noFeeStated: 'No common expenses stated: the price is the rent alone.',
+    /** The same next to a price in small type: `UF 45,00 + $166.000`, or `rent only`. */
+    rentPlusFeeShort: (rent: string, fee: string) => `${rent} + ${fee}`,
+    rentOnly: 'rent only',
     publishedAt: (price: string) => `Published at ${price}`,
     rate: (unit: string, date: string, value: string) => `${unit} of ${date}: ${value}`,
     beds: (count: string) => `${count} bd`,
     baths: (count: string) => `${count} ba`,
     furnished: 'Furnished',
     isNew: 'New',
-    listedToday: 'Listed today',
-    listedDaysAgo: (days: string) => `Listed ${days} days ago`,
-    listedYesterday: 'Listed yesterday',
-    noListedDate: 'No listing date',
+    // Short: in a row they share the last line with the title and the tags.
+    listedToday: 'Today',
+    listedDaysAgo: (days: string) => `${days} days ago`,
+    listedYesterday: 'Yesterday',
+    noListedDate: 'No date',
     facts: {
       bedrooms: 'Bedrooms',
       bathrooms: 'Bathrooms',

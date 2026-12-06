@@ -17,6 +17,7 @@ const LOCATIONS = 1129;
 const BUILDING_OF_18: [number, number] = [-70.614559, -33.425876];
 const BUILDING_KEY = '-33.425876,-70.614559';
 const SINGLE: [number, number] = [-70.564239, -33.404826];
+const SINGLE_KEY = '-33.404826,-70.564239'; // MOCK000061
 
 /** Page coordinates of a point of the map. */
 async function screenPoint(page: Parameters<typeof whenIdle>[0], lngLat: [number, number]) {
@@ -114,6 +115,17 @@ async function drawnBy(page: Parameters<typeof whenIdle>[0], layer: string) {
   }, layer);
 }
 
+/** The price written under the marker of a location, or null when none is drawn there. */
+async function priceUnder(page: Parameters<typeof whenIdle>[0], locKey: string) {
+  return page.evaluate((key) => {
+    const { map } = (window as unknown as TestWindow).__test;
+    const drawn = map
+      .queryRenderedFeatures({ layers: ['loc-price'] })
+      .find(({ properties }) => properties.key === key);
+    return drawn ? String(drawn.properties.label) : null;
+  }, locKey);
+}
+
 test('clusters and markers are drawn with their labels', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/');
@@ -138,6 +150,13 @@ test('clusters and markers are drawn with their labels', async ({ page }) => {
   expect(await drawnBy(page, 'loc-circles')).toContain(BUILDING_KEY);
   expect(await drawnBy(page, 'loc-count')).toContain(BUILDING_KEY);
   expect(await drawnBy(page, 'loc-price')).not.toEqual([]);
+
+  // The price under a marker is the lowest one there, the rent plus the common expenses. In
+  // the building it is a listing that states none; the lone listing asks a rent of $940.000,
+  // which is $1.113.000 with them.
+  expect(await priceUnder(page, BUILDING_KEY)).toBe('from $730.000');
+  await jumpTo(page, SINGLE, 17);
+  expect(await priceUnder(page, SINGLE_KEY)).toBe('$1,1M');
   expect(errors).toEqual([]);
 });
 
