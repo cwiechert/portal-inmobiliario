@@ -11,8 +11,6 @@ import { isInside, type Zone } from './zone';
 export const BEDS = [1, 2, 3, 4, 5] as const;
 /** "At least" this many bathrooms. */
 export const BATHS = [1, 2, 3, 4] as const;
-/** Listed in the last so many days. */
-export const AGES = [3, 7, 30, 90] as const;
 export const FURNISHED = ['yes', 'no'] as const;
 
 export type Filters = {
@@ -30,7 +28,9 @@ export type Filters = {
   ppmin: number | null;
   ppmax: number | null;
   furn: (typeof FURNISHED)[number] | null;
-  age: (typeof AGES)[number] | null;
+  /** Days on the market, both ends included; a listing without a known date never matches. */
+  dmin: number | null;
+  dmax: number | null;
   /** True shows the outliers too (domain/quality.ts); they are hidden by default. */
   outl: boolean;
   /** The shape drawn on the map. */
@@ -48,7 +48,8 @@ export const NO_FILTERS: Filters = {
   ppmin: null,
   ppmax: null,
   furn: null,
-  age: null,
+  dmin: null,
+  dmax: null,
   outl: false,
   zone: null,
 };
@@ -62,19 +63,36 @@ export const FILTER_GROUPS = [
   'area',
   'ppm2',
   'furn',
-  'age',
+  'days',
   'outl',
   'zone',
 ] as const;
 export type FilterGroup = (typeof FILTER_GROUPS)[number];
 
-/** The three filters with a slider: the column they read, their URL keys and the slider's step. */
+/**
+ * The filters with a slider: the column they read, their URL keys and the slider's step. `ends`
+ * are the ends of a slider that are not measured on the listings.
+ */
 export const RANGES = {
-  price: { column: 'price_clp', min: 'pmin', max: 'pmax', step: 50_000 },
-  area: { column: 'area_m2', min: 'amin', max: 'amax', step: 5 },
-  ppm2: { column: 'price_clp_per_m2', min: 'ppmin', max: 'ppmax', step: 500 },
+  price: { column: 'price_clp', min: 'pmin', max: 'pmax', step: 50_000, ends: null },
+  area: { column: 'area_m2', min: 'amin', max: 'amax', step: 5, ends: null },
+  ppm2: { column: 'price_clp_per_m2', min: 'ppmin', max: 'ppmax', step: 500, ends: null },
+  // Half of the listings are under a month old and a few are years old: measured ends would
+  // leave less than a pixel per day. Three months keep every day within reach of the pointer;
+  // a longer time is typed in the fields.
+  days: { column: 'days_on_market', min: 'dmin', max: 'dmax', step: 1, ends: [0, 90] },
 } as const;
 export type RangeName = keyof typeof RANGES;
+
+/** A listing whose date is not known: it has no days on the market to filter by. */
+export function isUndated(row: Pick<ListingRow, 'listed_date_source' | 'days_on_market'>): boolean {
+  return row.listed_date_source === 'unknown' || row.days_on_market === null;
+}
+
+/** What a range reads from a listing; null when the listing does not have it. */
+function rangeValue(row: ListingRow, name: RangeName): number | null {
+  return name === 'days' && isUndated(row) ? null : row[RANGES[name].column];
+}
 
 type Check = (row: ListingRow) => boolean;
 
@@ -107,11 +125,11 @@ function checksFor(filters: Filters, skip?: FilterGroup): Check[] {
     const min = filters[range.min];
     const max = filters[range.max];
     if (min !== null || max !== null) {
-      checks.set(name, (row) => inRange(row[range.column], min, max));
+      checks.set(name, (row) => inRange(rangeValue(row, name), min, max));
     }
   }
 
-  const { beds, baths, furn, age, zone } = filters;
+  const { beds, baths, furn, zone } = filters;
   if (beds.length > 0) {
     const most = BEDS[BEDS.length - 1] as number;
     checks.set(
@@ -127,15 +145,6 @@ function checksFor(filters: Filters, skip?: FilterGroup): Check[] {
   if (furn !== null) {
     checks.set('furn', (row) => row.furnished === (furn === 'yes'));
   }
-  if (age !== null) {
-    checks.set(
-      'age',
-      (row) =>
-        row.listed_date_source !== 'unknown' &&
-        row.days_on_market !== null &&
-        row.days_on_market <= age,
-    );
-  }
   if (!filters.outl) {
     checks.set('outl', (row) => !isOutlier(row));
   }
@@ -147,11 +156,6 @@ function checksFor(filters: Filters, skip?: FilterGroup): Check[] {
     checks.delete(skip);
   }
   return [...checks.values()];
-}
-
-/** A listing whose age is not known: the "listed" filter never matches it. */
-export function isUndated(row: Pick<ListingRow, 'listed_date_source' | 'days_on_market'>): boolean {
-  return row.listed_date_source === 'unknown' || row.days_on_market === null;
 }
 
 /**
@@ -177,7 +181,7 @@ export function activeGroups(filters: Filters): FilterGroup[] {
     area: filters.amin !== null || filters.amax !== null,
     ppm2: filters.ppmin !== null || filters.ppmax !== null,
     furn: filters.furn !== null,
-    age: filters.age !== null,
+    days: filters.dmin !== null || filters.dmax !== null,
     outl: filters.outl,
     zone: filters.zone !== null,
   };
@@ -192,7 +196,7 @@ const CLEARED: Record<FilterGroup, Partial<Filters>> = {
   area: { amin: null, amax: null },
   ppm2: { ppmin: null, ppmax: null },
   furn: { furn: null },
-  age: { age: null },
+  days: { dmin: null, dmax: null },
   outl: { outl: false },
   zone: { zone: null },
 };
@@ -207,9 +211,9 @@ export function countOutliers(rows: readonly ListingRow[], filters: Filters): nu
   return applyFilters(rows, filters, 'outl').filter(isOutlier).length;
 }
 
-/** How many listings the "listed" filter can never match, among those the other filters keep. */
+/** How many listings the days range can never match, among those the other filters keep. */
 export function countUndated(rows: readonly ListingRow[], filters: Filters): number {
-  return applyFilters(rows, filters, 'age').filter(isUndated).length;
+  return applyFilters(rows, filters, 'days').filter(isUndated).length;
 }
 
 /** The two bounds of a range as a change of filters. */
@@ -225,13 +229,14 @@ export function rangeChange(
       return { amin: min, amax: max };
     case 'ppm2':
       return { ppmin: min, ppmax: max };
+    case 'days':
+      return { dmin: min, dmax: max };
   }
 }
 
-/** The values a slider works on: the column of every listing that has it. */
+/** The values a slider works on: what the range reads from every listing that has it. */
 export function rangeValues(rows: readonly ListingRow[], name: RangeName): number[] {
-  const { column } = RANGES[name];
-  return rows.flatMap((row) => row[column] ?? []);
+  return rows.flatMap((row) => rangeValue(row, name) ?? []);
 }
 
 export type RangeDomain = { min: number; max: number; step: number };
@@ -253,13 +258,26 @@ export function rangeDomain(values: readonly number[], step: number): RangeDomai
 }
 
 /**
- * The ends of the three sliders. They are measured on the listings that are not outliers,
- * whatever the filters say, so the sliders keep their scale while the filters change.
+ * The ends of the sliders. They are measured on the listings that are not outliers,
+ * whatever the filters say, so the sliders keep their scale while the filters change. A range
+ * with `ends` of its own takes those, as long as some listing has the value.
  */
 export function rangeDomains(rows: readonly ListingRow[]): Record<RangeName, RangeDomain | null> {
   const normal = rows.filter((row) => !isOutlier(row));
-  const domainOf = (name: RangeName) => rangeDomain(rangeValues(normal, name), RANGES[name].step);
-  return { price: domainOf('price'), area: domainOf('area'), ppm2: domainOf('ppm2') };
+  const domainOf = (name: RangeName): RangeDomain | null => {
+    const { step, ends } = RANGES[name];
+    const values = rangeValues(normal, name);
+    if (ends === null || values.length === 0) {
+      return rangeDomain(values, step);
+    }
+    return { min: ends[0], max: ends[1], step };
+  };
+  return {
+    price: domainOf('price'),
+    area: domainOf('area'),
+    ppm2: domainOf('ppm2'),
+    days: domainOf('days'),
+  };
 }
 
 /**

@@ -72,9 +72,9 @@ export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
             <span className="truncate">{listing.title ?? listing.id}</span>
             {(isNew(listing) || listing.furnished === true || outlier) && (
               <span className="flex shrink-0 gap-1">
-                {isNew(listing) && <Badge variant="outline">{en.listing.isNew}</Badge>}
+                {isNew(listing) && <Badge variant="fresh">{en.listing.isNew}</Badge>}
                 {listing.furnished === true && (
-                  <Badge variant="outline">{en.listing.furnished}</Badge>
+                  <Badge variant="furnished">{en.listing.furnished}</Badge>
                 )}
                 {outlier && <Badge variant="outline">{en.quality.badge}</Badge>}
               </span>

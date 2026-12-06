@@ -41,6 +41,34 @@ function focusRow(row: HTMLElement) {
 }
 
 /**
+ * The row that takes the focus when a list shows again as it was left: the one in the Tab
+ * order when it is in sight, otherwise the first row that is, or in a box too low for a whole
+ * row the first that shows at all. The list is not scrolled to the row, so the reader keeps
+ * their place.
+ */
+function rowInSight(list: HTMLElement | null): HTMLElement | null {
+  if (!list) {
+    return null;
+  }
+  // The list fills this box and scrolls inside it: the box is the part of the list that shows.
+  const frame = list.getBoundingClientRect();
+  const inSight = (row: HTMLElement) => {
+    const box = row.getBoundingClientRect();
+    return box.top >= frame.top && box.bottom <= frame.bottom;
+  };
+  const showsAtAll = (row: HTMLElement) => {
+    const box = row.getBoundingClientRect();
+    return box.bottom > frame.top && box.top < frame.bottom;
+  };
+  const tabStop = list.querySelector<HTMLElement>(TAB_STOP_ROW);
+  if (tabStop && inSight(tabStop)) {
+    return tabStop;
+  }
+  const rows = [...list.querySelectorAll<HTMLElement>('[data-row]')];
+  return rows.find(inSight) ?? rows.find(showsAtAll) ?? tabStop;
+}
+
+/**
  * The column next to the map. It shows the results; a selected listing (`?id=`) or building
  * (`?loc=`) covers them, and the list keeps its place underneath for when the panel closes.
  * On a phone the column is the list view (`?v=table`), in the place of the map, and a selected
@@ -122,8 +150,9 @@ export function SidePanel(props: Props) {
   }, [shown, id]);
 
   // The phone's list took the place of the map, and the button under the map that asked for it
-  // went with the map: the focus goes to the list. The "List" choice of the bar stays, and
-  // keeps it.
+  // went with the map: the focus goes to the list, on a row that shows (the list may be
+  // scrolled, or back at its top with the Tab order still on a row far down). The "List"
+  // choice of the bar stays, and keeps it.
   const wasOffScreen = useRef(offScreen);
   useEffect(() => {
     const was = wasOffScreen.current;
@@ -132,7 +161,7 @@ export function SidePanel(props: Props) {
     const lost = focused === null || focused === document.body || focused.closest('[inert]');
     if (phone && was && !offScreen && !open && lost) {
       const target =
-        list.current?.querySelector<HTMLElement>(TAB_STOP_ROW) ??
+        rowInSight(list.current) ??
         list.current?.querySelector<HTMLElement>('[data-results-count]');
       target?.focus({ preventScroll: true });
     }

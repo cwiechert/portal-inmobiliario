@@ -64,26 +64,34 @@ export function AppShell() {
   return (
     // The page itself never scrolls: the lists and the panels do, each in its own box.
     <div className="flex h-dvh flex-col">
-      {/* One line from 768 px. Narrower, the rates go below the name and the sign-out button. */}
+      {/* One line from 768 px. Narrower, the rates go below the name and the sign-out button.
+          The band is petrol: the keyboard focus is drawn in paper on it, since copper would
+          not show. */}
       <header
         inert={covered}
-        className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-0.5 border-b px-4 py-1 md:min-h-11 md:py-0"
+        className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-0.5 bg-primary px-4 py-1 text-primary-foreground [--ring:var(--paper)] md:min-h-11 md:py-0"
       >
         <h1 className="flex items-center gap-2 text-md font-semibold tracking-tight">
-          <MarkerDot />
+          <MarkerDot className="border-primary-foreground" />
           {en.app.name}
         </h1>
         <RatesLine />
         <div className="order-2 ml-auto flex items-center gap-3 text-xs md:order-3">
-          <span className="hidden text-muted-foreground lg:inline">
+          <span className="hidden text-primary-soft lg:inline">
             {en.shell.signedInAs} {session.email}
           </span>
-          <Button type="button" variant="outline" size="sm" onClick={handleSignOut}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleSignOut}
+            className="border-primary-foreground/40 bg-transparent hover:bg-primary-foreground/15 hover:text-primary-foreground"
+          >
             {en.shell.signOut}
           </Button>
         </div>
         {signOutError && (
-          <p role="alert" className="order-4 w-full pb-2 text-sm text-destructive">
+          <p role="alert" className="order-4 w-full pb-2 text-sm font-medium">
             {en.errors[signOutError]}
           </p>
         )}
@@ -99,14 +107,14 @@ function RatesLine() {
   const rates = useRates();
   // The line is there before the rates arrive, so nothing moves when they do.
   const value = (rate: number | null | undefined) => (
-    <span className="font-medium text-foreground-soft">
+    <span className="font-medium text-primary-foreground">
       {rate == null ? en.shell.missing : formatRate(rate)}
     </span>
   );
   const uf = rates.data?.uf_clp;
   const usd = rates.data?.usd_clp;
   return (
-    <p className="order-3 w-full text-xs tabular-nums text-muted-foreground md:order-2 md:w-auto">
+    <p className="order-3 w-full text-xs tabular-nums text-primary-soft md:order-2 md:w-auto">
       {en.shell.ufToday} {value(uf)} · {en.shell.usdToday} {value(usd)}
     </p>
   );

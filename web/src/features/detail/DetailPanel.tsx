@@ -152,9 +152,9 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
           )}
           {(isNew(listing) || listing.furnished === true || flags.length > 0) && (
             <p className="flex flex-wrap gap-1 pt-1">
-              {isNew(listing) && <Badge variant="outline">{en.listing.isNew}</Badge>}
+              {isNew(listing) && <Badge variant="fresh">{en.listing.isNew}</Badge>}
               {listing.furnished === true && (
-                <Badge variant="outline">{en.listing.furnished}</Badge>
+                <Badge variant="furnished">{en.listing.furnished}</Badge>
               )}
               {flags.length > 0 && <Badge variant="outline">{en.quality.badge}</Badge>}
             </p>
@@ -218,7 +218,7 @@ function NewTabLink({ href, children }: { href: string; children: string }) {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 rounded-sm font-medium text-foreground underline decoration-input underline-offset-[3px] hover:decoration-foreground max-md:min-h-11"
+      className="inline-flex items-center gap-1 rounded-sm font-medium text-primary underline decoration-primary/40 underline-offset-[3px] hover:decoration-primary max-md:min-h-11"
     >
       {children}
       <ExternalLink aria-hidden="true" className="size-3" />

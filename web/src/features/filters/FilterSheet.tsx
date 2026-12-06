@@ -7,7 +7,6 @@ import { Toggle } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { ListingRow } from '@/data/schema';
 import {
-  AGES,
   activeGroups,
   applyFilters,
   BATHS,
@@ -68,7 +67,7 @@ export function FilterSheet({ rows, shown }: Props) {
           type="button"
           variant="outline"
           data-active={inUse > 0 || undefined}
-          className="border-input tabular-nums data-active:border-foreground data-active:font-semibold"
+          className="border-input tabular-nums data-active:border-primary data-active:bg-primary-wash data-active:font-semibold data-active:text-primary data-active:hover:bg-primary/15"
         >
           <SlidersHorizontal aria-hidden="true" data-icon="inline-start" />
           {en.sheet.open(inUse === 0 ? null : formatInteger(inUse))}
@@ -120,12 +119,17 @@ function Controls({ rows }: { rows: readonly ListingRow[] }) {
   const bars = useMemo(() => {
     const barsOf = (name: RangeName) =>
       rangeBars(rangeValues(applyFilters(rows, filters, name), name), domains[name]);
-    return { price: barsOf('price'), area: barsOf('area'), ppm2: barsOf('ppm2') };
+    return {
+      price: barsOf('price'),
+      area: barsOf('area'),
+      ppm2: barsOf('ppm2'),
+      days: barsOf('days'),
+    };
   }, [rows, filters, domains]);
   const undated = useMemo(() => countUndated(rows, filters), [rows, filters]);
   const most = BEDS[BEDS.length - 1];
 
-  const range = (name: RangeName) => (
+  const range = (name: RangeName, note: string | null = null) => (
     <Part>
       <RangeEditor
         name={name}
@@ -134,6 +138,7 @@ function Controls({ rows }: { rows: readonly ListingRow[] }) {
         domain={domains[name]}
         bars={bars[name]}
         onChange={(min, max) => setFilters(rangeChange(name, min, max))}
+        note={note}
       />
     </Part>
   );
@@ -215,25 +220,7 @@ function Controls({ rows }: { rows: readonly ListingRow[] }) {
         />
       </Part>
 
-      <Part>
-        <OneOf
-          label={en.filters.listed}
-          value={filters.age === null ? null : String(filters.age)}
-          options={AGES.map((days) => ({
-            value: String(days),
-            label: en.sheet.days(formatInteger(days)),
-            name: en.filters.listedWithin(formatInteger(days)),
-          }))}
-          onChange={(value) =>
-            setFilters({ age: AGES.find((days) => String(days) === value) ?? null })
-          }
-        />
-        {undated > 0 && (
-          <p className="text-xs tabular-nums text-muted-foreground">
-            {en.filters.undated(formatInteger(undated))}
-          </p>
-        )}
-      </Part>
+      {range('days', undated > 0 ? en.filters.undated(formatInteger(undated)) : null)}
 
       <Part>
         <p className="font-semibold tracking-tight">{en.sheet.outliers}</p>

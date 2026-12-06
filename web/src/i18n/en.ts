@@ -83,8 +83,9 @@ export const en = {
     ppm2Short: 'Price/m²',
     furnishing: 'Furnishing',
     furnished: { yes: 'Furnished', no: 'Unfurnished' },
-    listed: 'Listed',
-    listedWithin: (days: string) => `Last ${days} days`,
+    days: 'Days on market',
+    /** A bound of that range: `1 day`, `30 days`. */
+    daysCount: (days: string) => counted(days, 'day', 'days'),
     any: 'Any',
     undated: (count: string) =>
       count === '1'
@@ -113,7 +114,13 @@ export const en = {
       range: (name: string, value: string) => `${name}: ${value}`,
       beds: (counts: string) => `Bedrooms: ${counts}`,
       baths: (count: string) => `Bathrooms: ${count}+`,
-      age: (days: string) => `Listed in the last ${days} days`,
+      /** `3 to 30 days on market`, `Up to 7 days on market`, `30 days or more on market`. */
+      days: {
+        between: (low: string, high: string) =>
+          `${low} to ${counted(high, 'day', 'days')} on market`,
+        upTo: (high: string) => `Up to ${counted(high, 'day', 'days')} on market`,
+        from: (low: string) => `${counted(low, 'day', 'days')} or more on market`,
+      },
       outliers: 'Outliers shown',
       zone: 'Zone drawn on the map',
     },
@@ -126,7 +133,6 @@ export const en = {
     search: 'Title or listing id',
     bedrooms: 'Bedrooms',
     bathrooms: 'Bathrooms',
-    days: (days: string) => `${days} days`,
     outliers: 'Outliers',
     outliersHint: 'Listings whose figures look wrong stay out of the results unless shown.',
     show: (count: string) => `Show ${counted(count, 'listing', 'listings')}`,

@@ -10,7 +10,7 @@ plus a private web app to explore them on a map.
 │   ├── scraper.py             search the portal and clean the listings
 │   ├── portal_client.py       requests to the portal: browser fingerprint, proxy, retries
 │   ├── database.py            tables, connection, sync and price history
-│   ├── listing_details.py     cover pictures and publication date
+│   ├── listing_details.py     cover pictures, publication date and building fees
 │   ├── exchange_rates.py      daily UF and dollar values
 │   ├── locations.py           zoning block of each listing
 │   └── paths.py               folders of this repository used by the code
@@ -80,6 +80,7 @@ Run them from any folder; paths are resolved from the repository.
 | `python scripts/import_geo_data.py` | Reload the zoning blocks and reassign every listing's block |
 | `python scripts/export_user_state.py` | Save favorites and notes to `backups/` |
 | `python -m portal_inmobiliario.exchange_rates` | Refresh the UF and dollar values only |
+| `python -m portal_inmobiliario.listing_details --common-expenses` | By hand: read the building fees of the active listings that have none stored (one page each) |
 
 Do not apply migrations while a pipeline run is in progress.
 

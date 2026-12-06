@@ -4,7 +4,8 @@ import { cn } from "cn"
 import { Slot } from "radix-ui"
 
 // From the shadcn registry, then adapted: a small tag with the app's radius, not a pill, and
-// an outline that can be seen on a hovered row.
+// an outline that can be seen on a hovered row. Two tags of a listing have a tint of their
+// own (design amendment 18): `fresh` for New and `furnished`.
 const badgeVariants = cva(
   "group/badge inline-flex h-[18px] w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-sm border border-transparent px-1.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none [&>svg]:size-3!",
   {
@@ -17,6 +18,9 @@ const badgeVariants = cva(
           "bg-destructive/10 text-destructive focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:focus-visible:ring-destructive/40 [a]:hover:bg-destructive/20",
         outline:
           "border-input text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground",
+        fresh: "border-tag-new-line bg-tag-new text-tag-new-foreground",
+        furnished:
+          "border-tag-furnished-line bg-tag-furnished text-tag-furnished-foreground",
         ghost:
           "hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50",
         link: "text-primary underline-offset-4 hover:underline",

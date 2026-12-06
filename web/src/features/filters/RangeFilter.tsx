@@ -23,9 +23,13 @@ type EditorProps = {
   /** The bars over the slider, from `rangeBars`. */
   bars: readonly number[];
   onChange: (min: number | null, max: number | null) => void;
+  /** A line under the fields: what the range can never match. */
+  note?: string | null;
+  /** The id of that line, for whatever it describes. */
+  noteId?: string;
 };
 
-type Props = Omit<EditorProps, 'bars'> & {
+type Props = Omit<EditorProps, 'bars' | 'noteId'> & {
   /** The text of the button in the bar. */
   label: string;
   /** The values of the listings every other filter keeps, read when the popover opens. */
@@ -38,14 +42,16 @@ export function rangeBars(values: readonly number[], domain: RangeDomain | null)
 }
 
 /**
- * One range of the bar (price, area, price per m²): a button that opens a slider over a small
- * histogram, with a field for each end. Dragging only moves the thumbs; the filter changes when
- * the thumb is let go, so the map and the list are not redrawn on every pixel.
+ * One range of the bar (price, area, price per m², days on market): a button that opens a slider
+ * over a small histogram, with a field for each end. Dragging only moves the thumbs; the filter
+ * changes when the thumb is let go, so the map and the list are not redrawn on every pixel.
  */
 export function RangeFilter(props: Props) {
-  const { name, label, min, max } = props;
+  const { name, label, min, max, note } = props;
   const active = min !== null || max !== null;
+  // The name starts with the text of the button, so asking for it by voice still finds it.
   const bounds = active ? en.filters.chips.range(label, rangeText(name, min, max)) : undefined;
+  const noteId = useId();
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -55,7 +61,7 @@ export function RangeFilter(props: Props) {
           size="sm"
           aria-label={bounds}
           data-active={active || undefined}
-          className="border-input data-active:border-foreground data-active:font-semibold"
+          className="border-input data-active:border-primary data-active:bg-primary-wash data-active:font-semibold data-active:text-primary data-active:hover:bg-primary/15"
         >
           {label}
           <ChevronDown
@@ -65,8 +71,14 @@ export function RangeFilter(props: Props) {
           />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" aria-label={titleOf(name)} className="w-72 gap-3 p-3">
-        <CountedOnce {...props} />
+      <PopoverContent
+        align="start"
+        aria-label={titleOf(name)}
+        // Said when the popover opens, after its name.
+        aria-describedby={note ? noteId : undefined}
+        className="w-72 gap-3 p-3"
+      >
+        <CountedOnce {...props} noteId={noteId} />
       </PopoverContent>
     </Popover>
   );
@@ -77,7 +89,7 @@ function titleOf(name: RangeName): string {
 }
 
 /** The inside of the popover: it exists only while the popover is open. */
-function CountedOnce({ values, ...props }: Props) {
+function CountedOnce({ values, ...props }: Props & { noteId: string }) {
   // Counted once: the other filters cannot change while the popover is open.
   const [bars] = useState(() => rangeBars(values(), props.domain));
   return <RangeEditor {...props} bars={bars} />;
@@ -87,7 +99,8 @@ function CountedOnce({ values, ...props }: Props) {
  * A range to edit: its bounds in words, the slider under its bars, and a field for each end. It
  * is the inside of the popover, and on a phone a part of the filter sheet.
  */
-export function RangeEditor({ name, min, max, domain, bars, onChange }: EditorProps) {
+export function RangeEditor(props: EditorProps) {
+  const { name, min, max, domain, bars, onChange, note, noteId } = props;
   const format = RANGE_FORMAT[name];
   const title = titleOf(name);
   // Where the thumbs are while one is being dragged, with the bounds the drag started from: once
@@ -151,8 +164,10 @@ export function RangeEditor({ name, min, max, domain, bars, onChange }: EditorPr
         <div className="flex flex-col gap-1.5 max-md:gap-0">
           <div aria-hidden="true" className="flex h-10 items-end gap-px px-[7px] max-md:px-2.5">
             {bars.map((count, index) => {
-              const middle = domain.min + (index + 0.5) * barWidth;
-              const chosen = middle >= thumbLow && middle <= thumbHigh;
+              // Chosen when the range reaches into the bar's slice, however little: a short
+              // range (up to 3 days) still paints the bar its listings are in.
+              const start = domain.min + index * barWidth;
+              const chosen = start <= thumbHigh && start + barWidth > thumbLow;
               return (
                 <span
                   // biome-ignore lint/suspicious/noArrayIndexKey: the bars are fixed slices of the track
@@ -212,6 +227,11 @@ export function RangeEditor({ name, min, max, domain, bars, onChange }: EditorPr
           {en.filters.reset}
         </Button>
       </div>
+      {note && (
+        <p id={noteId} className="text-xs tabular-nums text-muted-foreground">
+          {note}
+        </p>
+      )}
     </>
   );
 }

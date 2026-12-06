@@ -14,7 +14,7 @@ import {
   useQueryStates,
 } from 'nuqs';
 import { useMemo } from 'react';
-import { AGES, BATHS, BEDS, type Filters, FURNISHED, NO_FILTERS } from '@/domain/filters';
+import { BATHS, BEDS, type Filters, FURNISHED, NO_FILTERS } from '@/domain/filters';
 import { DEFAULT_SORT, SORT_KEYS, type SortKey } from '@/domain/sort';
 import { decodeZone, encodeZone, sameZone } from '@/domain/zone';
 
@@ -27,7 +27,7 @@ const parseAsKey = createParser({
   serialize: String,
 });
 
-/** A whole number from zero up, written in digits only: a bound of a price or an area. */
+/** A whole number from zero up, written in digits only: a bound of a range. */
 const parseAsAmount = createParser({
   parse: (value: string) => (/^\d{1,12}$/.test(value) ? Number(value) : null),
   serialize: String,
@@ -47,7 +47,8 @@ const filterParsers = {
   ppmin: parseAsAmount,
   ppmax: parseAsAmount,
   furn: parseAsStringLiteral(FURNISHED),
-  age: parseAsNumberLiteral(AGES),
+  dmin: parseAsAmount,
+  dmax: parseAsAmount,
   outl: parseAsBoolean.withDefault(NO_FILTERS.outl),
   zone: parseAsZone,
 };
@@ -137,10 +138,11 @@ export function useUrlState() {
 
   // The filters as one object that stays the same while none of them changes (opening a listing
   // must not filter two thousand rows again). nuqs keeps the arrays it parsed or was given.
-  const { q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, age, outl, zone } = state;
+  const { q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, dmin, dmax, outl, zone } =
+    state;
   const filters: Filters = useMemo(
-    () => ({ q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, age, outl, zone }),
-    [q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, age, outl, zone],
+    () => ({ q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, dmin, dmax, outl, zone }),
+    [q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, dmin, dmax, outl, zone],
   );
 
   /**

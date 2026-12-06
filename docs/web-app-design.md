@@ -424,6 +424,77 @@
 >       held and dragged); they belong with the accessibility pass of milestone 17 if the
 >       owner wants them. Not tested: the header while the listings load or fail, which the
 >       mock cannot produce.
+> 18. **Owner decisions on 2026-12-06, and what was built for them.** They change amendments 15,
+>     16 and 17 where they say otherwise.
+>     - **More colour (replaces "one colour" of amendment 15).** The owner found the look too
+>       plain and chose, from three options shown side by side, the one with a colour for the
+>       app itself. That colour is petrol (`--petrol` `#0f4c5c`, 9.5:1 on paper): the header is
+>       a petrol band with paper text (supporting text `--petrol-mist`, and the keyboard focus
+>       drawn in paper there, since copper does not show on it); `--primary` is petrol, so the
+>       main button, the chosen option of a toggle, and the range and the thumbs of a slider
+>       follow; a filter that is set has a petrol edge and text on a petrol tint
+>       (`--petrol-wash`), on its button and on its chip; links are petrol; on the map a
+>       marker nobody points at is petrol, and so are the ring and the count of a cluster;
+>       the bars of a histogram are petrol tints (`--chart-1` to `--chart-5`). Two tags have a
+>       tint of their own: New is mint (`Badge variant="fresh"`), Furnished is sky
+>       (`variant="furnished"`); the tag of an outlier stays an outline. Copper keeps its one
+>       meaning: the listing pointed at or open, and the keyboard focus. Prices and facts
+>       stay ink. The map still draws every marker in one colour; colouring them by price per
+>       m² is milestone 14.
+>     - **"Listed" is a range: days on market (replaces the `age` list of amendment 16 and
+>       of section 4.8).** URL keys `dmin` and `dmax`, both ends included, read from
+>       `days_on_market`. A listing without a known date never matches once a bound is set
+>       ("from 0 days" too) and is left out of the bars and of the slider; the note that
+>       counts those listings is a line under the fields, and describes the popover. The
+>       track runs from 0 to 90 days whatever the listings (`ends` in `RANGES`), not from the
+>       1st to the 99th percentile: half of the listings are under a month old and a few are
+>       years old, so measured ends left less than a pixel per day; a longer time is typed
+>       in the fields, and the last bar counts everything from there on. The chip is a
+>       sentence ("3 to 30 days on market", "Up to 7 days on market", "30 days or more on
+>       market"); the button of the bar is named label first ("Days on market: 3 days to 30
+>       days"). An old address with `age` opens without that filter. On a phone it is the
+>       fourth range of the sheet.
+>     - **Two thumbs close together.** A bar of a histogram is painted as chosen when the
+>       range reaches into its slice at all. When the discs of two thumbs overlap they look
+>       like one knob, and a thumb dragged over the other swaps places with it, so there the
+>       move decides: a thumb at its own end of the track leaves the move to the other one,
+>       and with both free a move to the right takes the upper thumb and one to the left the
+>       lower one. Thumbs that do not overlap go by the nearest centre (their squares for a
+>       pointer are wider than the discs and overlap sooner). The wait for a sideways move
+>       applies only where the slider lets the browser scroll (below 768 px).
+>     - **Zoom buttons on the phone's map: left out**, by the owner's decision (it was open
+>       in amendment 17).
+>     - **Covers.** `signCoverUrls` asks for its chunks of 500 at the same time. On a first
+>       visit the five requests ran one after another and took three seconds.
+>     - **Building fees ("gastos comunes").** The owner wants the rent shown with the
+>       building fees. They are not in the search results; each listing's page states them
+>       (79 of 80 pages read), always in pesos. `property_data.common_expenses_clp` holds the
+>       figure as stated, junk included, NULL when the page states none or was not read; it
+>       is written by `listing_details.py` on every visit whose page states one (before the
+>       pictures, so a picture that fails does not cost it), and is outside the content hash
+>       and the history. Migration 008 adds the column and gives `listings_v` three columns
+>       at the end: `common_expenses_clp` (the stored fee when it is between 2% and 50% of
+>       `price_clp`, else NULL: the pages read had fees of $100 and of $4.000.000), `total_clp`
+>       (`price_clp` plus that fee, or the rent alone) and `total_clp_per_m2`. The daily run
+>       visits only the listings that lack pictures, so the fees of the listings already
+>       stored are read once by hand:
+>       `python -m portal_inmobiliario.listing_details --common-expenses` (one page per active
+>       listing without a fee, a second apart; it can be stopped and started again). The
+>       migration goes in before the pipeline code that writes the column runs. In the web
+>       app, once the view has the columns: the price shown is the total with the rent and
+>       the fee next to it, the price filter, the order, the price per m² and the map's
+>       labels use the total, and a listing whose page states no fee shows the rent and says
+>       so.
+>     - **From the second review pass** (milestone 11 and the proxy client). Two phone specs
+>       went back in the history before the address was written (`toHaveURL` first, always).
+>       When the phone's list shows again the focus goes to a row in sight: the one in the
+>       Tab order if it is, else the first whole row, else the first that shows at all; the
+>       list is not scrolled. In an error text of the portal client the proxy's host is
+>       replaced by where it stands in curl's message ("over proxy HOST", "resolve proxy:
+>       HOST"), since curl writes the host in its own spelling, and the pieces of an address
+>       that `urlsplit` refuses are cut by hand. A search area about a metre wide that still
+>       has more than 2,000 results stops the run with an error; before, it was halved for
+>       ever. A listing the portal no longer has is `PortalGone`, a kind of `PortalError`.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

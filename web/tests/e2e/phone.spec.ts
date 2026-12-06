@@ -75,6 +75,15 @@ async function drag(page: Page, from: Point, to: Point, via?: Point) {
   await client.detach();
 }
 
+/** The middle of an element, where a finger takes it. */
+async function centreOfBox(locator: ReturnType<Page['locator']>): Promise<Point> {
+  const box = await locator.boundingBox();
+  if (!box) {
+    throw new Error('The element has no box');
+  }
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
 /** True when the element covers the whole screen. */
 async function coversScreen(page: Page, locator: ReturnType<Page['locator']>) {
   const box = await locator.boundingBox();
@@ -131,10 +140,14 @@ test('the map and the list show one at a time, and the page itself never scrolls
   await expect(rows(page)).toHaveCount(0);
   // The choice of the bar is still there, and keeps the focus when it brings the list.
   await view(page, 'List').tap();
+  await expect(page).toHaveURL(/\?v=table$/);
   await expect(rows(page)).toHaveCount(100);
   await expect(view(page, 'List')).toBeFocused();
   await view(page, 'Map').tap();
   await expect(rows(page)).toHaveCount(0);
+  // The screen changes at once and the address a moment later (an entry written less than
+  // 50 ms after the one before it waits): Back before that would leave from the list's entry.
+  await expect(page).toHaveURL(/\/$/);
 
   // Each change of view is a step of the history.
   await page.goBack();
@@ -181,9 +194,11 @@ test('a tap on a marker shows its card, and the card opens the listing over the 
   await expect(header(page)).not.toHaveAttribute('inert');
   await expect(inertAround(filtersButton(page))).toHaveCount(0);
 
-  // So does the Back button of the phone.
+  // So does the Back button of the phone. The listing is on screen before its entry is in the
+  // history: Back before that would leave the app.
   await open.tap();
   await expect(details(page)).toBeVisible();
+  await expect(page).toHaveURL(/\?id=MOCK000061$/);
   await page.goBack();
   await expect(details(page)).toBeHidden();
   await expect(card(page)).toBeVisible();
@@ -323,14 +338,14 @@ test('the filters open over the whole screen and act at once', async ({ page }) 
     .getByRole('radio', { name: 'Furnished', exact: true })
     .tap();
   await expect(show).toHaveText('Show 109 listings');
-  await sheet(page)
-    .getByRole('radiogroup', { name: 'Listed' })
-    .getByRole('radio', { name: 'Last 90 days' })
-    .tap();
+  // The days on market are the last range of the sheet.
+  const days = sheet(page).getByLabel('To', { exact: true }).last();
+  await days.fill('90');
+  await days.press('Enter');
   await expect(show).toHaveText('Show 31 listings');
   await expect
     .poll(() => query(page))
-    .toEqual({ beds: '2,3', pmax: '2000000', furn: 'yes', age: '90' });
+    .toEqual({ beds: '2,3', pmax: '2000000', furn: 'yes', dmax: '90' });
 
   // The button with the count closes the sheet on the map, which now holds those listings.
   await show.tap();
@@ -342,11 +357,10 @@ test('the filters open over the whole screen and act at once', async ({ page }) 
 
   // Everything set shows as set when the sheet opens again, and one button clears it.
   await filtersButton(page).tap();
+  await expect(days).toHaveValue('90');
   await expect(
-    sheet(page)
-      .getByRole('radiogroup', { name: 'Listed' })
-      .getByRole('radio', { name: 'Last 90 days' }),
-  ).toBeChecked();
+    sheet(page).getByRole('slider', { name: 'Maximum: Days on market' }),
+  ).toHaveAttribute('aria-valuetext', '90 days');
   await sheet(page).getByRole('button', { name: 'Show outliers' }).tap();
   await expect.poll(() => query(page).outl).toBe('true');
   await clear.tap();
@@ -429,8 +443,10 @@ test('a tap next to a marker counts as a tap on it', async ({ page }) => {
   // 20 px from its centre: off the dot and off the circle that takes a pointer, but a finger.
   await page.touchscreen.tap(marker.x + 20, marker.y);
   await expect(card(page)).toContainText('$940.000');
-  // Further than a fingertip is a tap on the map, which takes the card away.
-  await page.touchscreen.tap(marker.x + 60, marker.y - 60);
+  // Just beyond that reach (22 px) it is a tap on the map, which takes the card away. On the
+  // other side of the marker: a second tap within 30 px of the first is a double tap, which
+  // zooms the map and is no tap at all.
+  await page.touchscreen.tap(marker.x - 24, marker.y);
   await expect(card(page)).toHaveCount(0);
 });
 
@@ -497,15 +513,22 @@ test('in the filters a finger on the track of a slider scrolls, and only a thumb
   await expect(show).toHaveText('Show 1.177 listings');
   await scroller.evaluate((box) => box.scrollTo({ top: 0 }));
 
-  // So does a finger that lands on a thumb and goes up: the thumb stays where it is.
+  // So does a finger that lands on a thumb and goes up: the thumb stays where it is, the
+  // whole way. Where it ends says nothing (the slider puts it back when the browser takes the
+  // finger for a scroll), so every value it says on the way is kept.
   const thumb = sheet(page).getByRole('slider', { name: 'Minimum: Price per month' });
-  const centreOf = async () => {
-    const at = await thumb.boundingBox();
-    return { x: (at?.x ?? 0) + (at?.width ?? 0) / 2, y: (at?.y ?? 0) + (at?.height ?? 0) / 2 };
-  };
+  const centreOf = () => centreOfBox(thumb);
+  const said = await thumb.evaluateHandle((element) => {
+    const texts: string[] = [];
+    new MutationObserver(() => {
+      texts.push(element.getAttribute('aria-valuetext') ?? '');
+    }).observe(element, { attributes: true, attributeFilter: ['aria-valuetext'] });
+    return texts;
+  });
   const resting = await centreOf();
   await drag(page, resting, { x: resting.x, y: resting.y - 200 });
   await expect.poll(() => scroller.evaluate((box) => box.scrollTop)).toBeGreaterThan(100);
+  expect(await said.jsonValue()).toEqual([]);
   await expect(thumb).toHaveAttribute('aria-valuetext', 'No minimum');
   await expect(show).toHaveText('Show 1.177 listings');
   await scroller.evaluate((box) => box.scrollTo({ top: 0 }));
@@ -517,6 +540,11 @@ test('in the filters a finger on the track of a slider scrolls, and only a thumb
   await drag(page, again, { x: aside.x, y: aside.y - 200 }, aside);
   await expect.poll(() => scroller.evaluate((box) => box.scrollTop)).toBeGreaterThan(100);
   await expect(thumb).toHaveAttribute('aria-valuetext', 'No minimum');
+  // It moved, and it came back.
+  const moved = await said.jsonValue();
+  expect(moved.length).toBeGreaterThan(1);
+  expect(moved[0]).toMatch(/^\$[\d.]+$/);
+  expect(moved.at(-1)).toBe('No minimum');
   await expect(show).toHaveText('Show 1.177 listings');
   await scroller.evaluate((box) => box.scrollTo({ top: 0 }));
 
@@ -527,6 +555,259 @@ test('in the filters a finger on the track of a slider scrolls, and only a thumb
   await expect(show).not.toHaveText('Show 1.177 listings');
   // Nothing scrolled while the thumb moved.
   expect(await scroller.evaluate((box) => box.scrollTop)).toBe(0);
+});
+
+/** Opens the filters on the days range; the centre of its lower thumb, under the upper one. */
+async function stackedThumbs(page: Page, address: string): Promise<Point> {
+  await openApp(page, address);
+  await filtersButton(page).tap();
+  await expect.poll(() => coversScreen(page, sheet(page))).toBe(true);
+  const lower = sheet(page).getByRole('slider', { name: 'Minimum: Days on market' });
+  await lower.scrollIntoViewIfNeeded();
+  const low = await centreOfBox(lower);
+  const high = await centreOfBox(
+    sheet(page).getByRole('slider', { name: 'Maximum: Days on market' }),
+  );
+  // Closer than a thumb is wide (20 px): the two discs overlap and look like one knob.
+  expect(high.x - low.x).toBeGreaterThan(0);
+  expect(high.x - low.x).toBeLessThan(20);
+  return low;
+}
+
+test('two thumbs that look like one knob: one at its end leaves the move to the other', async ({
+  page,
+}) => {
+  // "Up to 3 days": the lower thumb is at its end of the track, where it could only go over
+  // the upper one and swap places with it. A finger on its centre that goes right raises
+  // the limit, and no minimum appears.
+  const low = await stackedThumbs(page, '/?dmax=3');
+  await drag(page, low, { x: low.x + 80, y: low.y });
+  await expect.poll(() => Number(query(page).dmax)).toBeGreaterThan(3);
+  expect(Object.keys(query(page))).toEqual(['dmax']);
+});
+
+test('two thumbs that look like one knob: to the left the lower one goes', async ({ page }) => {
+  const low = await stackedThumbs(page, '/?dmin=40&dmax=41');
+  await drag(page, low, { x: low.x - 60, y: low.y });
+  await expect.poll(() => Number(query(page).dmin)).toBeLessThan(40);
+  expect(query(page).dmax).toBe('41');
+});
+
+test('two thumbs that look like one knob: to the right the upper one goes', async ({ page }) => {
+  // From the same spot as to the left: the centre of the lower thumb.
+  const low = await stackedThumbs(page, '/?dmin=40&dmax=41');
+  await drag(page, low, { x: low.x + 60, y: low.y });
+  await expect.poll(() => Number(query(page).dmax)).toBeGreaterThan(41);
+  expect(query(page).dmin).toBe('40');
+});
+
+test('of two thumbs close together, the one nearest to the finger moves', async ({ page }) => {
+  await openApp(page, '/?pmin=1000000&pmax=1180000');
+  await filtersButton(page).tap();
+  await expect.poll(() => coversScreen(page, sheet(page))).toBe(true);
+  const lower = sheet(page).getByRole('slider', { name: 'Minimum: Price per month' });
+  const upper = sheet(page).getByRole('slider', { name: 'Maximum: Price per month' });
+
+  // Each thumb takes a finger in a square of 46 px, and here they are closer than half of
+  // that: at the centre of the lower thumb the finger is on the square of the upper one,
+  // which lies over it.
+  const low = await centreOfBox(lower);
+  const high = await centreOfBox(upper);
+  expect(high.x - low.x).toBeGreaterThan(0);
+  expect(high.x - low.x).toBeLessThan(23);
+  const under = await page.evaluate(
+    (at) => document.elementFromPoint(at.x, at.y)?.getAttribute('aria-label'),
+    low,
+  );
+  expect(under).toBe('Maximum: Price per month');
+
+  // The lower thumb is the one that goes left with the finger; the upper one stays.
+  await drag(page, low, { x: low.x - 60, y: low.y });
+  await expect.poll(() => Number(query(page).pmin)).toBeLessThan(1_000_000);
+  expect(query(page).pmax).toBe('1180000');
+  await expect(upper).toHaveAttribute('aria-valuetext', '$1.180.000');
+
+  // And a finger at the centre of the upper thumb takes that one.
+  const before = query(page).pmin;
+  const top = await centreOfBox(upper);
+  await drag(page, top, { x: top.x + 60, y: top.y });
+  await expect.poll(() => Number(query(page).pmax)).toBeGreaterThan(1_180_000);
+  expect(query(page).pmin).toBe(before);
+});
+
+test('from 768 px a finger that drifts down before it goes sideways still moves the thumb', async ({
+  page,
+}) => {
+  // A screen with touch at the width of the wide layout. The slider is in a popover there,
+  // which does not scroll: no move of the finger is the browser's, so none has to wait.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page);
+  await page
+    .getByRole('search', { name: 'Filters' })
+    .getByRole('button', { name: 'Price', exact: true })
+    .tap();
+  const price = page.getByRole('dialog', { name: 'Price per month' });
+  const thumb = price.getByRole('slider', { name: 'Minimum: Price per month' });
+  await expect(thumb).toHaveAttribute('aria-valuetext', 'No minimum');
+  // The popover grows into place.
+  await price.evaluate((box) => Promise.all(box.getAnimations().map((motion) => motion.finished)));
+
+  // 30 px down, then 25 px to the right: further down than sideways the whole way.
+  const start = await centreOfBox(thumb);
+  await drag(page, start, { x: start.x + 25, y: start.y + 30 }, { x: start.x, y: start.y + 30 });
+  await expect.poll(() => Object.keys(query(page))).toEqual(['pmin']);
+  await expect(thumb).not.toHaveAttribute('aria-valuetext', 'No minimum');
+});
+
+test('the list shows again with the focus on a row that is in sight', async ({ page }) => {
+  await openApp(page, '/?v=table');
+  const scroller = sidePanel(page).locator('[data-rows]').locator('xpath=..');
+  const toList = mapRegion(page).getByRole('button', { name: 'See the list' });
+  const ids = await rowIds(page);
+  /** How far the list is scrolled, its first row that shows whole, and the row with the focus. */
+  const inSight = () =>
+    scroller.evaluate((box) => {
+      const frame = box.getBoundingClientRect();
+      const whole = [...box.querySelectorAll<HTMLElement>('[data-row]')].filter((row) => {
+        const at = row.getBoundingClientRect();
+        return at.top >= frame.top && at.bottom <= frame.bottom;
+      });
+      return {
+        scrolled: box.scrollTop,
+        first: whole[0]?.dataset.row ?? null,
+        focused: (document.activeElement as HTMLElement | null)?.dataset.row ?? null,
+      };
+    });
+
+  // The row in the Tab order is in sight (the third, opened and closed): it gets the focus
+  // back, not the first row of the screen.
+  const third = sidePanel(page).locator(`[data-row="${ids[2]}"]`);
+  await third.tap();
+  await expect(page).toHaveURL(new RegExp(`\\?v=table&id=${ids[2]}$`));
+  await details(page).getByRole('button', { name: 'Close' }).tap();
+  await expect(third).toBeFocused();
+  await expect(page).toHaveURL(/\?v=table$/);
+  await view(page, 'Map').tap();
+  await expect(page).toHaveURL(/\/$/);
+  await toList.tap();
+  await expect(page).toHaveURL(/\?v=table$/);
+  await expect(third).toBeFocused();
+  expect((await inSight()).first).toBe(ids[0]);
+
+  // The list is left scrolled and shows again as it was: the row in the Tab order is far
+  // above the screen.
+  await scroller.evaluate((box) => box.scrollTo({ top: 485 }));
+  await view(page, 'Map').tap();
+  await expect(page).toHaveURL(/\/$/);
+  await toList.tap();
+  await expect(page).toHaveURL(/\?v=table$/);
+  await expect(sidePanel(page).locator('[data-row]:focus')).toHaveCount(1);
+  const left = await inSight();
+  expect(left.scrolled).toBe(485);
+  expect(left.first).not.toBe(ids[2]);
+  expect(left.focused).toBe(left.first);
+
+  // The rows change while the map shows, so the list is back at its top; the row in the Tab
+  // order, the one opened last, is forty rows down.
+  await scroller.evaluate((box) => box.scrollTo({ top: 0 }));
+  const far = sidePanel(page).locator(`[data-row="${ids[40]}"]`);
+  await far.tap();
+  await expect(page).toHaveURL(new RegExp(`\\?v=table&id=${ids[40]}$`));
+  await details(page).getByRole('button', { name: 'Close' }).tap();
+  await expect(far).toBeFocused();
+  await view(page, 'Map').tap();
+  await expect(page).toHaveURL(/\/$/);
+  await filtersButton(page).tap();
+  await sheet(page).getByRole('button', { name: 'Show outliers' }).tap();
+  await sheet(page)
+    .getByRole('button', { name: /^Show \d/ })
+    .tap();
+  await expect(sheet(page)).toBeHidden();
+  await toList.tap();
+  await expect.poll(() => query(page)).toEqual({ v: 'table', outl: 'true' });
+  await expect(rows(page).first()).toBeFocused();
+  // The row of before is still on this page, out of sight.
+  await expect(far).toHaveAttribute('tabindex', '-1');
+  expect((await inSight()).scrolled).toBe(0);
+});
+
+test('the days on market are a range of the filters, with a note on the listings without a date', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+  await filtersButton(page).tap();
+  await expect.poll(() => coversScreen(page, sheet(page))).toBe(true);
+  const show = sheet(page).getByRole('button', { name: /^Show \d/ });
+  const lower = sheet(page).getByRole('slider', { name: 'Minimum: Days on market' });
+  const upper = sheet(page).getByRole('slider', { name: 'Maximum: Days on market' });
+  const from = sheet(page).getByLabel('From', { exact: true }).last();
+  const to = sheet(page).getByLabel('To', { exact: true }).last();
+  const note = sheet(page).getByText(/no known date/);
+
+  // The section is the last of the ranges: its name, its slider, its fields and its note.
+  await lower.scrollIntoViewIfNeeded();
+  await expect(sheet(page).getByText('Days on market', { exact: true })).toBeVisible();
+  await expect(lower).toHaveAttribute('aria-valuetext', 'No minimum');
+  await expect(upper).toHaveAttribute('aria-valuetext', 'No limit');
+  await expect(note).toHaveText('30 listings have no known date and never match.');
+  // No choice of "Listed" is left.
+  await expect(sheet(page).getByRole('radiogroup', { name: 'Listed' })).toHaveCount(0);
+
+  // By its fields.
+  await to.fill('7');
+  await to.press('Enter');
+  await expect(show).toHaveText('Show 183 listings');
+  await expect(upper).toHaveAttribute('aria-valuetext', '7 days');
+  await expect.poll(() => query(page)).toEqual({ dmax: '7' });
+  await from.fill('1');
+  await from.press('Enter');
+  await expect(show).toHaveText('Show 143 listings');
+  await expect(lower).toHaveAttribute('aria-valuetext', '1 day');
+  await expect.poll(() => query(page)).toEqual({ dmin: '1', dmax: '7' });
+
+  // The note counts the listings without a date that the other filters keep.
+  const fiveOrMore = sheet(page).getByRole('button', { name: '5 or more bedrooms', exact: true });
+  const four = sheet(page).getByRole('button', { name: '4 bedrooms', exact: true });
+  await fiveOrMore.tap();
+  await expect(note).toHaveText('1 listing has no known date and never matches.');
+  // Every listing with four bedrooms has a date: there is nothing to say.
+  await fiveOrMore.tap();
+  await four.tap();
+  await expect(show).toHaveText('Show 7 listings');
+  await expect(note).toHaveCount(0);
+  await four.tap();
+  await expect(note).toHaveText('30 listings have no known date and never match.');
+
+  // It counts as one filter, shows as set when the sheet opens again, and is cleared with
+  // the others.
+  await show.tap();
+  await expect(sheet(page)).toBeHidden();
+  await expect(filtersButton(page)).toHaveText('Filters (1)');
+  await filtersButton(page).tap();
+  await expect(from).toHaveValue('1');
+  await expect(to).toHaveValue('7');
+  await sheet(page).getByRole('button', { name: 'Clear filters' }).tap();
+  await expect.poll(() => query(page)).toEqual({});
+  await expect(show).toHaveText('Show 1.177 listings');
+  await expect(from).toHaveValue('');
+  await expect(lower).toHaveAttribute('aria-valuetext', 'No minimum');
+
+  // By its slider: a finger takes the lower thumb along the track. (Last in this test: the
+  // emulated phone takes the first tap after a finger lifted in mid move as the end of
+  // that move, and makes no click of it.)
+  await lower.scrollIntoViewIfNeeded();
+  const thumb = await centreOfBox(lower);
+  await drag(page, thumb, { x: thumb.x + 120, y: thumb.y });
+  await expect.poll(() => Object.keys(query(page))).toEqual(['dmin']);
+  // The track ends at 90 days, so every day is within a finger's reach: 120 px are a month.
+  expect(Number(query(page).dmin)).toBeGreaterThan(15);
+  expect(Number(query(page).dmin)).toBeLessThan(60);
+  await expect(lower).toHaveAttribute('aria-valuetext', /^[\d.]+ days$/);
+  await expect(upper).toHaveAttribute('aria-valuetext', 'No limit');
+  await expect(from).toHaveValue(query(page).dmin ?? '');
+  await expect(show).toHaveText(/^Show \d+ listings$/);
+  expect(errors).toEqual([]);
 });
 
 test('a change of the count is said with the filters closed too', async ({ page }) => {

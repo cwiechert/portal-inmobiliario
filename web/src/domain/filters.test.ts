@@ -123,7 +123,7 @@ describe('applyFilters', () => {
     expect(filtered(rows, { furn: null })).toBe('A B N');
   });
 
-  it('keeps listings listed in the last days, never one without a known date', () => {
+  describe('days on market', () => {
     const rows = [
       row('A', { listed_date_source: 'published', days_on_market: 0 }),
       row('B', { listed_date_source: 'first_seen', days_on_market: 7 }),
@@ -131,11 +131,34 @@ describe('applyFilters', () => {
       row('U', { listed_date_source: 'unknown', days_on_market: null }),
       row('V', { listed_date_source: 'unknown', days_on_market: 1 }),
     ];
-    expect(filtered(rows, { age: 7 })).toBe('A B');
-    expect(filtered(rows, { age: 3 })).toBe('A');
-    expect(filtered(rows, { age: 90 })).toBe('A B C');
-    expect(filtered(rows, { age: null })).toBe('A B C U V');
-    expect(countUndated(rows, { ...NO_FILTERS, age: 7 })).toBe(2);
+
+    it('includes both ends, like every range', () => {
+      expect(filtered(rows, { dmax: 7 })).toBe('A B');
+      expect(filtered(rows, { dmin: 7 })).toBe('B C');
+      expect(filtered(rows, { dmin: 1, dmax: 7 })).toBe('B');
+      expect(filtered(rows, { dmin: 8, dmax: 8 })).toBe('C');
+      expect(filtered(rows, { dmax: 90 })).toBe('A B C');
+    });
+
+    it('never matches a listing without a known date once a bound is set', () => {
+      expect(filtered(rows, {})).toBe('A B C U V');
+      expect(filtered(rows, { dmin: 0 })).toBe('A B C');
+      expect(filtered(rows, { dmax: 1 })).toBe('A');
+      expect(filtered(rows, { dmin: 0, dmax: 1000 })).toBe('A B C');
+    });
+
+    it('counts the listings without a known date that the other filters keep', () => {
+      expect(countUndated(rows, NO_FILTERS)).toBe(2);
+      expect(countUndated(rows, { ...NO_FILTERS, dmax: 7 })).toBe(2);
+      const some = [...rows, row('W', { listed_date_source: 'unknown', bedrooms: 4 })];
+      expect(countUndated(some, { ...NO_FILTERS, dmax: 7, beds: [4] })).toBe(1);
+    });
+
+    it('gives the slider and its bars only the days of the listings with a date', () => {
+      expect(rangeValues(rows, 'days')).toEqual([0, 7, 8]);
+      // The ends are fixed, not measured: three months, one day to a step.
+      expect(rangeDomains(rows).days).toEqual({ min: 0, max: 90, step: 1 });
+    });
   });
 
   it('hides outliers until they are asked for', () => {
@@ -204,12 +227,13 @@ describe('activeGroups and clearGroup', () => {
         { lat: 1, lon: 1 },
       ],
       outl: true,
-      age: 7,
+      dmax: 7,
       pmin: 1,
       pmax: 2,
       q: 'terraza',
     };
-    expect(activeGroups(filters)).toEqual(['q', 'price', 'age', 'outl', 'zone']);
+    expect(activeGroups(filters)).toEqual(['q', 'price', 'days', 'outl', 'zone']);
+    expect(activeGroups({ ...NO_FILTERS, dmin: 0 })).toEqual(['days']);
   });
 
   it('clears any group back to nothing set', () => {
@@ -224,7 +248,8 @@ describe('activeGroups and clearGroup', () => {
       ppmin: 5,
       ppmax: 6,
       furn: 'yes',
-      age: 30,
+      dmin: 7,
+      dmax: 30,
       outl: true,
       zone: [
         { lat: 0, lon: 0 },
@@ -236,6 +261,7 @@ describe('activeGroups and clearGroup', () => {
     const cleared = Object.assign({}, all, ...FILTER_GROUPS.map(clearGroup));
     expect(cleared).toEqual(NO_FILTERS);
     expect(activeGroups({ ...all, ...clearGroup('price') })).not.toContain('price');
+    expect(activeGroups({ ...all, ...clearGroup('days') })).not.toContain('days');
   });
 });
 
@@ -262,17 +288,37 @@ describe('rangeDomain', () => {
 });
 
 describe('rangeDomains', () => {
-  it('measures the three sliders on the listings that are not outliers', () => {
+  it('measures the sliders on the listings that are not outliers', () => {
+    const dated = { listed_date_source: 'published' as const };
     const rows = [
-      row('A', { area_m2: 40, price_clp: 800_000, price_clp_per_m2: 20_000 }),
-      row('B', { area_m2: 90, price_clp: 1_900_000, price_clp_per_m2: 21_111 }),
+      row('A', {
+        ...dated,
+        area_m2: 40,
+        price_clp: 800_000,
+        price_clp_per_m2: 20_000,
+        days_on_market: 3,
+      }),
+      row('B', {
+        ...dated,
+        area_m2: 90,
+        price_clp: 1_900_000,
+        price_clp_per_m2: 21_111,
+        days_on_market: 45,
+      }),
       // 19.356 m²: an outlier, which would stretch the track of the area out of use.
-      row('C', { area_m2: 19_356, price_clp: 60_000_000, price_clp_per_m2: 3_100 }),
+      row('C', {
+        ...dated,
+        area_m2: 19_356,
+        price_clp: 60_000_000,
+        price_clp_per_m2: 3_100,
+        days_on_market: 900,
+      }),
     ];
     expect(rangeDomains(rows)).toEqual({
       price: { min: 800_000, max: 1_900_000, step: 50_000 },
       area: { min: 40, max: 90, step: 5 },
       ppm2: { min: 20_000, max: 21_500, step: 500 },
+      days: { min: 0, max: 90, step: 1 },
     });
   });
 
@@ -282,6 +328,7 @@ describe('rangeDomains', () => {
       price: { min: 1_000_000, max: 1_050_000, step: 50_000 },
       area: null,
       ppm2: null,
+      days: null,
     });
   });
 });

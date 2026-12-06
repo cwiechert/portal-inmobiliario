@@ -13,7 +13,6 @@ import {
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { ListingRow } from '@/data/schema';
 import {
-  AGES,
   applyFilters,
   BATHS,
   BEDS,
@@ -55,7 +54,7 @@ export function FilterBar({ rows, shown }: Props) {
   const chips = filterChips(filters);
   const most = BEDS[BEDS.length - 1];
 
-  const range = (name: RangeName, label: string) => (
+  const range = (name: RangeName, label: string, note: string | null = null) => (
     <RangeFilter
       name={name}
       label={label}
@@ -64,6 +63,7 @@ export function FilterBar({ rows, shown }: Props) {
       domain={domains[name]}
       values={() => rangeValues(applyFilters(rows, filters, name), name)}
       onChange={(min, max) => setFilters(rangeChange(name, min, max))}
+      note={note}
     />
   );
 
@@ -155,19 +155,11 @@ export function FilterBar({ rows, shown }: Props) {
           }
         />
 
-        <Choice
-          label={en.filters.listed}
-          placeholder={en.filters.listed}
-          value={filters.age === null ? null : String(filters.age)}
-          options={AGES.map((days) => ({
-            value: String(days),
-            label: en.filters.listedWithin(formatInteger(days)),
-          }))}
-          onChange={(value) =>
-            setFilters({ age: AGES.find((days) => String(days) === value) ?? null })
-          }
-          note={undated > 0 ? en.filters.undated(formatInteger(undated)) : null}
-        />
+        {range(
+          'days',
+          en.filters.days,
+          undated > 0 ? en.filters.undated(formatInteger(undated)) : null,
+        )}
       </div>
 
       {chips.length > 0 && (
@@ -176,7 +168,7 @@ export function FilterBar({ rows, shown }: Props) {
             {chips.map((chip) => (
               <li
                 key={chip.group}
-                className="flex h-6 shrink-0 items-center rounded-sm border border-input pl-2 text-xs whitespace-nowrap tabular-nums"
+                className="flex h-6 shrink-0 items-center rounded-sm border border-primary/30 bg-primary-wash pl-2 text-xs whitespace-nowrap text-primary tabular-nums"
               >
                 <span className="max-w-64 truncate">{chip.label}</span>
                 <Button
@@ -185,7 +177,7 @@ export function FilterBar({ rows, shown }: Props) {
                   size="icon-xs"
                   aria-label={en.filters.remove(chip.label)}
                   onClick={(event) => removeChip(event, chip.group)}
-                  className="text-muted-foreground"
+                  className="text-primary/70 hover:bg-primary/10 hover:text-primary"
                 >
                   <X aria-hidden="true" />
                 </Button>
@@ -231,12 +223,9 @@ function Choice(props: {
   /** `chosen` is what the button shows for that choice, when the list's own text is too short. */
   options: readonly { value: string; label: string; chosen?: string }[];
   onChange: (value: string | null) => void;
-  /** A line under the choices. */
-  note?: string | null;
 }) {
-  const { label, placeholder, value, options, onChange, note } = props;
+  const { label, placeholder, value, options, onChange } = props;
   const current = options.find((option) => option.value === value);
-  const noteId = useId();
   return (
     <Select
       value={current?.value ?? ANY}
@@ -245,18 +234,11 @@ function Choice(props: {
       <SelectTrigger
         size="sm"
         aria-label={label}
-        aria-describedby={note ? noteId : undefined}
         data-active={current ? true : undefined}
         className="shrink-0 gap-1 pr-1.5 text-xs"
       >
         <SelectValue>{current ? (current.chosen ?? current.label) : placeholder}</SelectValue>
       </SelectTrigger>
-      {/* A screen reader hears only the choices of the open list: the note goes with the button. */}
-      {note && (
-        <span id={noteId} className="sr-only">
-          {note}
-        </span>
-      )}
       <SelectContent position="popper" align="start">
         <SelectGroup>
           <SelectItem value={ANY}>{en.filters.any}</SelectItem>
@@ -266,14 +248,6 @@ function Choice(props: {
             </SelectItem>
           ))}
         </SelectGroup>
-        {note && (
-          <p
-            aria-hidden="true"
-            className="max-w-56 border-t px-2.5 py-2 text-xs text-muted-foreground"
-          >
-            {note}
-          </p>
-        )}
       </SelectContent>
     </Select>
   );

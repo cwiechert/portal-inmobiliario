@@ -7,10 +7,12 @@
    would follow the operating system setting. No element ever gets the `dark` class. */
 @custom-variant dark (&:is(.dark *));
 
-/* Design tokens. The direction (design section 5.7, amendment 15): the app continues the map
-   sheet. Paper surfaces, blue-black ink for the data, cool hairlines for structure, and one
-   colour, copper, for the listing being pointed at or open: the same copper on its marker, on
-   its row and on the keyboard focus. Every other colour is kept for data in later milestones.
+/* Design tokens. The direction (design section 5.7, amendments 15 and 18): the app continues
+   the map sheet. Paper surfaces, blue-black ink for the data, cool hairlines for structure.
+   Petrol is the app's own colour: the band at the top, the main button, whatever is chosen
+   or set (a view, a filter, the range of a slider), a link, and a marker nobody points at.
+   Copper stays for the listing being pointed at or open: the same copper on its marker, on
+   its row and on the keyboard focus. Two tags have a tint of their own, New and Furnished.
 
    The palette is written in hex because the map layers need the same values as plain strings
    (features/map/layers.ts; layers.test.ts checks that both files agree). */
@@ -29,8 +31,18 @@
   --ink-faint: #5f6b78;
   /* The listing under the pointer or open in the panel. */
   --copper: #b4531f;
-  /* A marker nobody points at. */
-  --slate: #3f5f7e;
+  /* The app's colour (9.5:1 on paper), the supporting text on it (6:1), and its tint under
+     what is set. */
+  --petrol: #0f4c5c;
+  --petrol-mist: #b9d3d9;
+  --petrol-wash: #e7f1f3;
+  /* The tags of a listing: fill, edge and text (7:1 and 8:1). */
+  --mint: #dff3ec;
+  --mint-line: #9fd3c1;
+  --mint-ink: #0b5c4b;
+  --sky: #e4edfb;
+  --sky-line: #adc4ec;
+  --sky-ink: #1f4487;
   --brick: #b42318;
   /* The only shadow: for what floats over the map (popup, caption, zoom buttons). */
   --overlay-shadow:
@@ -44,7 +56,7 @@
   --card-foreground: var(--ink);
   --popover: var(--paper);
   --popover-foreground: var(--ink);
-  --primary: var(--ink);
+  --primary: var(--petrol);
   --primary-foreground: var(--paper);
   --secondary: var(--wash);
   --secondary-foreground: var(--ink);
@@ -56,15 +68,16 @@
   --border: var(--hairline);
   --input: var(--rule);
   --ring: var(--copper);
-  --chart-1: #c9d3de;
-  --chart-2: #94a5b8;
-  --chart-3: #647a92;
-  --chart-4: #3f5f7e;
-  --chart-5: #1c2733;
+  /* Petrol, from its palest tint to the colour itself. */
+  --chart-1: #cfe0e4;
+  --chart-2: #9fc0c8;
+  --chart-3: #4f8996;
+  --chart-4: #2c6b7a;
+  --chart-5: #0f4c5c;
   --radius: 0.375rem;
   --sidebar: var(--paper);
   --sidebar-foreground: var(--ink);
-  --sidebar-primary: var(--ink);
+  --sidebar-primary: var(--petrol);
   --sidebar-primary-foreground: var(--paper);
   --sidebar-accent: var(--wash);
   --sidebar-accent-foreground: var(--ink);
@@ -92,6 +105,14 @@
   --shadow-overlay: var(--overlay-shadow);
   --color-highlight: var(--copper);
   --color-foreground-soft: var(--ink-soft);
+  --color-primary-soft: var(--petrol-mist);
+  --color-primary-wash: var(--petrol-wash);
+  --color-tag-new: var(--mint);
+  --color-tag-new-line: var(--mint-line);
+  --color-tag-new-foreground: var(--mint-ink);
+  --color-tag-furnished: var(--sky);
+  --color-tag-furnished-line: var(--sky-line);
+  --color-tag-furnished-foreground: var(--sky-ink);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);

@@ -110,7 +110,7 @@ export function ResultsList({ rows: allRows, total, outliers, dropped, covered }
                     filters.outl ? en.results.hideOutliersLabel : en.results.showOutliersLabel
                   }
                   onClick={() => setFilters({ outl: !filters.outl })}
-                  className="h-auto px-0 underline decoration-input underline-offset-[3px] hover:decoration-foreground max-md:min-h-11 max-md:min-w-11"
+                  className="h-auto px-0 underline decoration-primary/40 underline-offset-[3px] hover:decoration-primary max-md:min-h-11 max-md:min-w-11"
                 >
                   {filters.outl ? en.results.hideOutliers : en.results.showOutliers}
                 </Button>

@@ -80,36 +80,37 @@ test('each filter narrows the list and the map, and shows as a chip that removes
   await page.keyboard.press('Escape');
   await expect(price).toBeHidden();
 
-  // Furnishing and age: lists with one choice.
+  // Furnishing: a list with one choice.
   await bar(page).getByRole('combobox', { name: 'Furnishing' }).click();
   await page.getByRole('option', { name: 'Furnished', exact: true }).click();
   await expect(count(page)).toHaveText('109 of 1.180 active listings');
-  const listed = bar(page).getByRole('combobox', { name: 'Listed' });
-  await expect(listed).toHaveAccessibleDescription(
-    '2 listings have no known date and never match.',
-  );
-  await listed.click();
-  await expect(
-    page.getByRole('listbox').getByText('2 listings have no known date and never match.'),
-  ).toBeVisible();
-  await page.getByRole('option', { name: 'Last 90 days' }).click();
+
+  // Days on market: a range like the price. Its note counts the listings without a known
+  // date among those the other filters keep.
+  await bar(page).getByRole('button', { name: 'Days on market', exact: true }).click();
+  const days = page.getByRole('dialog', { name: 'Days on market' });
+  await expect(days).toHaveAccessibleDescription('2 listings have no known date and never match.');
+  await days.getByLabel('To', { exact: true }).fill('90');
+  await days.getByLabel('To', { exact: true }).press('Enter');
   await expect(count(page)).toHaveText('31 of 1.180 active listings');
+  await page.keyboard.press('Escape');
+  await expect(days).toBeHidden();
 
   await expect(chips(page)).toHaveText([
     'Price: $600.000 to $2.000.000',
     'Bedrooms: 2, 3',
     'Furnished',
-    'Listed in the last 90 days',
+    'Up to 90 days on market',
   ]);
   await expect
     .poll(() => query(page))
-    .toEqual({ beds: '2,3', pmin: '600000', pmax: '2000000', furn: 'yes', age: '90' });
+    .toEqual({ beds: '2,3', pmin: '600000', pmax: '2000000', furn: 'yes', dmax: '90' });
 
   // A chip removes its filter, and the keyboard stays in the line of chips.
   await bar(page).getByRole('button', { name: 'Remove the filter: Furnished' }).click();
   await expect(count(page)).toHaveText('138 of 1.180 active listings');
   await expect(
-    bar(page).getByRole('button', { name: 'Remove the filter: Listed in the last 90 days' }),
+    bar(page).getByRole('button', { name: 'Remove the filter: Up to 90 days on market' }),
   ).toBeFocused();
 
   await bar(page).getByRole('button', { name: 'Clear filters' }).click();
@@ -239,6 +240,166 @@ test('typed bounds are put in order, and Reset clears the range', async ({ page 
   await area.getByRole('button', { name: 'Reset' }).click();
   await expect(smallest).toHaveAttribute('aria-valuetext', 'No minimum');
   await expect.poll(() => query(page)).toEqual({});
+});
+
+test('the days on market are a range: its fields, its slider, its chip and the address', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+  await bar(page).getByRole('button', { name: 'Days on market', exact: true }).click();
+  const days = page.getByRole('dialog', { name: 'Days on market' });
+  const from = days.getByLabel('From', { exact: true });
+  const to = days.getByLabel('To', { exact: true });
+  const lower = days.getByRole('slider', { name: 'Minimum: Days on market' });
+  const upper = days.getByRole('slider', { name: 'Maximum: Days on market' });
+
+  // The note about the listings without a known date: written in the popover, and said with
+  // its name when it opens.
+  const note = '30 listings have no known date and never match.';
+  await expect(days.getByText(note)).toBeVisible();
+  await expect(days).toHaveAccessibleDescription(note);
+  await expect(lower).toHaveAttribute('aria-valuetext', 'No minimum');
+  await expect(upper).toHaveAttribute('aria-valuetext', 'No limit');
+
+  // By its fields. Any bound leaves those 30 out, even "from zero days".
+  await from.fill('0');
+  await from.press('Enter');
+  await expect(count(page)).toHaveText('1.147 of 1.180 active listings');
+  await expect(chips(page)).toHaveText(['0 days or more on market']);
+  await from.fill('3');
+  await to.fill('30');
+  await to.press('Enter');
+  await expect(count(page)).toHaveText('89 of 1.180 active listings');
+  await expect(chips(page)).toHaveText(['3 to 30 days on market']);
+  await expect(days).toContainText('3 days to 30 days');
+  await expect.poll(() => query(page)).toEqual({ dmin: '3', dmax: '30' });
+  // The button of the bar is named with the range it holds, after the text it shows.
+  await expect(
+    bar(page).getByRole('button', { name: 'Days on market: 3 days to 30 days', exact: true }),
+  ).toHaveText('Days on market');
+
+  // By its slider, with the keyboard: a step is one day, and one day is said in the singular.
+  await lower.focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await expect(lower).toHaveAttribute('aria-valuetext', '1 day');
+  await expect(from).toHaveValue('1');
+  await expect(count(page)).toHaveText('173 of 1.180 active listings');
+  await expect(chips(page)).toHaveText(['1 to 30 days on market']);
+
+  // A short range paints the bar its listings are in.
+  await expect(days.locator('.bg-chart-3')).not.toHaveCount(0);
+
+  // And with the mouse: the upper thumb, taken to the end of the track, is no limit.
+  const track = await days.locator('[data-slot="slider"]').boundingBox();
+  const thumb = await upper.boundingBox();
+  if (!track || !thumb) {
+    throw new Error('The slider has no box');
+  }
+  const height = thumb.y + thumb.height / 2;
+  await page.mouse.move(thumb.x + thumb.width / 2, height);
+  await page.mouse.down();
+  await page.mouse.move(track.x + track.width + 20, height, { steps: 5 });
+  await page.mouse.up();
+  await expect(upper).toHaveAttribute('aria-valuetext', 'No limit');
+  await expect(lower).toHaveAttribute('aria-valuetext', '1 day');
+  await expect(to).toHaveValue('');
+  await expect(count(page)).toHaveText('1.107 of 1.180 active listings');
+  await expect(chips(page)).toHaveText(['1 day or more on market']);
+  await expect.poll(() => query(page)).toEqual({ dmin: '1' });
+
+  // The address alone brings the same view back.
+  await page.reload();
+  await whenIdle(page);
+  await expect(count(page)).toHaveText('1.107 of 1.180 active listings');
+  await expect(chips(page)).toHaveText(['1 day or more on market']);
+  await bar(page).getByRole('button', { name: 'Days on market: from 1 day', exact: true }).click();
+  await expect(from).toHaveValue('1');
+  await expect(to).toHaveValue('');
+  await expect(lower).toHaveAttribute('aria-valuetext', '1 day');
+
+  // Reset clears the range, and so does its chip.
+  await days.getByRole('button', { name: 'Reset' }).click();
+  await expect.poll(() => query(page)).toEqual({});
+  await expect(count(page)).toHaveText(ALL);
+  await expect(chips(page)).toHaveCount(0);
+  await to.fill('7');
+  await to.press('Enter');
+  await expect(count(page)).toHaveText('183 of 1.180 active listings');
+  await expect(chips(page)).toHaveText(['Up to 7 days on market']);
+  await expect.poll(() => query(page)).toEqual({ dmax: '7' });
+
+  // The track ends at 90 days, so the mouse reaches every day: pixel by pixel, there and
+  // back, the upper thumb stops on each of the days from 8 to 30. (Its first move is a jump
+  // of a day or two: Radix reads the pointer on the whole width of the slider and draws
+  // the thumb a little inside it.)
+  const seen = new Set<string>();
+  const start = await upper.boundingBox();
+  if (!start) {
+    throw new Error('The thumb has no box');
+  }
+  const midX = start.x + start.width / 2;
+  const midY = start.y + start.height / 2;
+  await page.mouse.move(midX, midY);
+  await page.mouse.down();
+  for (const moved of [...Array(90).keys(), ...[...Array(96).keys()].map((back) => 89 - back)]) {
+    await page.mouse.move(midX + moved, midY);
+    seen.add((await upper.getAttribute('aria-valuenow')) ?? '');
+  }
+  await page.mouse.move(midX + 60, midY);
+  await page.mouse.up();
+  for (let day = 8; day <= 30; day += 1) {
+    expect([...seen]).toContain(String(day));
+  }
+  await expect.poll(() => Object.keys(query(page))).toEqual(['dmax']);
+  await to.fill('7');
+  await to.press('Enter');
+  await expect.poll(() => query(page)).toEqual({ dmax: '7' });
+
+  // The two thumbs are a few pixels apart and the lower one is at its end, where it could
+  // only go over the upper one: a press on it that goes right raises the limit instead.
+  await to.fill('1');
+  await to.press('Enter');
+  await expect.poll(() => query(page)).toEqual({ dmax: '1' });
+  const knob = await lower.boundingBox();
+  if (!knob) {
+    throw new Error('The thumb has no box');
+  }
+  await page.mouse.move(knob.x + knob.width / 2, knob.y + knob.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(knob.x + knob.width / 2 + 40, knob.y + knob.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => Number(query(page).dmax)).toBeGreaterThan(1);
+  expect(Object.keys(query(page))).toEqual(['dmax']);
+  await to.fill('7');
+  await to.press('Enter');
+  await expect.poll(() => query(page)).toEqual({ dmax: '7' });
+  await page.keyboard.press('Escape');
+  await expect(days).toBeHidden();
+  await bar(page)
+    .getByRole('button', { name: 'Remove the filter: Up to 7 days on market' })
+    .click();
+  await expect(count(page)).toHaveText(ALL);
+  await expect(chips(page)).toHaveCount(0);
+  await expect.poll(() => query(page)).toEqual({});
+  expect(errors).toEqual([]);
+});
+
+test('an address from before the range, with `age`, opens without that filter', async ({
+  page,
+}) => {
+  await openApp(page, '/?age=30');
+  await expect(count(page)).toHaveText(ALL);
+  await expect(chips(page)).toHaveCount(0);
+  // There is no list of "Listed" any more.
+  await expect(bar(page).getByRole('combobox', { name: 'Listed' })).toHaveCount(0);
+
+  // Next to a filter of today it is still left alone.
+  await page.goto('/?age=30&dmax=7');
+  await whenIdle(page);
+  await expect(count(page)).toHaveText('183 of 1.180 active listings');
+  await expect(chips(page)).toHaveText(['Up to 7 days on market']);
 });
 
 test('outliers stay out of the results until they are asked for', async ({ page }) => {

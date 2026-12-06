@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Filters, NO_FILTERS } from '@/domain/filters';
-import { bedsText, filterChips, rangeText } from './labels';
+import { bedsText, filterChips, RANGE_FORMAT, rangeChip, rangeText } from './labels';
 
 const labels = (filters: Partial<Filters>) =>
   filterChips({ ...NO_FILTERS, ...filters }).map((chip) => chip.label);
@@ -17,6 +17,31 @@ describe('rangeText', () => {
     expect(rangeText('area', 50, 90)).toBe('50 m² to 90 m²');
     expect(rangeText('ppm2', null, 20_000)).toBe('up to $20.000/m²');
     expect(rangeText('price', 0, null)).toBe('from $0');
+    expect(rangeText('days', 3, 30)).toBe('3 days to 30 days');
+    expect(rangeText('days', null, 1)).toBe('up to 1 day');
+  });
+});
+
+describe('rangeChip', () => {
+  it('names a range and its bounds', () => {
+    expect(rangeChip('price', null, 2_000_000)).toBe('Price: up to $2.000.000');
+    expect(rangeChip('ppm2', 12_000, null)).toBe('Price per m²: from $12.000/m²');
+  });
+
+  it('says the days on market as a sentence', () => {
+    expect(rangeChip('days', 3, 30)).toBe('3 to 30 days on market');
+    expect(rangeChip('days', null, 7)).toBe('Up to 7 days on market');
+    expect(rangeChip('days', 30, null)).toBe('30 days or more on market');
+    expect(rangeChip('days', 0, 1_500)).toBe('0 to 1.500 days on market');
+  });
+
+  it('writes one day in the singular', () => {
+    expect(rangeChip('days', null, 1)).toBe('Up to 1 day on market');
+    expect(rangeChip('days', 1, null)).toBe('1 day or more on market');
+    expect(rangeChip('days', 0, 1)).toBe('0 to 1 day on market');
+    expect(rangeChip('days', 1, 2)).toBe('1 to 2 days on market');
+    expect(RANGE_FORMAT.days(1)).toBe('1 day');
+    expect(RANGE_FORMAT.days(1_000)).toBe('1.000 days');
   });
 });
 
@@ -42,7 +67,7 @@ describe('filterChips', () => {
           { lat: -33.5, lon: -70.55 },
         ],
         outl: true,
-        age: 7,
+        dmax: 7,
         furn: 'no',
         ppmax: 20_000,
         amin: 50,
@@ -60,16 +85,17 @@ describe('filterChips', () => {
       'Area: 50 m² to 90 m²',
       'Price per m²: up to $20.000/m²',
       'Unfurnished',
-      'Listed in the last 7 days',
+      'Up to 7 days on market',
       'Outliers shown',
       'Zone drawn on the map',
     ]);
   });
 
   it('says which group each chip clears', () => {
-    expect(filterChips({ ...NO_FILTERS, pmin: 1, furn: 'yes' })).toEqual([
+    expect(filterChips({ ...NO_FILTERS, pmin: 1, furn: 'yes', dmin: 3, dmax: 30 })).toEqual([
       { group: 'price', label: 'Price: from $1' },
       { group: 'furn', label: 'Furnished' },
+      { group: 'days', label: '3 to 30 days on market' },
     ]);
   });
 });

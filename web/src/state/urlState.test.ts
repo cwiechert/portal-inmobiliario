@@ -79,7 +79,8 @@ describe('filters in the URL', () => {
       ppmin: 12_000,
       ppmax: 25_000,
       furn: 'yes' as const,
-      age: 30 as const,
+      dmin: 3,
+      dmax: 30,
       outl: true,
       zone: [
         { lat: -33.4, lon: -70.6 },
@@ -127,10 +128,24 @@ describe('filters in the URL', () => {
     expect(urlParsers.beds.parse('2,9,x,4')).toEqual([2, 4]);
     expect(urlParsers.baths.parse('7')).toBeNull();
     expect(urlParsers.furn.parse('maybe')).toBeNull();
-    expect(urlParsers.age.parse('14')).toBeNull();
+    expect(urlParsers.dmax.parse('a week')).toBeNull();
     expect(urlParsers.sort.parse('id.asc')).toBeNull();
     expect(urlParsers.sort.defaultValue).toBe('listed_date.desc');
     expect(urlParsers.zone.parse('-33.4,-70.6~-33.4,-70.5')).toBeNull();
+  });
+});
+
+describe('the days on market in the URL', () => {
+  it('are two bounds in plain digits, like every range', () => {
+    expect(urlParsers.dmin.parse('3')).toBe(3);
+    expect(urlParsers.dmax.parse('0')).toBe(0);
+    expect(urlParsers.dmin.parse('-1')).toBeNull();
+    expect(serializeUrlState({ dmin: 3, dmax: 30 })).toBe('?dmin=3&dmax=30');
+    expect(serializeUrlState({ dmin: null, dmax: 7 })).toBe('?dmax=7');
+  });
+
+  it('no longer reads the `age` of the list it replaced: an old address opens without it', () => {
+    expect(Object.keys(urlParsers)).not.toContain('age');
   });
 });
 

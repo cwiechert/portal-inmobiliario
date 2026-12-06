@@ -122,23 +122,30 @@ export const supabaseApi: Api = {
   },
 
   async signCoverUrls(paths, expiresInSeconds) {
-    const signed: SignedUrl[] = [];
+    const chunks: string[][] = [];
     for (let start = 0; start < paths.length; start += SIGN_CHUNK) {
-      const chunk = paths.slice(start, start + SIGN_CHUNK);
-      const { data, error } = await supabase.storage
-        .from(PICTURES_BUCKET)
-        .createSignedUrls(chunk, expiresInSeconds);
-      if (error) {
-        // storage-js sets no status when no HTTP answer arrived: that is a network failure.
-        const status = 'status' in error && typeof error.status === 'number' ? error.status : 0;
-        throw fromDataError(error, status);
-      }
-      // The answer keeps the order of the request; a path that failed has its own error.
-      chunk.forEach((path, index) => {
-        const item = data[index];
-        signed.push({ path, url: item && !item.error ? item.signedUrl : null });
-      });
+      chunks.push(paths.slice(start, start + SIGN_CHUNK));
     }
-    return signed;
+    // Every chunk is asked for at the same time: one after another, they were most of the
+    // wait for the covers of a first visit. A chunk that fails makes the whole call fail.
+    const signed = await Promise.all(
+      chunks.map(async (chunk): Promise<SignedUrl[]> => {
+        const { data, error } = await supabase.storage
+          .from(PICTURES_BUCKET)
+          .createSignedUrls(chunk, expiresInSeconds);
+        if (error) {
+          // storage-js sets no status when no HTTP answer arrived: that is a network failure.
+          const status = 'status' in error && typeof error.status === 'number' ? error.status : 0;
+          throw fromDataError(error, status);
+        }
+        // The answer keeps the order of the request; a path that failed has its own error.
+        return chunk.map((path, index) => {
+          const item = data[index];
+          return { path, url: item && !item.error ? item.signedUrl : null };
+        });
+      }),
+    );
+    // In the order of `paths`, whichever chunk was answered first.
+    return signed.flat();
   },
 };

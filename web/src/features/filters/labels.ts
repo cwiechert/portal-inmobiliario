@@ -13,12 +13,14 @@ export const RANGE_NAME: Record<RangeName, string> = {
   price: en.filters.price,
   area: en.filters.area,
   ppm2: en.filters.ppm2,
+  days: en.filters.days,
 };
 
 export const RANGE_FORMAT: Record<RangeName, (value: number) => string> = {
   price: formatClp,
   area: formatArea,
   ppm2: formatPerM2,
+  days: (value) => en.filters.daysCount(formatInteger(value)),
 };
 
 /** `$1.000.000 to $2.000.000`, `from 50 m²`, `up to $20.000/m²`, or `Any` without bounds. */
@@ -31,6 +33,26 @@ export function rangeText(name: RangeName, min: number | null, max: number | nul
     return en.filters.range.from(format(min));
   }
   return max === null ? en.filters.range.any : en.filters.range.upTo(format(max));
+}
+
+/**
+ * A range that is set, as its chip says it: `Price: up to $2.000.000`, and for the days
+ * `3 to 30 days on market`.
+ */
+export function rangeChip(name: RangeName, min: number | null, max: number | null): string {
+  if (name === 'days') {
+    const { days } = en.filters.chips;
+    if (min !== null && max !== null) {
+      return days.between(formatInteger(min), formatInteger(max));
+    }
+    if (min !== null) {
+      return days.from(formatInteger(min));
+    }
+    if (max !== null) {
+      return days.upTo(formatInteger(max));
+    }
+  }
+  return en.filters.chips.range(RANGE_NAME[name], rangeText(name, min, max));
 }
 
 /** `2, 3, 5+`: the chosen bedroom counts in order, each once. */
@@ -46,17 +68,15 @@ export type Chip = { group: FilterGroup; label: string };
 /** One chip per control that is set, in the order of the bar. */
 export function filterChips(filters: Filters): Chip[] {
   const { chips } = en.filters;
-  const range = (name: RangeName, min: number | null, max: number | null) =>
-    chips.range(RANGE_NAME[name], rangeText(name, min, max));
   const labels: Record<FilterGroup, () => string> = {
     q: () => chips.text(filters.q.trim()),
-    price: () => range('price', filters.pmin, filters.pmax),
+    price: () => rangeChip('price', filters.pmin, filters.pmax),
     beds: () => chips.beds(bedsText(filters.beds)),
     baths: () => chips.baths(formatInteger(filters.baths ?? 0)),
-    area: () => range('area', filters.amin, filters.amax),
-    ppm2: () => range('ppm2', filters.ppmin, filters.ppmax),
+    area: () => rangeChip('area', filters.amin, filters.amax),
+    ppm2: () => rangeChip('ppm2', filters.ppmin, filters.ppmax),
     furn: () => en.filters.furnished[filters.furn ?? 'yes'],
-    age: () => chips.age(formatInteger(filters.age ?? 0)),
+    days: () => rangeChip('days', filters.dmin, filters.dmax),
     outl: () => chips.outliers,
     zone: () => chips.zone,
   };

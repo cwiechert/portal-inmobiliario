@@ -54,10 +54,10 @@ export const CLUSTER_OPTIONS = {
 export const MAP_COLORS = {
   paper: '#ffffff',
   ink: '#1c2733',
-  slate: '#3f5f7e',
+  petrol: '#0f4c5c',
   copper: '#b4531f',
 } as const;
-const { paper: PAPER, ink: INK, slate: MARKER, copper: POINTED } = MAP_COLORS;
+const { paper: PAPER, ink: INK, petrol: MARKER, copper: POINTED } = MAP_COLORS;
 const BOLD = ['Noto Sans Bold'];
 const REGULAR = ['Noto Sans Regular'];
 
@@ -116,7 +116,7 @@ const clusters: LayerProps = {
     'circle-radius': ['step', ['get', 'listings'], 12, 25, 16, 100, 21, 400, 26],
     'circle-color': PAPER,
     'circle-opacity': 0.94,
-    'circle-stroke-color': INK,
+    'circle-stroke-color': MARKER,
     'circle-stroke-width': 1.5,
   },
 };
@@ -131,7 +131,7 @@ const clusterCount: LayerProps = {
     'text-size': 12,
     'text-allow-overlap': true,
   },
-  paint: { 'text-color': INK },
+  paint: { 'text-color': MARKER },
 };
 
 const isLocation: FilterSpecification = ['!', ['has', 'point_count']];
