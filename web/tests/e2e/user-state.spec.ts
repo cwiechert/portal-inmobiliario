@@ -1054,6 +1054,78 @@ test('the Retry of a note pressed twice in a row writes it once', async ({ page 
   await expect(note).toHaveValue('Third floor');
 });
 
+test('a note taken back while its save is on its way leaves nothing to say when that save fails', async ({
+  page,
+}) => {
+  await openApp(page, `/?id=${SECOND}`);
+  const note = details(page).getByRole('textbox', { name: 'Note' });
+  const notSaved = message(page, 'The note could not be saved.');
+  await note.fill('Third floor');
+  await expect(details(page).getByText('Saved', { exact: true })).toBeVisible();
+
+  // One more letter, whose save will fail. It has to go again while that save is on its way,
+  // which the mock answers in 150 ms: the page takes it out itself, 20 ms after the pause that
+  // starts the save, and notes that no answer had come by then.
+  await failNextWrite(page);
+  await note.evaluate((field: HTMLTextAreaElement) => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+    const takeBack = () => {
+      setValue?.call(field, field.value.slice(0, -1));
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      (window as unknown as { unanswered: boolean }).unanswered =
+        sessionStorage.getItem('pi:mock-fail-next-write') !== null;
+    };
+    field.addEventListener('input', () => setTimeout(takeBack, 820), { once: true });
+  });
+  await note.press('End');
+  await note.pressSequentially('s');
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { unanswered?: boolean }).unanswered))
+    .toBe(true);
+  await expect(note).toHaveValue('Third floor');
+  // The save has failed once the mock has used up its order to fail one.
+  await expect
+    .poll(() => page.evaluate(() => sessionStorage.getItem('pi:mock-fail-next-write')))
+    .toBeNull();
+  await whenIdle(page);
+  await page.waitForTimeout(400); // longer than a message takes to come up
+
+  // The field holds the saved note: a message would say that a note is not saved which is, and
+  // its "Retry" would write the letter that was taken out.
+  await expect(notSaved).toHaveCount(0);
+  await expect(details(page).getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  await expect(details(page).getByText('Saved', { exact: true })).toBeVisible();
+  await reload(page);
+  await expect(note).toHaveValue('Third floor');
+});
+
+test('Undo pressed twice in a row writes once', async ({ page }) => {
+  await openApp(page);
+  const left = message(page, 'Listing discarded.');
+  const notSaved = message(page, 'The change could not be saved.');
+  await item(page, NEWEST).hover();
+  await discard(page, NEWEST).click();
+  await expect(row(page, NEWEST)).toHaveCount(0);
+  await expect(left).toBeVisible();
+  await whenIdle(page);
+
+  // Enter twice on the button, the second while the message is on its way out. One write,
+  // which fails here: the listing stays discarded, and that is said. Were there two, the
+  // second would bring the listing back with nothing said of the first.
+  await failNextWrite(page);
+  await left.getByRole('button', { name: 'Undo' }).evaluate((button: HTMLElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(notSaved).toBeVisible();
+  await whenIdle(page);
+  await expect(row(page, NEWEST)).toHaveCount(0);
+
+  await notSaved.getByRole('button', { name: 'Retry' }).click();
+  await expect(row(page, NEWEST)).toHaveCount(1);
+  await expect(notSaved).toHaveCount(0);
+});
+
 test('the keyboard returns to the open listing also when the row that took its place has left as well', async ({
   page,
 }) => {
@@ -1150,6 +1222,59 @@ for (const where of ['the list', 'the table', "a building's list"] as const) {
         }),
       )
       .toBe(0);
+  });
+}
+
+// A page with another one after it is filled again from that one: its box stays as long as it
+// was, and room kept there would add up, a row for every press, as the list is scrolled into it.
+for (const where of ['the list', 'the table'] as const) {
+  test(`a discard at the end of a page of ${where} that is filled again keeps no room there`, async ({
+    page,
+  }) => {
+    const table = where === 'the table';
+    await openApp(page, table ? '/?v=table' : '/');
+    const box = (table ? tableOf(page) : sidePanel(page)).locator('[data-rows]');
+    const rowOf = (id: string) => box.locator(`[data-row="${id}"]`);
+    const whole = (id: string) =>
+      table
+        ? rowOf(id)
+        : box.getByRole('listitem').filter({ has: page.locator(`[data-row="${id}"]`) });
+    const discardOf = (id: string) => whole(id).getByRole('button', { name: 'Discard' });
+    const state = () =>
+      box.evaluate((element) => ({
+        top: element.scrollTop,
+        room: element.style.paddingBottom,
+        rows: element.querySelectorAll('[data-row]').length,
+      }));
+
+    await box.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+    const ids = await box
+      .locator('[data-row]')
+      .evaluateAll((items) => items.map((item) => item.getAttribute('data-row') ?? ''));
+    const [fourthLast = '', thirdLast = ''] = ids.slice(-4);
+    await whole(fourthLast).hover();
+    const { x, y } = await middle(discardOf(fourthLast));
+    await page.mouse.move(x, y);
+    const before = await state();
+    expect(before.rows).toBe(100);
+    expect(before.top).toBeGreaterThan(0);
+    expect(await box.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(
+      before.top,
+    );
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(rowOf(fourthLast)).toHaveCount(0);
+    await whenIdle(page);
+    // A hundred rows again, scrolled as they were, and nothing added at the end of the box.
+    expect(await state()).toEqual(before);
+
+    // The pointer has not moved: the next press is the row that came up under it.
+    await expect(discardOf(thirdLast)).toHaveCSS('opacity', '1');
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(rowOf(thirdLast)).toHaveCount(0);
+    await whenIdle(page);
+    expect(await state()).toEqual(before);
   });
 }
 

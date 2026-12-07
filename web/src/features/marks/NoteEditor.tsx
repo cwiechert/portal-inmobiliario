@@ -72,7 +72,10 @@ export function NoteEditor({ id }: { id: string }) {
     if (mounted.current) {
       setSaving('saving');
     }
-    void now.saveNote(id, note === '' ? null : note).then((ok) => {
+    // Asked if this save fails. A text typed over since is saved when that typing stops, and
+    // one taken back to the saved note needs no save: neither failure is one to speak of.
+    const stillInField = () => asNote(latest.current.text) === note;
+    void now.saveNote(id, note === '' ? null : note, stillInField).then((ok) => {
       onTheirWay.current -= 1;
       if (mounted.current && lastSave.current === mine) {
         // Text typed since this save went out is still waiting for its own: not "Saved" yet.

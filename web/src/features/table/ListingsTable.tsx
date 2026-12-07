@@ -116,10 +116,13 @@ export function ListingsTable({ rows: allRows, total, outliers, discarded, dropp
       </div>
       {allRows.length === 0 && <NoResults total={total} onClear={focusFirstRowNext} />}
       {/* The box that scrolls the rows, sideways too when the columns do not fit. The header
-          row stays at its top, so a row brought into view stops below it (`scroll-pt-9`). */}
+          row stays at its top, so a row brought into view stops below it (`scroll-pt-9`). A row
+          that leaves a page with another one after it is replaced from that one
+          (`data-refilled`). */}
       <div
         ref={scroller}
         data-rows
+        data-refilled={page < pages ? '' : undefined}
         hidden={allRows.length === 0}
         className="min-h-0 flex-1 scroll-pt-9 overflow-auto overscroll-contain"
       >

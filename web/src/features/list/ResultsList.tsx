@@ -111,6 +111,8 @@ export function ResultsList(props: Props) {
       <ul
         ref={scroller}
         data-rows
+        // A row that leaves a page with another one after it is replaced from that one.
+        data-refilled={page < pages ? '' : undefined}
         aria-label={en.panel.results}
         hidden={allRows.length === 0}
         className="min-h-0 flex-1 max-md:flex-none md:overflow-y-auto md:overscroll-contain"

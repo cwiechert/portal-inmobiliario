@@ -675,8 +675,16 @@
 >       end of the box instead (`keepRowsInPlace` in `MarkButtons.tsx`: `padding-bottom` on
 >       `[data-rows]`, set as the button is pressed), so the row after it comes up under
 >       the pointer as anywhere else in the list, the table or a building's list. It is
->       given back once the mouse is off the rows. Only for a press of the mouse: a finger
->       and the keyboard leave no pointer resting on the rows.
+>       given back when the mouse next moves over another part of the page. A mouse that
+>       leaves the window straight from the rows gives it back only once it returns and
+>       does that: leaving the window is not taken as a signal, because it was not checked
+>       whether a window that comes over a resting mouse looks the same to the page, and
+>       the rows would then move under it. Not on a page with another one after it
+>       (`data-refilled`): it is filled again from that one, its box stays as long, and
+>       room kept there would add up, a row for every press, as the list is scrolled into
+>       it. Only for a press of the mouse: a finger and the keyboard keep none, also when a
+>       mouse rests on the rows meanwhile (accepted: it takes two kinds of input in turn
+>       with the mouse not moved).
 >     - **Notes.** `NoteEditor`, one per listing (`key`), has no button to save. It saves
 >       800 ms after the typing stops, when the field loses the focus, when the listing is
 >       left and when the tab is hidden; the line above the field says "Saving…", "Saved" or
@@ -684,7 +692,10 @@
 >       its own save. A note of spaces alone is no note. At most 4,000 characters, counted
 >       on screen from 3,800. A text typed back to the saved note is not written; if a save
 >       of it had failed, the message of that failure goes as the text is back
->       (`noteTakenBack`), since its "Retry" would write what was taken back.
+>       (`noteTakenBack`), since its "Retry" would write what was taken back. A save that
+>       fails says so only if its field holds that text still (`stillInField`, asked as it
+>       fails): what was typed over it is saved when that typing stops, and what was taken
+>       back while the save was on its way is the saved note again.
 >     - **Messages.** `sonner` 2.0.8 (shadcn's `sonner.tsx` without `next-themes`), at the
 >       bottom left: over the map or the table, and no wider than that column leaves room
 >       for (`--width`, Sonner's 356 px or the window less 468), so clear of the panel at
@@ -692,8 +703,9 @@
 >       layout, over the width of the screen, ends at 600 px, and from there to 767 the same
 >       distance is its `offset`. A message takes the pointer also over an open sheet or
 >       list of options, and a tap on it does not close the filters. Over the table it
->       lies on the buttons of the last two rows in sight while it shows; a press that
->       lands on it does nothing (accepted). One message per
+>       lies on the buttons of the last two rows in sight while it shows, and on "Discard"
+>       of the third once two messages are stacked; a press that lands on a message, or
+>       between two of them, does nothing (accepted). One message per
 >       listing and kind, and each a new one for Sonner (`say`, `unsay` in `MarksProvider`):
 >       Sonner takes a message away 200 ms after its button is pressed, and one made under
 >       the same id in that time would go with it. They end with the session.
@@ -707,7 +719,7 @@
 >       failed, also when that fails once more: for a status it is the press again, so a
 >       discard gets its "Undo". Neither "Retry" nor "Undo" does anything once the field was
 >       changed again (the button of a message that is leaving can still be pressed), and
->       what "Retry" writes is such a change: a second press of the same button does
+>       what either writes is such a change: a second press of the same button does
 >       nothing. A
 >       write that starts after the data of the session was cleared (a note is saved as its
 >       field goes) shows nothing and makes no marks.
@@ -739,7 +751,7 @@
 >       the listing opens (after the table went to its page, if it had to). A row that
 >       comes onto the page later, because another one was discarded or the pages were
 >       turned, leaves the table where the reader has it.
->     - **Checked.** `user-state.spec.ts` (37 tests), three tests in `phone.spec.ts`, nine
+>     - **Checked.** `user-state.spec.ts` (41 tests), three tests in `phone.spec.ts`, nine
 >       in `table.spec.ts` and `userState.test.ts`: a favourite that shows before the write
 >       answers and is there after a reload; a write that fails, is taken back and saved
 >       with "Retry"; a note saved by itself that a later change of status keeps; a note
@@ -764,8 +776,10 @@
 >       the keyboard's row when the one it was handed to leaves as well, a discard at the
 >       end of the list, of the table and of a building's list (also in a list barely
 >       longer than its box, and by a finger), the credits of the small map in a low
->       window, and that map when a dropped favourite joins. Every one of these fixes was
->       taken out once to see its test fail.
+>       window, and that map when a dropped favourite joins. After a fourth check, of
+>       those: a note taken back while its save is on its way, "Undo" pressed twice, and a
+>       discard at the end of a page that is filled again, in the list and in the table.
+>       Every one of these fixes was taken out once to see its test fail.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

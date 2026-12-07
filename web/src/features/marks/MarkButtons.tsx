@@ -83,13 +83,18 @@ function focusNeighbourRow(button: HTMLElement) {
  * scroll, so every row in sight would come down, and the mouse that pressed would rest on the
  * row above for its next press. The room the row took stays at the end of the box instead, and
  * the rows after it come up under the pointer as they do anywhere else in a list. It is given
- * back once the mouse is off the list, where the rows can move with nothing to press by
- * mistake (the way a strip of tabs keeps their widths while tabs are closed).
+ * back when the mouse next moves over another part of the page, where the rows can move with
+ * nothing to press by mistake (the way a strip of tabs keeps their widths while tabs are
+ * closed).
+ *
+ * Not on a page that is filled again from the next one (`data-refilled`): its box stays as
+ * long as it was, and room kept there would add up, a row for every press, as the list is
+ * scrolled into it.
  */
 function keepRowsInPlace(button: HTMLElement) {
   const item = button.closest<HTMLElement>('li, tr');
   const box = button.closest<HTMLElement>('[data-rows]');
-  if (!item || !box) {
+  if (!item || !box || box.hasAttribute('data-refilled')) {
     return;
   }
   // What the box needs at its end to stay scrolled as it is, once the row is gone. A box that

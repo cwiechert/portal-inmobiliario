@@ -23,8 +23,11 @@ type MarksValue = {
    * when the listing leaves the view on screen with it.
    */
   setStatus: (id: string, status: UserStatus | null) => boolean;
-  /** Saves a note, or takes it away with null. Resolves to whether it was saved. */
-  saveNote: (id: string, note: string | null) => Promise<boolean>;
+  /**
+   * Saves a note, or takes it away with null. Resolves to whether it was saved. `stillInField`
+   * is asked when the save has failed: whether the field it came from holds that text still.
+   */
+  saveNote: (id: string, note: string | null, stillInField?: () => boolean) => Promise<boolean>;
   /**
    * The text of a note was typed back to the note that is saved. If a save of it had failed,
    * its message goes: nothing is left to say, or to try again.
@@ -40,6 +43,8 @@ const fieldKey = (patch: UserStatePatch) =>
 // One message per listing and kind: a newer one takes the place of the one before.
 const notSavedKey = (patch: UserStatePatch) => `not-saved:${fieldKey(patch)}`;
 const leftKey = (id: string) => `left:${id}`;
+/** A change that comes from no field is the one meant for as long as it is the last. */
+const always = () => true;
 
 type Props = {
   marks: Marks;
@@ -113,7 +118,7 @@ export function MarksProvider({ marks, byId, children }: Props) {
       show(toastId);
     }
 
-    function write(patch: UserStatePatch): Promise<boolean> {
+    function write(patch: UserStatePatch, stillInField = always): Promise<boolean> {
       const field = fieldKey(patch);
       lastWrite.current.set(field, patch);
       // What an earlier try of this field had to say is about a change this one replaces.
@@ -131,13 +136,16 @@ export function MarksProvider({ marks, byId, children }: Props) {
             closing.current = null;
           }
           // Said for the last change made of the field only. After a newer one this failure
-          // changes nothing on screen, and the newer one answers for itself.
-          if (!gone.current && lastWrite.current.get(field) === patch) {
+          // changes nothing on screen, and the newer one answers for itself. Nor for a note
+          // its field holds no more: what was typed since is saved by the field when the
+          // typing stops, or is the saved note again, and "Retry" would write a text that is
+          // gone.
+          if (!gone.current && lastWrite.current.get(field) === patch && stillInField()) {
             say(notSavedKey(patch), (toastId) =>
               toast.error('status' in patch ? en.marks.statusNotSaved : en.marks.noteNotSaved, {
                 id: toastId,
                 duration: NOT_SAVED_MS,
-                action: { label: en.shell.retry, onClick: () => retry(patch) },
+                action: { label: en.shell.retry, onClick: () => retry(patch, stillInField) },
               }),
             );
           }
@@ -151,14 +159,14 @@ export function MarksProvider({ marks, byId, children }: Props) {
     // again: the button of a message that is leaving can still be pressed, and an earlier mark
     // or text must not go over a later one. Nor twice: what it writes is a change of its own,
     // so a second press of the same button finds the field changed.
-    function retry(patch: UserStatePatch) {
+    function retry(patch: UserStatePatch, stillInField: () => boolean) {
       if (lastWrite.current.get(fieldKey(patch)) !== patch) {
         return;
       }
       if ('status' in patch) {
         setStatus(patch.property_id, patch.status ?? null);
       } else {
-        void write({ ...patch });
+        void write({ ...patch }, stillInField);
       }
     }
 
@@ -185,9 +193,11 @@ export function MarksProvider({ marks, byId, children }: Props) {
             duration: UNDO_MS,
             action: {
               label: en.marks.undo,
-              // Like "Retry": not once the listing was marked again, or its change failed.
+              // Like "Retry": not once the listing was marked again, or its change failed. Nor
+              // twice: the button of a message that is leaving can still be pressed.
               onClick: () => {
                 if (leftBy.current.get(id) === patch) {
+                  leftBy.current.delete(id);
                   void write({ property_id: id, status: previous });
                 }
               },
@@ -204,7 +214,8 @@ export function MarksProvider({ marks, byId, children }: Props) {
       return leaves;
     }
 
-    const saveNote = (id: string, note: string | null) => write({ property_id: id, note });
+    const saveNote = (id: string, note: string | null, stillInField?: () => boolean) =>
+      write({ property_id: id, note }, stillInField);
 
     // After a save of the note failed, its text was typed back to what is saved (the editor
     // writes nothing then): the message would say that a note is not saved which is, and its
