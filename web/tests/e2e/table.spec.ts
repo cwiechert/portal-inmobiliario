@@ -7,6 +7,8 @@ import {
   openApp,
   type Page,
   query,
+  returnToTab,
+  rowsInSight,
   type TestWindow,
   test,
   whenIdle,
@@ -38,6 +40,14 @@ function selection(page: Page) {
 
 function mapRegion(page: Page) {
   return page.getByRole('region', { name: 'Map of listings' });
+}
+
+/** How far the page itself can scroll, sideways and down: it never should. */
+function pageOverflow(page: Page) {
+  return page.evaluate(() => [
+    document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    document.documentElement.scrollHeight - document.documentElement.clientHeight,
+  ]);
 }
 
 function view(page: Page) {
@@ -96,7 +106,9 @@ test('the header swaps the map and the table; the map turns small, shows every l
     items.map((item) => Math.round(item.getBoundingClientRect().height)),
   );
   expect(new Set(heights)).toEqual(new Set([36]));
+  // The first cell holds the two buttons of the marks, which have no text.
   await expect(tableRows(page).first().getByRole('cell')).toHaveText([
+    '',
     '$1.377.024 UF 30,00 + $133.000',
     '$21.516',
     '2',
@@ -125,11 +137,7 @@ test('the header swaps the map and the table; the map turns small, shows every l
   // Under it, nothing is open yet.
   await expect(selection(page)).toContainText('Select a listing to see it here.');
   // The page itself never scrolls.
-  const overflow = await page.evaluate(() => [
-    document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    document.documentElement.scrollHeight - document.documentElement.clientHeight,
-  ]);
-  expect(overflow).toEqual([0, 0]);
+  expect(await pageOverflow(page)).toEqual([0, 0]);
 
   // The table view is a step of the history; behind it the big map is as it was left.
   await page.goBack();
@@ -357,11 +365,12 @@ test('the small map follows the filters, and a marker on it opens its listing un
 test('below 1280 px the title column goes; narrower still, the table scrolls sideways in its box', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1100, height: 800 });
+  // With the column of the marks the table needs 709 px: its 680 at 1100 px were not enough.
+  await page.setViewportSize({ width: 1150, height: 800 });
   await openApp(page, '/?v=table');
   await expect(header(page, 'Listed')).toBeVisible();
   await expect(header(page, 'Title')).toBeHidden();
-  await expect(tableRows(page).first().getByRole('cell')).toHaveCount(7);
+  await expect(tableRows(page).first().getByRole('cell')).toHaveCount(8);
   const sideways = () =>
     page.evaluate(() => {
       const box = document.querySelector('[data-table] [data-rows]');
@@ -380,4 +389,68 @@ test('below 1280 px the title column goes; narrower still, the table scrolls sid
   // The map keeps its 420 px.
   const box = await mapRegion(page).boundingBox();
   expect(box?.width).toBe(420);
+});
+
+test('a mark on a row leaves the small map and the rows of the table where they are', async ({
+  page,
+}) => {
+  await openApp(page, '/?v=table');
+  // The reader looks closer at one part of the map, and further down the table.
+  await jumpTo(page, [-70.58, -33.41], 16);
+  const before = await view(page);
+  const box = tableOf(page).locator('[data-rows]');
+  const top = () => box.evaluate((element) => element.scrollTop);
+  await box.evaluate((element) => element.scrollTo({ top: 1500 }));
+  const id = (await rowsInSight(box))[3];
+  const row = tableOf(page).locator(`tr[data-row="${id}"]`);
+  const favourite = row.getByRole('button', { name: 'Favourite' });
+
+  await row.hover();
+  const place = await top();
+  expect(place).toBeGreaterThan(1000);
+  await favourite.click();
+  await expect(favourite).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(400); // longer than the pause before the map follows the filters
+  await whenIdle(page);
+  expect(await view(page)).toEqual(before);
+  expect(await top()).toBe(place);
+
+  // Nor does a return to the tab, which reads the marks again.
+  await returnToTab(page);
+  await page.waitForTimeout(400);
+  expect(await view(page)).toEqual(before);
+  expect(await top()).toBe(place);
+});
+
+test('with a listing open the page itself still does not scroll, in either view', async ({
+  page,
+}) => {
+  await openApp(page, '/?id=MOCK000118');
+  await expect(page.getByRole('region', { name: 'Listing details' })).toBeVisible();
+  expect(await pageOverflow(page)).toEqual([0, 0]);
+
+  await page.goto('/?v=table&id=MOCK000118');
+  await whenIdle(page);
+  await expect(selection(page).getByRole('heading', { level: 2 })).toBeVisible();
+  expect(await pageOverflow(page)).toEqual([0, 0]);
+});
+
+test('in a window too low for both, the small map gives way to what is open under it', async ({
+  page,
+}) => {
+  // A phone on its side: wide enough for the table view, and 412 px high.
+  await page.setViewportSize({ width: 915, height: 412 });
+  await openApp(page, '/?v=table&id=MOCK000118');
+  expect(await pageOverflow(page)).toEqual([0, 0]);
+  const [map, open] = [await mapRegion(page).boundingBox(), await selection(page).boundingBox()];
+  if (!map || !open) {
+    throw new Error('The map or the selection has no box');
+  }
+  // The column is shared in two halves, and the listing's buttons are in sight.
+  expect(map.height).toBeLessThan(320);
+  expect(Math.abs(open.height - map.height)).toBeLessThanOrEqual(1);
+  expect(open.y + open.height).toBeLessThanOrEqual(412);
+  await expect(selection(page).getByRole('button', { name: 'Favourite' })).toBeInViewport({
+    ratio: 1,
+  });
 });

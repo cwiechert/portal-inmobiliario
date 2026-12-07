@@ -19,15 +19,24 @@ import {
   rangeDomains,
   rangeValues,
 } from '@/domain/filters';
+import { type Marks, MINE } from '@/domain/marks';
 import { en } from '@/i18n/en';
 import { formatInteger } from '@/lib/format';
 import { useUrlState } from '@/state/urlState';
+import { Choice } from './Choice';
 import { RangeEditor, rangeBars } from './RangeFilter';
 
 type Props = {
-  /** Every active listing: the sliders and their bars are measured on them. */
+  /**
+   * Every loaded listing: the sliders are measured on the listed ones, and their bars on the
+   * ones the other filters keep.
+   */
   rows: readonly ListingRow[];
-  /** How many listings pass the filters. */
+  /** What the user made of them: the view of the marks is one of the filters. */
+  marks: Marks;
+  /** How many listings the view of the marks is about. */
+  total: number;
+  /** How many of them pass the filters. */
   shown: number;
 };
 
@@ -43,7 +52,7 @@ type CloseWatcherLike = { onclose: (() => void) | null; destroy(): void };
  * once, like there: the button at the bottom says how many listings are left and closes the
  * sheet.
  */
-export function FilterSheet({ rows, shown }: Props) {
+export function FilterSheet({ rows, marks, total, shown }: Props) {
   const { filters, clearFilters } = useUrlState();
   const [open, setOpen] = useState(false);
   const inUse = activeGroups(filters).length;
@@ -73,7 +82,15 @@ export function FilterSheet({ rows, shown }: Props) {
           {en.sheet.open(inUse === 0 ? null : formatInteger(inUse))}
         </Button>
       </SheetTrigger>
-      <SheetContent aria-describedby={undefined}>
+      <SheetContent
+        aria-describedby={undefined}
+        // A message ("Undo", "Retry") lies over the sheet: its button is not a way out of it.
+        onInteractOutside={(event) => {
+          if (event.target instanceof Element && event.target.closest('[data-sonner-toaster]')) {
+            event.preventDefault();
+          }
+        }}
+      >
         <div className="flex h-14 shrink-0 items-center justify-between border-b pr-1.5 pl-4">
           <SheetTitle>{en.sheet.title}</SheetTitle>
           <SheetClose asChild>
@@ -83,7 +100,7 @@ export function FilterSheet({ rows, shown }: Props) {
           </SheetClose>
         </div>
         {/* It exists only while the sheet is open, so nothing is counted for a closed sheet. */}
-        <Controls rows={rows} />
+        <Controls rows={rows} marks={marks} />
         <div className="flex shrink-0 gap-2 border-t p-3">
           <Button
             type="button"
@@ -104,29 +121,30 @@ export function FilterSheet({ rows, shown }: Props) {
           closed (a zone, the outliers), and the bar of a wide screen, which says it there, is
           not on a phone. An open sheet leaves a live region outside it within hearing. */}
       <p aria-live="polite" className="sr-only">
-        {en.filters.matching(formatInteger(shown), formatInteger(rows.length))}
+        {en.filters.matching(formatInteger(shown), formatInteger(total))}
       </p>
     </Sheet>
   );
 }
 
-function Controls({ rows }: { rows: readonly ListingRow[] }) {
+function Controls({ rows, marks }: { rows: readonly ListingRow[]; marks: Marks }) {
   const { filters, setFilters } = useUrlState();
   const searchId = useId();
   const bedsLabel = useId();
+  const mineLabel = useId();
   const domains = useMemo(() => rangeDomains(rows), [rows]);
   // The bars follow the other filters, which change right here while the sheet is open.
   const bars = useMemo(() => {
     const barsOf = (name: RangeName) =>
-      rangeBars(rangeValues(applyFilters(rows, filters, name), name), domains[name]);
+      rangeBars(rangeValues(applyFilters(rows, filters, marks, name), name), domains[name]);
     return {
       price: barsOf('price'),
       area: barsOf('area'),
       ppm2: barsOf('ppm2'),
       days: barsOf('days'),
     };
-  }, [rows, filters, domains]);
-  const undated = useMemo(() => countUndated(rows, filters), [rows, filters]);
+  }, [rows, filters, marks, domains]);
+  const undated = useMemo(() => countUndated(rows, filters, marks), [rows, filters, marks]);
   const most = BEDS[BEDS.length - 1];
 
   const range = (name: RangeName, note: string | null = null) => (
@@ -221,6 +239,25 @@ function Controls({ rows }: { rows: readonly ListingRow[] }) {
       </Part>
 
       {range('days', undated > 0 ? en.filters.undated(formatInteger(undated)) : null)}
+
+      {/* Five choices do not fit in a line of buttons: a list, as on a wide screen. */}
+      <Part>
+        <p id={mineLabel} className="font-semibold tracking-tight">
+          {en.filters.mine.label}
+        </p>
+        <Choice
+          label={en.filters.mine.label}
+          labelledBy={mineLabel}
+          placeholder={en.filters.mine.none}
+          unset={en.filters.mine.none}
+          value={filters.mine}
+          options={MINE.map((value) => ({ value, label: en.filters.mine[value] }))}
+          onChange={(value) =>
+            setFilters({ mine: MINE.find((option) => option === value) ?? null })
+          }
+          className="w-full"
+        />
+      </Part>
 
       <Part>
         <p className="font-semibold tracking-tight">{en.sheet.outliers}</p>

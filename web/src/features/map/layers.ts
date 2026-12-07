@@ -2,9 +2,10 @@
 //
 // Zoomed out, nearby locations merge into clusters that show how many listings they hold. From
 // zoom 15 every location (a building) is its own marker, with a count when it has several
-// listings. A listing is a filled slate dot; a cluster is a paper disc with an ink ring, lighter
-// than the dots, because it is a sum and not a listing; copper is the one being pointed at.
-// Colour by price arrives with the market analysis.
+// listings. A listing is a filled petrol dot; a cluster is a paper disc with a petrol ring,
+// lighter than the dots, because it is a sum and not a listing; copper is the one being pointed
+// at. A building with a favourite has a second ring around its dot, and one the portal no longer
+// lists is grey. Colour by price arrives with the market analysis.
 import type { FilterSpecification, StyleSpecification } from 'maplibre-gl';
 import type { LayerProps } from 'react-map-gl/maplibre';
 
@@ -59,8 +60,9 @@ export const MAP_COLORS = {
   ink: '#1c2733',
   petrol: '#0f4c5c',
   copper: '#b4531f',
+  rule: '#8a96a3',
 } as const;
-const { paper: PAPER, ink: INK, petrol: MARKER, copper: POINTED } = MAP_COLORS;
+const { paper: PAPER, ink: INK, petrol: MARKER, copper: POINTED, rule: FAINT } = MAP_COLORS;
 const BOLD = ['Noto Sans Bold'];
 const REGULAR = ['Noto Sans Regular'];
 
@@ -165,6 +167,31 @@ const locationHit: LayerProps = {
   },
 };
 
+/**
+ * The ring of a building with a favourite: a petrol disc under its dot, wide enough to show
+ * around the dot's paper edge. A shape and not a colour of its own, so it will still read when
+ * the dots take the colours of the prices.
+ */
+const favouriteRing: LayerProps = {
+  id: 'loc-favourite',
+  type: 'circle',
+  filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'fav'], true]],
+  paint: {
+    'circle-radius': [
+      'interpolate',
+      ['linear'],
+      ['zoom'],
+      10,
+      ['case', ['>', ['get', 'count'], 1], 6.5, 5.5],
+      13,
+      ['case', ['>', ['get', 'count'], 1], 9.5, 8],
+      16,
+      ['case', ['>', ['get', 'count'], 1], 15, 12],
+    ],
+    'circle-color': MARKER,
+  },
+};
+
 const locationCircles: LayerProps = {
   id: 'loc-circles',
   type: 'circle',
@@ -181,10 +208,11 @@ const locationCircles: LayerProps = {
       16,
       ['case', ['>', ['get', 'count'], 1], 11, 8],
     ],
-    'circle-color': MARKER,
+    'circle-color': ['case', ['==', ['get', 'muted'], true], FAINT, MARKER],
     'circle-opacity': 0.92,
     'circle-stroke-color': PAPER,
-    'circle-stroke-width': 1,
+    // A wider paper edge keeps the dot of a favourite apart from its ring.
+    'circle-stroke-width': ['case', ['==', ['get', 'fav'], true], 1.5, 1],
   },
 };
 
@@ -263,6 +291,7 @@ export const HIGHLIGHT_LAYERS: LayerProps[] = [active, activeCount];
 /** In drawing order: later layers are drawn on top. */
 export const LOCATION_LAYERS: LayerProps[] = [
   locationHit,
+  favouriteRing,
   locationCircles,
   locationCount,
   locationPrice,

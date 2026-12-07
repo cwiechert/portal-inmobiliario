@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useApi } from '@/api';
 import { fetchAllPages } from '@/api/paging';
 import { ApiError } from '@/api/types';
@@ -28,6 +28,30 @@ export function useActiveListings() {
       );
       return parseRows(ListingRowSchema, rows);
     },
+    staleTime: 30 * MINUTE,
+    gcTime: 24 * HOUR,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** The start of the key of every `useMarkedListings` query. */
+export const markedListingsKey = ['listings', 'marked'] as const;
+
+/**
+ * Listings by id, whether the portal still lists them or not: the favourites and the listings
+ * with a note that are not among the active ones. While a longer list of ids is on its way, the
+ * rows of the list before stay.
+ */
+export function useMarkedListings(ids: readonly string[]) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...markedListingsKey, ids],
+    queryFn: async () => {
+      const rows = await api.fetchListingsByIds([...ids]);
+      return parseRows(ListingRowSchema, rows).rows;
+    },
+    enabled: ids.length > 0,
+    placeholderData: keepPreviousData,
     staleTime: 30 * MINUTE,
     gcTime: 24 * HOUR,
     refetchOnWindowFocus: false,

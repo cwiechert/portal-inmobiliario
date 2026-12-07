@@ -7,6 +7,7 @@ import {
   toHighlightCollection,
   toLocationCollection,
 } from './locations';
+import { type Marks, NO_MARKS } from './marks';
 import { listing } from './testListing';
 
 const label = (lowest: number, count: number) => `${count}x${lowest}`;
@@ -51,7 +52,7 @@ describe('toLocationCollection', () => {
     ];
     const byId = new Map(rows.map((row) => [row.id, row]));
 
-    const { features } = toLocationCollection(groupByLocation(rows), byId, label);
+    const { features } = toLocationCollection(groupByLocation(rows), byId, label, NO_MARKS);
 
     expect(features).toEqual([
       {
@@ -74,7 +75,7 @@ describe('toLocationCollection', () => {
     ];
     const byId = new Map(rows.map((row) => [row.id, row]));
 
-    const [feature] = toLocationCollection(groupByLocation(rows), byId, label).features;
+    const [feature] = toLocationCollection(groupByLocation(rows), byId, label, NO_MARKS).features;
 
     expect(feature?.properties.label).toBe('2x800000');
   });
@@ -86,9 +87,34 @@ describe('toLocationCollection', () => {
     ];
     const byId = new Map(rows.map((row) => [row.id, row]));
 
-    const [feature] = toLocationCollection(groupByLocation(rows), byId, label).features;
+    const [feature] = toLocationCollection(groupByLocation(rows), byId, label, NO_MARKS).features;
 
     expect(feature?.properties).toEqual({ key: '-33.410000,-70.560000', count: 2 });
+  });
+
+  it('marks the group that holds a favourite, and the one the portal lists no more', () => {
+    const gone = '2026-12-03T08:12:03';
+    const rows = [
+      listing('A', -33.41, -70.56),
+      listing('B', -33.41, -70.56, { delisted_at: gone }),
+      listing('C', -33.42, -70.57, { delisted_at: gone }),
+      listing('D', -33.43, -70.58),
+    ];
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const marks: Marks = new Map([
+      ['B', { status: 'favorite', note: null }],
+      ['D', { status: 'discarded', note: 'Too dark' }],
+    ]);
+
+    const { features } = toLocationCollection(groupByLocation(rows), byId, label, marks);
+    const marked = features.map(({ properties }) => [properties.fav, properties.muted]);
+
+    // A favourite among two; no listing left; a discarded one with a note is neither.
+    expect(marked).toEqual([
+      [true, undefined],
+      [undefined, true],
+      [undefined, undefined],
+    ]);
   });
 
   it('ignores members without a value when others have one', () => {
@@ -98,7 +124,7 @@ describe('toLocationCollection', () => {
     ];
     const byId = new Map(rows.map((row) => [row.id, row]));
 
-    const [feature] = toLocationCollection(groupByLocation(rows), byId, label).features;
+    const [feature] = toLocationCollection(groupByLocation(rows), byId, label, NO_MARKS).features;
 
     expect(feature?.properties).toMatchObject({ count: 2, ppm2: 0.6, label: '2x800000' });
   });

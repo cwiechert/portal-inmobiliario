@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { CoverImage } from '@/components/CoverImage';
-import { isNew } from '@/components/listingText';
+import { isNew, notSeenLine } from '@/components/listingText';
 import { MarkerDot } from '@/components/MarkerDot';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,8 @@ import { type LocationGroup, locationKey } from '@/domain/locations';
 import { displayPrice } from '@/domain/price';
 import { qualityFlags } from '@/domain/quality';
 import { membersByPrice, neighboursOf } from '@/domain/selection';
+import { MarkButtons } from '@/features/marks/MarkButtons';
+import { NoteEditor } from '@/features/marks/NoteEditor';
 import { en } from '@/i18n/en';
 import { formatArea, formatDate, formatInteger, formatPerM2, formatRate } from '@/lib/format';
 import { useUrlState } from '@/state/urlState';
@@ -23,7 +25,7 @@ type Props = {
   loc: string | null;
   /** The listings the filters keep, in their order: what Previous and Next walk through. */
   resultIds: readonly string[];
-  /** Every active listing, so one that stopped matching the filters can still be read. */
+  /** Every loaded listing, so one that stopped matching the filters can still be read. */
   byId: ReadonlyMap<string, ListingRow>;
   /** The locations of the listings the filters keep. */
   groupByKey: ReadonlyMap<string, LocationGroup>;
@@ -59,6 +61,7 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
   const here = groupByKey.get(locationKey(listing.lat, listing.lon))?.ids.length ?? 1;
   const title = listing.title ?? listing.id;
   const price = displayPrice(listing);
+  const notSeen = notSeenLine(listing, 'full');
 
   return (
     <>
@@ -112,11 +115,19 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
           </div>
         )}
       </PanelHeader>
+      {/* What the user makes of it, always in sight: the rest of the panel scrolls under it. */}
+      <MarkButtons
+        id={listing.id}
+        look="labelled"
+        className="shrink-0 border-b px-4 py-2 max-md:px-2 max-md:py-1"
+      />
 
-      {/* A new box per listing: Next shows the next one from its top, with its own picture. */}
+      {/* A new box per listing: Next shows the next one from its top, with its own picture.
+          `relative`: the text of a link that only a screen reader gets is placed out of the
+          flow, and without it that text would lie outside this box and make the page scroll. */}
       <div
         key={listing.id}
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-4 text-sm"
+        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-4 text-sm"
       >
         {!inResults && (
           <p role="status" className="rounded-md bg-muted px-3 py-2 text-foreground-soft">
@@ -158,9 +169,15 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
               {rateNote(listing, rates.data)}
             </p>
           )}
-          {(isNew(listing) || listing.furnished === true || flags.length > 0) && (
+          {(notSeen !== null ||
+            isNew(listing) ||
+            listing.furnished === true ||
+            flags.length > 0) && (
             <p className="flex flex-wrap gap-1 pt-1">
-              {isNew(listing) && <Badge variant="fresh">{en.listing.isNew}</Badge>}
+              {notSeen !== null && <Badge variant="outline">{notSeen}</Badge>}
+              {notSeen === null && isNew(listing) && (
+                <Badge variant="fresh">{en.listing.isNew}</Badge>
+              )}
               {listing.furnished === true && (
                 <Badge variant="furnished">{en.listing.furnished}</Badge>
               )}
@@ -187,6 +204,10 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
             <ChevronRight aria-hidden="true" data-icon="inline-end" />
           </Button>
         )}
+
+        {/* A new editor per listing: Previous and Next keep this panel, and what was typed for
+            one listing is saved for that one as its editor goes. */}
+        <NoteEditor key={listing.id} id={listing.id} />
 
         <p className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-2 font-mono">

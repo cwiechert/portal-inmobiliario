@@ -1,7 +1,7 @@
 // Short texts about a listing that several components show the same way.
 import type { ListingRow } from '@/data/schema';
 import { en } from '@/i18n/en';
-import { formatArea, formatInteger } from '@/lib/format';
+import { formatArea, formatDate, formatDateShort, formatInteger } from '@/lib/format';
 
 /** `2 bd · 2 ba · 70 m²`, leaving out what the listing does not say. */
 export function factsLine(listing: Pick<ListingRow, 'bedrooms' | 'bathrooms' | 'area_m2'>): string {
@@ -37,4 +37,20 @@ export function isNew(listing: Pick<ListingRow, 'days_on_market' | 'listed_date_
     listing.days_on_market !== null &&
     listing.days_on_market <= 3
   );
+}
+
+/**
+ * `Not seen since 03-12-2026` for a listing the portal's search no longer returns (it shows
+ * only because the user kept it); null while it is listed. The words make no claim about why.
+ * `short` is for a row, where the room is the title's: `Not seen since 03-dic`.
+ */
+export function notSeenLine(
+  listing: Pick<ListingRow, 'delisted_at' | 'last_seen_at'>,
+  length: 'full' | 'short',
+): string | null {
+  if (listing.delisted_at === null) {
+    return null;
+  }
+  const since = listing.last_seen_at ?? listing.delisted_at;
+  return en.marks.notSeenSince(length === 'short' ? formatDateShort(since) : formatDate(since));
 }

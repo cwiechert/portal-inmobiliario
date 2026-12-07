@@ -7,6 +7,7 @@ import type { ListingRow } from '@/data/schema';
 import type { LocationGroup } from '@/domain/locations';
 import { displayPrice } from '@/domain/price';
 import { membersByPrice } from '@/domain/selection';
+import { MarkSigns } from '@/features/marks/MarkButtons';
 import { en } from '@/i18n/en';
 import { formatClp, formatInteger, formatPerM2 } from '@/lib/format';
 import { useUiStore } from '@/state/uiStore';
@@ -113,9 +114,14 @@ function ListingPreview({ listing, cover }: { listing: ListingRow; cover: boolea
       {/* As a row of the list: the price, with what it is made of under it here, the flat, then
           the title. */}
       <div className="flex flex-col gap-0.5 px-3 py-2.5">
-        <p className="text-md font-semibold tracking-tight">
-          <PriceText listing={listing} layout="stacked" />
-        </p>
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-md font-semibold tracking-tight">
+            <PriceText listing={listing} layout="stacked" />
+          </p>
+          <span className="pt-1">
+            <MarkSigns id={listing.id} />
+          </span>
+        </div>
         <p className="tabular-nums text-foreground-soft">
           {facts}
           {facts !== '' && listing.total_clp_per_m2 !== null && ' · '}
@@ -153,8 +159,9 @@ function GroupPreview({ members, rows }: { members: readonly ListingRow[]; rows:
         <ul className="mt-1 flex flex-col gap-1 border-t pt-2 tabular-nums">
           {members.slice(0, rows).map((member) => (
             <li key={member.id} className="flex items-baseline justify-between gap-3">
-              <span className="font-semibold whitespace-nowrap">
+              <span className="flex items-center gap-1.5 font-semibold whitespace-nowrap">
                 {displayPrice(member).main ?? en.shell.missing}
+                <MarkSigns id={member.id} />
               </span>
               <span className="truncate text-xs text-foreground-soft">{factsLine(member)}</span>
             </li>

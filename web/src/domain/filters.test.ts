@@ -3,6 +3,7 @@ import {
   activeGroups,
   applyFilters,
   clearGroup,
+  countDiscarded,
   countOutliers,
   countUndated,
   FILTER_GROUPS,
@@ -12,14 +13,16 @@ import {
   rangeDomain,
   rangeDomains,
   rangeValues,
+  viewBase,
 } from './filters';
+import { type Marks, NO_MARKS } from './marks';
 import { listing } from './testListing';
 
 type Extra = Parameters<typeof listing>[3];
 const row = (id: string, extra: Extra = {}) => listing(id, -33.4, -70.6, extra);
 const ids = (rows: readonly { id: string }[]) => rows.map((item) => item.id).join(' ');
 const filtered = (rows: Parameters<typeof applyFilters>[0], filters: Partial<Filters>) =>
-  ids(applyFilters(rows, { ...NO_FILTERS, ...filters }));
+  ids(applyFilters(rows, { ...NO_FILTERS, ...filters }, NO_MARKS));
 
 describe('applyFilters', () => {
   it('lets every normal listing through when nothing is set, in the order given', () => {
@@ -171,10 +174,10 @@ describe('applyFilters', () => {
     });
 
     it('counts the listings without a known date that the other filters keep', () => {
-      expect(countUndated(rows, NO_FILTERS)).toBe(2);
-      expect(countUndated(rows, { ...NO_FILTERS, dmax: 7 })).toBe(2);
+      expect(countUndated(rows, NO_FILTERS, NO_MARKS)).toBe(2);
+      expect(countUndated(rows, { ...NO_FILTERS, dmax: 7 }, NO_MARKS)).toBe(2);
       const some = [...rows, row('W', { listed_date_source: 'unknown', bedrooms: 4 })];
-      expect(countUndated(some, { ...NO_FILTERS, dmax: 7, beds: [4] })).toBe(1);
+      expect(countUndated(some, { ...NO_FILTERS, dmax: 7, beds: [4] }, NO_MARKS)).toBe(1);
     });
 
     it('gives the slider and its bars only the days of the listings with a date', () => {
@@ -188,8 +191,8 @@ describe('applyFilters', () => {
     const rows = [row('A'), row('O', { bedrooms: 140 }), row('P', { price_uf: 18_850 })];
     expect(filtered(rows, {})).toBe('A');
     expect(filtered(rows, { outl: true })).toBe('A O P');
-    expect(countOutliers(rows, NO_FILTERS)).toBe(2);
-    expect(countOutliers(rows, { ...NO_FILTERS, outl: true })).toBe(2);
+    expect(countOutliers(rows, NO_FILTERS, NO_MARKS)).toBe(2);
+    expect(countOutliers(rows, { ...NO_FILTERS, outl: true }, NO_MARKS)).toBe(2);
   });
 
   it('counts only the outliers the other filters keep', () => {
@@ -197,7 +200,7 @@ describe('applyFilters', () => {
       row('O', { bedrooms: 140, furnished: true }),
       row('P', { price_uf: 18_850, furnished: false }),
     ];
-    expect(countOutliers(rows, { ...NO_FILTERS, furn: 'yes' })).toBe(1);
+    expect(countOutliers(rows, { ...NO_FILTERS, furn: 'yes' }, NO_MARKS)).toBe(1);
   });
 
   it('keeps only the listings inside the drawn zone', () => {
@@ -229,9 +232,85 @@ describe('applyFilters', () => {
       row('C', { bedrooms: 4, total_clp: 1_000_000 }),
     ];
     const filters = { ...NO_FILTERS, beds: [2 as const], pmax: 2_000_000 };
-    expect(ids(applyFilters(rows, filters))).toBe('A');
-    expect(ids(applyFilters(rows, filters, 'price'))).toBe('A B');
-    expect(ids(applyFilters(rows, filters, 'beds'))).toBe('A C');
+    expect(ids(applyFilters(rows, filters, NO_MARKS))).toBe('A');
+    expect(ids(applyFilters(rows, filters, NO_MARKS, 'price'))).toBe('A B');
+    expect(ids(applyFilters(rows, filters, NO_MARKS, 'beds'))).toBe('A C');
+  });
+});
+
+describe('the views of the marks', () => {
+  const gone = '2026-12-03T08:12:03';
+  const rows = [
+    row('A'),
+    row('F', { total_clp: 2_000_000 }),
+    row('N'),
+    row('D'),
+    row('GF', { delisted_at: gone }),
+    row('GN', { delisted_at: gone, total_clp: 2_000_000 }),
+    row('G', { delisted_at: gone }),
+    row('O', { bedrooms: 140 }),
+  ];
+  const marks: Marks = new Map([
+    ['F', { status: 'favorite', note: null }],
+    ['N', { status: null, note: 'Visit on Saturday' }],
+    ['D', { status: 'discarded', note: null }],
+    ['GF', { status: 'favorite', note: null }],
+    ['GN', { status: null, note: 'Ask again in March' }],
+    ['O', { status: 'discarded', note: null }],
+  ]);
+  const shown = (filters: Partial<Filters>) =>
+    ids(applyFilters(rows, { ...NO_FILTERS, ...filters }, marks));
+
+  it('shows the listed ones that were not discarded when no view is chosen', () => {
+    expect(shown({})).toBe('A F N');
+    expect(ids(applyFilters(rows, NO_FILTERS, NO_MARKS))).toBe('A F N D');
+  });
+
+  it('shows each view, with the listings no longer listed where the view keeps them', () => {
+    expect(shown({ mine: 'fav' })).toBe('F GF');
+    expect(shown({ mine: 'noted' })).toBe('N GN');
+    expect(shown({ mine: 'discarded' })).toBe('D');
+    expect(shown({ mine: 'all' })).toBe('A F N D GF GN');
+    expect(shown({ mine: 'all', outl: true })).toBe('A F N D GF GN O');
+  });
+
+  it('combines a view with the other filters', () => {
+    expect(shown({ mine: 'fav', pmax: 1_500_000 })).toBe('GF');
+    expect(shown({ mine: 'noted', pmin: 1_500_000 })).toBe('GN');
+  });
+
+  it('counts the discarded listings the everyday view hides, among those the filters keep', () => {
+    // The discarded outlier is hidden as an outlier until those are shown.
+    expect(countDiscarded(rows, NO_FILTERS, marks)).toBe(1);
+    expect(countDiscarded(rows, { ...NO_FILTERS, outl: true }, marks)).toBe(2);
+    expect(countDiscarded(rows, { ...NO_FILTERS, beds: [3] }, marks)).toBe(0);
+    expect(countDiscarded(rows, { ...NO_FILTERS, mine: 'all' }, marks)).toBe(0);
+    expect(countDiscarded(rows, NO_FILTERS, NO_MARKS)).toBe(0);
+  });
+
+  it('counts the outliers of the view', () => {
+    expect(countOutliers(rows, NO_FILTERS, marks)).toBe(0);
+    expect(countOutliers(rows, { ...NO_FILTERS, mine: 'discarded' }, marks)).toBe(1);
+  });
+
+  it('says what a view is about, before the other filters', () => {
+    // Every listed one for the everyday view: the discarded and the outliers too.
+    expect(ids(viewBase(rows, marks, null))).toBe('A F N D O');
+    expect(ids(viewBase(rows, marks, 'fav'))).toBe('F GF');
+    expect(ids(viewBase(rows, marks, 'noted'))).toBe('N GN');
+    expect(ids(viewBase(rows, marks, 'discarded'))).toBe('D O');
+    expect(ids(viewBase(rows, marks, 'all'))).toBe('A F N D GF GN O');
+  });
+
+  it('measures the sliders on the listed ones only', () => {
+    // A kept listing far dearer than the listed ones: it must not stretch the price slider,
+    // which the same listing does while it is listed.
+    const dear = { total_clp: 9_000_000 };
+    const listed = rows.filter((item) => item.delisted_at === null);
+    expect(rangeDomains([...rows, row('GX', { ...dear, delisted_at: gone })])).toEqual(
+      rangeDomains(listed),
+    );
+    expect(rangeDomains([...rows, row('X', dear)]).price).not.toEqual(rangeDomains(listed).price);
   });
 });
 
@@ -257,6 +336,7 @@ describe('activeGroups and clearGroup', () => {
     };
     expect(activeGroups(filters)).toEqual(['q', 'price', 'days', 'outl', 'zone']);
     expect(activeGroups({ ...NO_FILTERS, dmin: 0 })).toEqual(['days']);
+    expect(activeGroups({ ...NO_FILTERS, mine: 'all', outl: true })).toEqual(['mine', 'outl']);
   });
 
   it('clears any group back to nothing set', () => {
@@ -273,6 +353,7 @@ describe('activeGroups and clearGroup', () => {
       furn: 'yes',
       dmin: 7,
       dmax: 30,
+      mine: 'fav',
       outl: true,
       zone: [
         { lat: 0, lon: 0 },

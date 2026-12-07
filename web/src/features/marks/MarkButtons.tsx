@@ -1,0 +1,184 @@
+import { cn } from 'cn';
+import { EyeOff, NotebookPen, Star } from 'lucide-react';
+import type { MouseEvent, ReactNode } from 'react';
+import { Button } from '@/components/ui/button';
+import type { UserStatus } from '@/data/schema';
+import { hasNote } from '@/domain/marks';
+import { en } from '@/i18n/en';
+import { useMark, useMarks } from './MarksProvider';
+
+type Props = {
+  /** The listing. */
+  id: string;
+  /**
+   * `icons`: two small buttons for a row of the list or of the table. They show while the
+   * pointer or the keyboard is on the row, and a pressed one always does. `labelled`: the two
+   * with their names, for the panel of a listing.
+   */
+  look: 'icons' | 'labelled';
+  /** For `icons`: whether Tab reaches them, which it does on the one row that is in its order. */
+  tabStop?: boolean;
+  className?: string;
+};
+
+/**
+ * Hidden until the row (an element with `group`) is pointed at or holds the keyboard focus:
+ * the row itself (a row of the table) or something in it (the row button of the list, one of
+ * these two). The focus a click of the mouse leaves behind does not count, so they go when the
+ * pointer does. A button that cannot be seen cannot be pressed either: on a touch screen wider
+ * than a phone the rows have no hover, and the same two buttons are in the panel of the listing.
+ */
+const QUIET =
+  'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-visible:pointer-events-auto group-focus-visible:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:opacity-100 aria-pressed:pointer-events-auto aria-pressed:opacity-100';
+
+/**
+ * The row leaves the list, and the button that was pressed with it: the keyboard goes to the
+ * row after it, or to the one before. When it was the only row, to the count of the results,
+ * or in the list of a building, which has none, to its panel.
+ */
+function focusNeighbourRow(button: HTMLElement) {
+  if (document.activeElement !== button) {
+    return;
+  }
+  const item = button.closest('li, tr');
+  const rowOf = (element: Element | null | undefined) =>
+    element?.matches('[data-row]') ? element : element?.querySelector('[data-row]');
+  const section = button.closest('section');
+  const target =
+    rowOf(item?.nextElementSibling) ??
+    rowOf(item?.previousElementSibling) ??
+    section?.querySelector('[data-results-count]') ??
+    section;
+  if (target instanceof HTMLElement) {
+    target.focus({ preventScroll: true });
+  }
+}
+
+/**
+ * Favourite and Discard for one listing. Each is a button that stays pressed while it holds;
+ * pressing one releases the other, and pressing it again releases it.
+ */
+export function MarkButtons({ id, look, tabStop = true, className }: Props) {
+  const { setStatus } = useMarks();
+  const status = useMark(id)?.status ?? null;
+
+  const toggle = (event: MouseEvent<HTMLButtonElement>, wanted: UserStatus) => {
+    // In the table the row itself opens on a click.
+    event.stopPropagation();
+    const button = event.currentTarget;
+    const leaves = setStatus(id, status === wanted ? null : wanted);
+    if (leaves && look === 'icons') {
+      focusNeighbourRow(button);
+    }
+  };
+
+  // A favourite's star is filled, so it differs from the other by more than its colour.
+  const filled = cn(status === 'favorite' && 'fill-current');
+
+  if (look === 'labelled') {
+    const pressed =
+      'aria-pressed:border-primary aria-pressed:bg-primary-wash aria-pressed:text-primary aria-pressed:hover:bg-primary/15';
+    return (
+      <div className={cn('flex items-center gap-2', className)}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-pressed={status === 'favorite'}
+          onClick={(event) => toggle(event, 'favorite')}
+          className={pressed}
+        >
+          <Star aria-hidden="true" data-icon="inline-start" className={filled} />
+          {en.marks.favourite}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-pressed={status === 'discarded'}
+          onClick={(event) => toggle(event, 'discarded')}
+          className={pressed}
+        >
+          <EyeOff aria-hidden="true" data-icon="inline-start" />
+          {en.marks.discard}
+        </Button>
+      </div>
+    );
+  }
+
+  const icon = cn(
+    QUIET,
+    'text-muted-foreground hover:bg-background hover:text-foreground [&_svg]:size-3.5',
+  );
+  return (
+    <span className={cn('flex items-center gap-0.5', className)}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        aria-label={en.marks.favourite}
+        aria-pressed={status === 'favorite'}
+        tabIndex={tabStop ? 0 : -1}
+        onClick={(event) => toggle(event, 'favorite')}
+        className={cn(icon, 'aria-pressed:text-primary')}
+      >
+        <Star aria-hidden="true" className={filled} />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        aria-label={en.marks.discard}
+        aria-pressed={status === 'discarded'}
+        tabIndex={tabStop ? 0 : -1}
+        onClick={(event) => toggle(event, 'discarded')}
+        className={cn(icon, 'aria-pressed:text-foreground')}
+      >
+        <EyeOff aria-hidden="true" />
+      </Button>
+    </span>
+  );
+}
+
+function Sign({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="inline-flex">
+      {children}
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
+/**
+ * What the user made of a listing, as small signs: for a row without buttons (the phone's
+ * list), a popup of the map and the card of a tapped marker. With `only="note"`, the sign of
+ * the note alone, next to buttons that already say the rest.
+ */
+export function MarkSigns({ id, only }: { id: string; only?: 'note' }) {
+  const mark = useMark(id);
+  const favourite = only === undefined && mark?.status === 'favorite';
+  const discarded = only === undefined && mark?.status === 'discarded';
+  const noted = hasNote(mark);
+  if (!favourite && !discarded && !noted) {
+    return null;
+  }
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 align-middle [&_svg]:size-3">
+      {favourite && (
+        <Sign label={en.marks.isFavourite}>
+          <Star aria-hidden="true" className="fill-current text-primary" />
+        </Sign>
+      )}
+      {discarded && (
+        <Sign label={en.marks.isDiscarded}>
+          <EyeOff aria-hidden="true" className="text-foreground-soft" />
+        </Sign>
+      )}
+      {noted && (
+        <Sign label={en.marks.hasNote}>
+          <NotebookPen aria-hidden="true" className="text-foreground-soft" />
+        </Sign>
+      )}
+    </span>
+  );
+}

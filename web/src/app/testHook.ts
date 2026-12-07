@@ -22,6 +22,10 @@ export type TestHook = {
    * mouse uses them. Null without a map or for a key that is not two numbers.
    */
   screenPoint(locKey: string): { x: number; y: number } | null;
+  /** Makes the next write of a mark fail, once (mock mode only). */
+  failNextWrite(): void;
+  /** Makes the next reading of the marks fail, and the one more try it gets (mock mode only). */
+  failNextRead(): void;
   /** Moves a pretend mouse onto a location's marker. */
   hoverLocation(locKey: string): void;
   /** Clicks a location's marker with a pretend mouse. */
@@ -127,6 +131,16 @@ export function installTestHook(queryClient: QueryClient) {
     async featureCount() {
       const data = await liveMap()?.getSource<GeoJSONSource>(LOCATIONS_SOURCE)?.getData();
       return data?.type === 'FeatureCollection' ? data.features.length : 0;
+    },
+
+    failNextWrite() {
+      // Read, and removed, by the mock Api. Against the real server it does nothing.
+      sessionStorage.setItem('pi:mock-fail-next-write', '1');
+    },
+
+    failNextRead() {
+      // A reading that fails is tried once more (data/queryClient.ts): both fail.
+      sessionStorage.setItem('pi:mock-fail-reads', '2');
     },
 
     screenPoint,

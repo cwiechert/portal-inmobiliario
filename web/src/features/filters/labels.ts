@@ -77,6 +77,7 @@ export function filterChips(filters: Filters): Chip[] {
     ppm2: () => rangeChip('ppm2', filters.ppmin, filters.ppmax),
     furn: () => en.filters.furnished[filters.furn ?? 'yes'],
     days: () => rangeChip('days', filters.dmin, filters.dmax),
+    mine: () => chips.mine[filters.mine ?? 'all'],
     outl: () => chips.outliers,
     zone: () => chips.zone,
   };

@@ -876,6 +876,121 @@ test('a change of the count is said with the filters closed too', async ({ page 
   await expect(said).toHaveText('315 of 1.180 listings match.');
 });
 
+test('a listing is marked in its panel; its row shows the signs, and the filters have the views', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await openApp(page, '/?v=table');
+  const row = (id: string) => sidePanel(page).locator(`[data-row="${id}"]`);
+  const heightOf = (id: string) =>
+    row(id).evaluate((item) => Math.round(item.getBoundingClientRect().height));
+  // A row of the phone has no buttons next to it: they are in the panel it opens.
+  await expect(sidePanel(page).getByRole('button', { name: 'Favourite' })).toHaveCount(0);
+
+  await row('MOCK000118').tap();
+  const favourite = details(page).getByRole('button', { name: 'Favourite' });
+  await favourite.tap();
+  await expect(favourite).toHaveAttribute('aria-pressed', 'true');
+  await details(page).getByRole('textbox', { name: 'Note' }).fill('Call on Monday');
+  await expect(details(page).getByText('Saved', { exact: true })).toBeVisible();
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+  await details(page).getByRole('button', { name: 'Close' }).tap();
+
+  // The signs are in the row's third line, and the row keeps its height.
+  await expect(row('MOCK000118')).toContainText('Favourite');
+  await expect(row('MOCK000118')).toContainText('Has a note');
+  await expect(row('MOCK000195')).not.toContainText('Favourite');
+  expect(await heightOf('MOCK000118')).toBe(81);
+
+  // The views of the marks are a choice of the filters.
+  await filtersButton(page).tap();
+  await expect.poll(() => coversScreen(page, sheet(page))).toBe(true);
+  await sheet(page).getByRole('combobox', { name: 'My marks' }).tap();
+  await page.getByRole('option', { name: 'Favourites', exact: true }).tap();
+  const show = sheet(page).getByRole('button', { name: /^Show \d/ });
+  await expect(show).toHaveText('Show 4 listings');
+  await show.tap();
+  await expect(sheet(page)).toBeHidden();
+  await expect(filtersButton(page)).toHaveText('Filters (1)');
+  await expect(sidePanel(page).getByRole('heading', { level: 2 })).toHaveText('4 favourites');
+  // One the portal no longer lists says since when, in a row of the same height.
+  await expect(row('MOCK000130')).toContainText('Not seen since');
+  await expect(row('MOCK000130')).toContainText('Has a note');
+  expect(await heightOf('MOCK000130')).toBe(81);
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+
+  // Discarded from its panel, a listing leaves the list; "Undo" is the size of a finger.
+  await page.goto('/?v=table');
+  await whenIdle(page);
+  await row('MOCK000195').tap();
+  await details(page).getByRole('button', { name: 'Discard' }).tap();
+  await expect(details(page)).toBeHidden();
+  await expect(row('MOCK000195')).toHaveCount(0);
+  const undo = page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' });
+  await expect
+    .poll(async () => {
+      const box = await undo.boundingBox();
+      return Math.min(box?.width ?? 0, box?.height ?? 0);
+    })
+    .toBeGreaterThanOrEqual(44);
+  await undo.tap();
+  await expect(row('MOCK000195')).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test('a message about a mark comes up above the bar under the map', async ({ page }) => {
+  await openApp(page);
+  await jumpTo(page, SINGLE, 17);
+  await tapMarker(page, SINGLE_KEY);
+  await card(page).locator('[data-map-card]').tap();
+  await details(page).getByRole('button', { name: 'Discard' }).tap();
+  await expect(details(page)).toBeHidden();
+  // Its marker left the map, and the card with it.
+  await expect(card(page)).toBeHidden();
+
+  const message = page.locator('[data-sonner-toast]').filter({ hasText: 'Listing discarded.' });
+  const seeList = mapRegion(page).getByRole('button', { name: 'See the list' });
+  await expect(seeList).toBeFocused();
+  // The message slides into place: how far it ends above the button, once it is there.
+  await expect
+    .poll(async () => {
+      const [above, below] = [await message.boundingBox(), await seeList.boundingBox()];
+      return above && below ? below.y - (above.y + above.height) : -1;
+    })
+    .toBeGreaterThanOrEqual(0);
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+});
+
+test('a message that lies over the filters is answered there, and the filters stay open', async ({
+  page,
+}) => {
+  await openApp(page, '/?v=table');
+  const row = sidePanel(page).locator('[data-row="MOCK000118"]');
+  await row.tap();
+  await page.evaluate(() => (window as unknown as TestWindow).__test.failNextWrite());
+  await details(page).getByRole('button', { name: 'Favourite' }).tap();
+  const notSaved = page
+    .locator('[data-sonner-toast]')
+    .filter({ hasText: 'The change could not be saved.' });
+  await expect(notSaved).toBeVisible();
+  await details(page).getByRole('button', { name: 'Close' }).tap();
+  await expect(row).not.toContainText('Favourite');
+
+  await filtersButton(page).tap();
+  await expect.poll(() => coversScreen(page, sheet(page))).toBe(true);
+  // The filters hide the rest of the page from a screen reader, the message too, so its
+  // button is found by what it is and not by its role.
+  await notSaved.locator('button[data-action]').tap();
+  await expect(notSaved).toHaveCount(0);
+  await expect(sheet(page)).toBeVisible();
+
+  await sheet(page)
+    .getByRole('button', { name: /^Show \d/ })
+    .tap();
+  await expect(sheet(page)).toBeHidden();
+  await expect(row).toContainText('Favourite');
+});
+
 /**
  * The controls a finger must reach, with their sizes. MapLibre's own credit line is left out.
  * A control may take the touch in a square larger than what it draws (the thumb of a slider
@@ -884,7 +999,7 @@ test('a change of the count is said with the filters closed too', async ({ page 
 function tapTargets(page: Page) {
   return page.evaluate(() => {
     const controls = document.querySelectorAll<HTMLElement>(
-      'button, a[href], input, [role="slider"]',
+      'button, a[href], input, textarea, [role="slider"]',
     );
     return [...controls]
       .filter(

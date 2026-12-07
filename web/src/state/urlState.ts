@@ -15,6 +15,7 @@ import {
 } from 'nuqs';
 import { useMemo } from 'react';
 import { BATHS, BEDS, type Filters, FURNISHED, NO_FILTERS } from '@/domain/filters';
+import { MINE } from '@/domain/marks';
 import { DEFAULT_SORT, SORT_KEYS, type SortKey } from '@/domain/sort';
 import { decodeZone, encodeZone, sameZone } from '@/domain/zone';
 
@@ -49,6 +50,7 @@ const filterParsers = {
   furn: parseAsStringLiteral(FURNISHED),
   dmin: parseAsAmount,
   dmax: parseAsAmount,
+  mine: parseAsStringLiteral(MINE),
   outl: parseAsBoolean.withDefault(NO_FILTERS.outl),
   zone: parseAsZone,
 };
@@ -162,11 +164,14 @@ export function useUrlState() {
 
   // The filters as one object that stays the same while none of them changes (opening a listing
   // must not filter two thousand rows again). nuqs keeps the arrays it parsed or was given.
-  const { q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, dmin, dmax, outl, zone } =
-    state;
+  const { q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, dmin, dmax } = state;
+  const { mine, outl, zone } = state;
   const filters: Filters = useMemo(
-    () => ({ q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, dmin, dmax, outl, zone }),
-    [q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, dmin, dmax, outl, zone],
+    () => ({
+      ...{ q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, dmin, dmax },
+      ...{ mine, outl, zone },
+    }),
+    [q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, dmin, dmax, mine, outl, zone],
   );
 
   /**

@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import type { ListingRow } from '@/data/schema';
 import type { LocationGroup } from '@/domain/locations';
 import { getCurrentMap } from '@/features/map/mapInstance';
+import { MarkSigns } from '@/features/marks/MarkButtons';
 import { en } from '@/i18n/en';
 import { formatClp, formatInteger, formatPerM2 } from '@/lib/format';
 import { animationMs } from '@/lib/motion';
@@ -97,8 +98,9 @@ function One({ listing }: { listing: ListingRow }) {
           {facts !== '' && listing.total_clp_per_m2 !== null && ' · '}
           {listing.total_clp_per_m2 !== null && formatPerM2(listing.total_clp_per_m2)}
         </span>
-        <span className="truncate text-xs text-muted-foreground">
-          {listing.title ?? listing.id}
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <MarkSigns id={listing.id} />
+          <span className="truncate">{listing.title ?? listing.id}</span>
         </span>
       </span>
     </>

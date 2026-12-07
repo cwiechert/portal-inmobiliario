@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { type BrowserContext, test as base, type Page } from '@playwright/test';
+import { type BrowserContext, test as base, type Locator, type Page } from '@playwright/test';
 
-export { expect, type Page } from '@playwright/test';
+export { expect, type Locator, type Page } from '@playwright/test';
 
 const ASSETS = path.join(import.meta.dirname, 'assets');
 const BASE_MAP_HOST = 'https://tiles.openfreemap.org';
@@ -51,6 +51,10 @@ export type TestWindow = {
     screenPoint(locKey: string): { x: number; y: number } | null;
     hoverLocation(locKey: string): void;
     clickLocation(locKey: string): void;
+    /** Mock mode: the next write of a mark fails, once. */
+    failNextWrite(): void;
+    /** Mock mode: the next reading of the marks fails, and the one more try it gets. */
+    failNextRead(): void;
     map: {
       getZoom(): number;
       getCenter(): { lng: number; lat: number };
@@ -60,7 +64,12 @@ export type TestWindow = {
       project(lngLat: [number, number]): { x: number; y: number };
       getCanvas(): HTMLCanvasElement;
       getSource(id: string): {
-        getData(): Promise<{ features: Array<{ geometry: { coordinates: [number, number] } }> }>;
+        getData(): Promise<{
+          features: Array<{
+            properties: Record<string, unknown>;
+            geometry: { coordinates: [number, number] };
+          }>;
+        }>;
       };
       queryRenderedFeatures(options: { layers: string[] }): Array<{
         properties: Record<string, unknown>;
@@ -169,6 +178,28 @@ export function rowIds(page: Page) {
   return rows(page).evaluateAll((items) =>
     items.map((item) => item.getAttribute('data-row') ?? ''),
   );
+}
+
+/** The ids of the rows of a box that scrolls which are in sight from top to bottom, in order. */
+export function rowsInSight(box: Locator) {
+  return box.evaluate((element) => {
+    const frame = element.getBoundingClientRect();
+    return [...element.querySelectorAll('[data-row]')]
+      .filter((item) => {
+        const { top, bottom } = item.getBoundingClientRect();
+        return top >= frame.top && bottom <= frame.bottom;
+      })
+      .map((item) => item.getAttribute('data-row') ?? '');
+  });
+}
+
+/**
+ * The window gets the focus back, as when the user returns to the tab: the marks are read
+ * again, for what another device may have changed.
+ */
+export async function returnToTab(page: Page) {
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await whenIdle(page);
 }
 
 /**

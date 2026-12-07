@@ -16,6 +16,7 @@ import { listPage, useUrlState } from '@/state/urlState';
 import { ListingCard } from './ListingCard';
 import { Pager } from './Pager';
 import {
+  DiscardedNote,
   DroppedNote,
   NoResults,
   OutliersNote,
@@ -27,10 +28,12 @@ import {
 type Props = {
   /** The listings the filters keep, in the order to show them. */
   rows: readonly ListingRow[];
-  /** How many active listings there are, whatever the filters. */
+  /** How many listings the view of the marks is about, whatever the other filters. */
   total: number;
   /** How many outliers the other filters keep: hidden by default, or shown. */
   outliers: number;
+  /** How many discarded listings the everyday view hides. */
+  discarded: number;
   /** Rows the server sent that could not be read. */
   dropped: number;
   /** True while the list is not on screen: a panel covers it, or the phone shows the map. */
@@ -42,7 +45,8 @@ type Props = {
  * 768 px the rows scroll under the heading; on a phone the heading scrolls away with them, and
  * the pages can be turned at the end of the list too.
  */
-export function ResultsList({ rows: allRows, total, outliers, dropped, covered }: Props) {
+export function ResultsList(props: Props) {
+  const { rows: allRows, total, outliers, discarded, dropped, covered } = props;
   const { p, sort, select, setPage, setSort } = useUrlState();
   const phone = useIsPhone();
   const { page, pages, start, rows } = listPage(allRows, p);
@@ -52,7 +56,7 @@ export function ResultsList({ rows: allRows, total, outliers, dropped, covered }
   // Whichever of the two scrolls: the rows, or on a phone the whole list.
   const box = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLUListElement>(null);
-  const focusFirstRowNext = useStartAtTop(allRows, page, covered, scroller, box);
+  const focusFirstRowNext = useStartAtTop(allRows.length, page, covered, scroller, box);
 
   return (
     <div
@@ -68,7 +72,10 @@ export function ResultsList({ rows: allRows, total, outliers, dropped, covered }
           {/* On a phone the line of the order holds the outliers, and no range of rows. */}
           <div className="flex min-w-0 flex-col gap-1.5">
             <RowRange start={start} count={rows.length} />
-            <OutliersNote outliers={outliers} />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <OutliersNote outliers={outliers} />
+              <DiscardedNote discarded={discarded} />
+            </div>
           </div>
           <Select
             value={sort}
@@ -99,7 +106,7 @@ export function ResultsList({ rows: allRows, total, outliers, dropped, covered }
         </div>
         <DroppedNote dropped={dropped} />
       </div>
-      {allRows.length === 0 && <NoResults onClear={focusFirstRowNext} />}
+      {allRows.length === 0 && <NoResults total={total} onClear={focusFirstRowNext} />}
       <ul
         ref={scroller}
         data-rows

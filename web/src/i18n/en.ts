@@ -5,6 +5,17 @@ function counted(count: string, one: string, many: string): string {
   return `${count} ${count === '1' ? one : many}`;
 }
 
+/**
+ * What a count of results is a count of, by the view of the marks (`none` is the everyday one).
+ */
+const COUNTED_IN_VIEW = {
+  none: ['active listing', 'active listings'],
+  fav: ['favourite', 'favourites'],
+  noted: ['listing with a note', 'listings with a note'],
+  discarded: ['discarded listing', 'discarded listings'],
+  all: ['listing', 'listings'],
+} as const;
+
 export const en = {
   app: {
     name: 'Rentals',
@@ -41,11 +52,16 @@ export const en = {
     missing: '—',
   },
   results: {
-    /** `1.996 active listings`, or `312 of 1.996 active listings` when filters hide some. */
-    count: (shown: string, total: string) =>
-      shown === total
-        ? counted(total, 'active listing', 'active listings')
-        : `${shown} of ${counted(total, 'active listing', 'active listings')}`,
+    /**
+     * `1.996 active listings`, or `312 of 1.996 active listings` when filters hide some. In a
+     * view of the marks, what that view holds: `3 favourites`.
+     */
+    count: (shown: string, total: string, view: keyof typeof COUNTED_IN_VIEW) => {
+      const [one, many] = COUNTED_IN_VIEW[view];
+      return shown === total
+        ? counted(total, one, many)
+        : `${shown} of ${counted(total, one, many)}`;
+    },
     rowRange: (from: string, to: string) => `Listings ${from} to ${to}`,
     sortLabel: 'Order',
     sort: {
@@ -65,8 +81,19 @@ export const en = {
     /** The same buttons for a screen reader, which may hear them away from their sentence. */
     showOutliersLabel: 'Show outliers',
     hideOutliersLabel: 'Hide outliers',
+    /** The discarded listings the everyday view leaves out, and the way to them. */
+    discardedHidden: (count: string) => `${count} discarded hidden`,
+    showDiscarded: 'Show',
+    showDiscardedLabel: 'Show the discarded listings',
     none: 'No listing matches these filters.',
     noneAtAll: 'There are no active listings.',
+    /** A view of the marks that holds nothing, whatever the other filters. */
+    noneInView: {
+      fav: 'No favourites yet. The star on a listing keeps it here, also after the portal drops it.',
+      noted: 'No listing has a note yet.',
+      discarded: 'No listing is discarded.',
+      all: 'There are no listings.',
+    },
   },
   filters: {
     label: 'Filters',
@@ -94,6 +121,16 @@ export const en = {
     /** A bound of that range: `1 day`, `30 days`. */
     daysCount: (days: string) => counted(days, 'day', 'days'),
     any: 'Any',
+    /** Which listings show, by what the user made of them (domain/marks.ts). */
+    mine: {
+      label: 'My marks',
+      /** The first choice, which is the everyday view. */
+      none: 'All but discarded',
+      fav: 'Favourites',
+      noted: 'With a note',
+      discarded: 'Discarded',
+      all: 'Everything',
+    },
     undated: (count: string) =>
       count === '1'
         ? '1 listing has no known date and never matches.'
@@ -128,9 +165,45 @@ export const en = {
         upTo: (high: string) => `Up to ${counted(high, 'day', 'days')} on market`,
         from: (low: string) => `${counted(low, 'day', 'days')} or more on market`,
       },
+      mine: {
+        fav: 'Favourites',
+        noted: 'With a note',
+        discarded: 'Discarded',
+        all: 'Everything, discarded too',
+      },
       outliers: 'Outliers shown',
       zone: 'Zone drawn on the map',
     },
+  },
+  /** What the user made of a listing: a favourite or a discarded one, and a note. */
+  marks: {
+    /** The two buttons of a listing; each stays pressed while it holds. */
+    favourite: 'Favourite',
+    discard: 'Discard',
+    /** The same as signs on a row that has no buttons. */
+    isFavourite: 'Favourite',
+    isDiscarded: 'Discarded',
+    hasNote: 'Has a note',
+    column: 'My marks',
+    notSeenSince: (date: string) => `Not seen since ${date}`,
+    note: 'Note',
+    notePlaceholder: 'Only you see it. It is saved as you type.',
+    saving: 'Saving…',
+    saved: 'Saved',
+    notSaved: 'Not saved',
+    noteLength: (used: string, most: string) => `${used} of ${most} characters`,
+    /** The messages that come up from the corner of the screen. */
+    discarded: 'Listing discarded.',
+    /** A change other than a discard took the listing out of the view on screen. */
+    leftView: 'Listing removed from this view.',
+    undo: 'Undo',
+    statusNotSaved: 'The change could not be saved.',
+    noteNotSaved: 'The note could not be saved.',
+    export: 'Export my marks',
+    exportHint: 'Favourites, discarded listings and notes, as a CSV file',
+    /** `rentals-marks-2026-12-06.csv`. */
+    exportFile: (date: string | null) =>
+      date === null ? 'rentals-marks.csv' : `rentals-marks-${date}.csv`,
   },
   /** The table view (from 768 px): the results as a table, next to the small map. */
   table: {

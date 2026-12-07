@@ -129,6 +129,7 @@ describe('filters in the URL', () => {
       furn: 'yes' as const,
       dmin: 3,
       dmax: 30,
+      mine: 'noted' as const,
       outl: true,
       zone: [
         { lat: -33.4, lon: -70.6 },
@@ -177,6 +178,8 @@ describe('filters in the URL', () => {
     expect(urlParsers.baths.parse('7')).toBeNull();
     expect(urlParsers.furn.parse('maybe')).toBeNull();
     expect(urlParsers.dmax.parse('a week')).toBeNull();
+    expect(urlParsers.mine.parse('fav')).toBe('fav');
+    expect(urlParsers.mine.parse('mine')).toBeNull();
     expect(urlParsers.sort.parse('id.asc')).toBeNull();
     expect(urlParsers.sort.defaultValue).toBe('listed_date.desc');
     // The orders by price were named after the rent before the price took in the building

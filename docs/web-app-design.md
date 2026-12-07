@@ -588,6 +588,114 @@
 >     - **Checked.** `table.spec.ts` (7 tests): the switch and the camera, the order and
 >       `aria-sort`, the keyboard, hover and selection on the small map, following a listing
 >       to its page, the small map following the filters, and the widths.
+> 21. **Milestone 13 as built (2026-12-06): favourites, discard and notes.** Where it settles
+>     or changes 4.8, 4.10 and 5.1:
+>     - **Where it lives.** `data/userState.ts` holds the marks (read once and kept; read
+>       again when the window gets the focus back, unless a write is on its way) and the one
+>       mutation of 4.10 with its pure helpers. A later reading that fails keeps the marks
+>       read before, and the screen: only what could not be read at all shows the error
+>       message. `domain/marks.ts` has the views, the ids to keep and the CSV. What is on
+>       screen is in `features/marks/` (not `features/userstate/`): `MarksProvider`,
+>       `MarkButtons` with `MarkSigns`, `NoteEditor`, `ExportMarksButton`.
+>     - **One provider.** `MarksProvider` gives the marks and two functions that stay the
+>       same, `setStatus` and `saveNote`, to every row, cell and panel: one reader of the
+>       marks, not one per row. It also says what happened (see "Messages").
+>     - **The views** are one more filter group, `mine`: a URL key, a check inside
+>       `applyFilters(rows, filters, marks)`, a chip, and a "My marks" choice in the bar and
+>       in the phone's sheet (All but discarded, Favourites, With a note, Discarded,
+>       Everything). Their meaning is 4.8's. The count is "of" what the view is about
+>       (`viewBase`): for the everyday view every listed listing, the discarded ones too, so
+>       it still reads "1.177 of 1.180 active listings"; then "4 favourites", "1.180 of 1.183
+>       listings". The everyday view says what it hides, next to the outliers line: "1
+>       discarded hidden · Show". The ends of the range sliders are measured on the listed
+>       listings only.
+>     - **Kept after the portal drops them.** The favourites and the listings with a note
+>       that are not among the active ones are read by id (`useMarkedListings`, 200 ids per
+>       request) and waited for on the first load only; if they cannot be read, the app
+>       works without them. An id stays asked for while the app is open, so a listing that
+>       was just unmarked can still be read, and marked again. Such a listing says "Not seen
+>       since 04-12-2026" ("04-dic" in a row) where the others say how long they have been
+>       listed, and its marker is grey.
+>     - **No colour of its own.** A favourite is a filled petrol star: petrol already means
+>       "chosen or set". On the map its building has a petrol ring under the dot (layer
+>       `loc-favourite`): a shape, so it still reads when milestone 14 colours the dots by
+>       price. `MAP_COLORS` gains `rule`, the grey of a location whose listings are all
+>       listed no more.
+>     - **Buttons and signs.** `MarkButtons` are two buttons with `aria-pressed`, Favourite
+>       and Discard; pressing one releases the other. In the panel of a listing they carry
+>       their names and stay above the part that scrolls. Next to a row of the list and in
+>       the first column of the table they are icons, in sight while the pointer or the
+>       keyboard focus is on the row; a pressed one always is. A row of the list is an `li`
+>       with the row button and, over the right end of its price line, the two buttons
+>       (amendment 14). Tab reaches them only on the row that is in the Tab order. A phone's
+>       row has none: `MarkSigns` (star, crossed eye, note) say what the listing is, as they
+>       do in the popup of the map and on the card of a tapped marker, and the buttons are
+>       in the panel the row opens. A note shows as its sign in every row. The column of the
+>       table has no header in sight ("My marks" for a screen reader), and with it the table
+>       scrolls sideways inside its box below about 1130 px (1070 in amendment 20).
+>     - **Discard.** The listing leaves the view at once. Once the list shows that, the
+>       panel that showed it closes (on the building's list when it was opened from there)
+>       and the keyboard focus goes to the row that took its place, in the results or in
+>       the building's list; with no row left, to the count. A message offers "Undo" for 5
+>       seconds, which gives the listing the status it had.
+>     - **Any row that leaves the view.** The same message, "Listing removed from this
+>       view.", for every other change of status made on a row that takes its listing out
+>       of the view on screen: a star released under Favourites, a discard taken back under
+>       Discarded. A favourite the portal no longer lists is then in no view at all, and
+>       "Undo" is its way back. Not for a change made in the panel of the listing when the
+>       panel stays: the button just pressed is still there.
+>     - **A mark does not move the reader.** The rows return to their top for another
+>       page, order or filters only (`useStartAtTop`), and the small map of the table view
+>       is framed again only when the box around the matching listings changes. A mark, a
+>       note or the marks read again leave both where they are.
+>     - **Notes.** `NoteEditor`, one per listing (`key`), has no button to save. It saves
+>       800 ms after the typing stops, when the field loses the focus, when the listing is
+>       left and when the tab is hidden; the line above the field says "Saving…", "Saved" or
+>       "Not saved" with "Retry". A note of spaces alone is no note. At most 4,000
+>       characters, counted on screen from 3,800.
+>     - **Messages.** `sonner` 2.0.8 (shadcn's `sonner.tsx` without `next-themes`), at the
+>       bottom left: over the map or the table, clear of the panel at every width. On a
+>       phone they take the width of the screen, above the bar under the map. A message
+>       takes the pointer also over an open sheet or list of options, and a tap on it does
+>       not close the filters. One message per listing and kind; a later success takes it
+>       away. They end with the session.
+>     - **A write that fails** takes its field back to what the server holds, and says so
+>       for 12 seconds with "Retry". The writes of a field that are not answered yet are
+>       counted (`startWrite`, `endWrite`): a failure neither undoes a later change that was
+>       saved, nor leaves on screen an earlier one that was not. It takes away the "Undo"
+>       of its own change only. A write that starts after the data of the session was
+>       cleared (a note is saved as its field goes) shows nothing and makes no marks.
+>     - **Export.** "Export my marks" on the header band, from 768 px (below 1024 px its
+>       icon alone), saves `rentals-marks-<today>.csv` from what the app already holds:
+>       listing id, status, note, title, address and whether it is still listed. UTF-8 with
+>       the mark Excel needs, CRLF, and an apostrophe in front of a cell that a spreadsheet
+>       would run as a formula. It replaces the header menu of 4.10, not
+>       `scripts/export_user_state.py`, which is the backup made from the database. With no
+>       marks yet the button is off (`aria-disabled`): fainter, in the paper of the band.
+>     - **Mock mode.** The marks live in the tab's `sessionStorage` and start with three
+>       favourites the portal no longer lists, one of them with a note.
+>       `window.__test.failNextWrite()` makes the next write fail, once, and
+>       `failNextRead()` the next reading of the marks, with the one more try it gets.
+>     - **Amendment 20, in a low window.** The small map takes 320 px or half of the
+>       column, whichever is less (`min(320px, 50%)`): in a window too low for both (a
+>       phone on its side) the listing under it keeps a height, and the page does not
+>       scroll. The part of a listing's panel that scrolls is `relative`, so the text a
+>       link carries for a screen reader stays inside it.
+>     - **Checked.** `user-state.spec.ts` (17 tests), three tests in `phone.spec.ts`, three
+>       in `table.spec.ts` and `userState.test.ts`: a favourite that shows before the write
+>       answers and is there after a reload; a write that fails, is taken back and saved
+>       with "Retry"; a note saved by itself that a later change of status keeps; a note
+>       that fails and keeps its text, saved by either "Retry"; discard with "Undo", by
+>       pointer and by keyboard; discard from the panel, however it was opened, with the
+>       focus on the row that took its place; the favourites that are no longer listed, and
+>       "Undo" for one that was unmarked; the file; the buttons of a table row; the list,
+>       the table and the small map staying where they are after a mark and after the
+>       marks are read again; a reading that fails; "Undo" after an earlier write failed;
+>       the messages ending with the session; the export button without marks; the page
+>       not scrolling with a listing open, and the low window; on the phone, the signs, the
+>       choice of the sheet, "Undo" at the size of a finger, a message above the bar under
+>       the map and one answered over the open filters. Every one of these fixes was taken
+>       out once to see its test fail.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

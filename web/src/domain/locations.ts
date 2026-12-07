@@ -2,6 +2,7 @@
 // real data), so the map draws one marker per location, never one per listing.
 import type { ListingRow } from '@/data/schema';
 import { median } from '@/lib/stats';
+import type { Marks } from './marks';
 
 export type LocationGroup = { key: string; lat: number; lon: number; ids: string[] };
 
@@ -14,6 +15,10 @@ export type LocationProperties = {
   ppm2?: number;
   /** The short price shown under the marker when zoomed in. */
   label?: string;
+  /** One of its listings is a favourite: the marker gets a ring. */
+  fav?: true;
+  /** The portal lists none of its listings any more: the marker is drawn faint. */
+  muted?: true;
 };
 
 export type LocationFeature = {
@@ -50,11 +55,13 @@ export function groupByLocation(listings: readonly ListingRow[]): LocationGroup[
 /**
  * The GeoJSON the map draws: one point per group. `labelFor` turns the lowest price of a group
  * (the rent plus the building fees, in pesos) and its size into the text under the marker.
+ * `marks` tells which groups hold a favourite.
  */
 export function toLocationCollection(
   groups: readonly LocationGroup[],
   byId: ReadonlyMap<string, ListingRow>,
   labelFor: (lowestPriceClp: number, count: number) => string,
+  marks: Marks,
 ): LocationCollection {
   const features = groups.map((group): LocationFeature => {
     const members = group.ids.flatMap((id) => byId.get(id) ?? []);
@@ -67,6 +74,12 @@ export function toLocationCollection(
     const prices = members.flatMap((row) => row.total_clp ?? []);
     if (prices.length > 0) {
       properties.label = labelFor(Math.min(...prices), group.ids.length);
+    }
+    if (group.ids.some((id) => marks.get(id)?.status === 'favorite')) {
+      properties.fav = true;
+    }
+    if (members.length > 0 && members.every((row) => row.delisted_at !== null)) {
+      properties.muted = true;
     }
     return {
       type: 'Feature',

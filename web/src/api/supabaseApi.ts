@@ -1,6 +1,11 @@
 // The Api on top of Supabase. Every request runs as the signed-in user (role `authenticated`);
 // what it may read or write is decided by the grants and policies in sql/migrations/.
-import { LISTING_COLUMNS, RATES_COLUMNS, SEARCH_AREA_COLUMNS } from '@/data/schema';
+import {
+  LISTING_COLUMNS,
+  RATES_COLUMNS,
+  SEARCH_AREA_COLUMNS,
+  USER_STATE_COLUMNS,
+} from '@/data/schema';
 import {
   isAuthApiError,
   isAuthRetryableFetchError,
@@ -12,6 +17,8 @@ import { type Api, ApiError, type Session, type SignedUrl } from './types';
 const PICTURES_BUCKET = 'property-pictures';
 /** The storage server signs at most 1,000 paths per request; stay well below it. */
 const SIGN_CHUNK = 500;
+/** Ids travel in the address of the request: few enough per request to keep it short. */
+const IDS_CHUNK = 200;
 
 /** Postgres "insufficient privilege": a missing grant or a policy that does not match. */
 const INSUFFICIENT_PRIVILEGE = '42501';
@@ -119,6 +126,62 @@ export const supabaseApi: Api = {
       throw fromDataError(error, status);
     }
     return { rows: data ?? [], count: count ?? null };
+  },
+
+  async fetchListingsByIds(ids) {
+    const chunks: string[][] = [];
+    for (let start = 0; start < ids.length; start += IDS_CHUNK) {
+      chunks.push(ids.slice(start, start + IDS_CHUNK));
+    }
+    const found = await Promise.all(
+      chunks.map(async (chunk) => {
+        const { data, error, status } = await supabase
+          .from('listings_v')
+          .select(LISTING_COLUMNS)
+          .in('id', chunk);
+        if (error) {
+          throw fromDataError(error, status);
+        }
+        return data ?? [];
+      }),
+    );
+    return found.flat();
+  },
+
+  async fetchUserStatePage(afterId, limit) {
+    // The policies show a user their own rows only: no filter by user is needed here.
+    let query = supabase
+      .from('user_listing_state')
+      .select(USER_STATE_COLUMNS, afterId === null ? { count: 'exact' } : undefined);
+    if (afterId !== null) {
+      query = query.gt('property_id', afterId);
+    }
+    const { data, error, status, count } = await query.order('property_id').limit(limit);
+    if (error) {
+      throw fromDataError(error, status);
+    }
+    return { rows: data ?? [], count: count ?? null };
+  },
+
+  async upsertUserState(patch) {
+    // The row is found by its user and its listing, so the user's id travels with it. It is
+    // read from the session kept in the browser: no request.
+    const { data, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError) {
+      throw fromAuthError(sessionError);
+    }
+    const userId = data.session?.user.id;
+    if (!userId) {
+      throw new ApiError('forbidden', 'There is no session to save the change with');
+    }
+    // One object, and in it only the field that changed: the server then updates that column
+    // alone, and the other one of a row that exists keeps its value.
+    const { error, status } = await supabase
+      .from('user_listing_state')
+      .upsert({ user_id: userId, ...patch }, { onConflict: 'user_id,property_id' });
+    if (error) {
+      throw fromDataError(error, status);
+    }
   },
 
   async signCoverUrls(paths, expiresInSeconds) {

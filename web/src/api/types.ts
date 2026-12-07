@@ -14,6 +14,14 @@ export type FetchPage = (afterId: string | null, limit: number) => Promise<Page>
 
 export type SignedUrl = { path: string; url: string | null };
 
+/**
+ * One change to what the user made of a listing: its status or its note, never both. Only the
+ * field named is written, so a status and a note saved one after the other keep each other.
+ */
+export type UserStatePatch =
+  | { property_id: string; status: 'favorite' | 'discarded' | null }
+  | { property_id: string; note: string | null };
+
 export type ApiErrorCode =
   | 'invalid_credentials'
   | 'rate_limited'
@@ -41,6 +49,12 @@ export interface Api {
   /** The area the pipeline searched in its last run, or null before the first recorded run. */
   fetchSearchArea(): Promise<unknown>;
   fetchActiveListingsPage: FetchPage;
+  /** Listings by id, listed or not any more: the ones the user marked that are no longer active. */
+  fetchListingsByIds(ids: string[]): Promise<unknown[]>;
+  /** The user's own status and note per listing, ordered by listing id. */
+  fetchUserStatePage: FetchPage;
+  /** Writes one field of the user's state of a listing; the row is made if it is not there. */
+  upsertUserState(patch: UserStatePatch): Promise<void>;
   /** Signs storage paths; `url` is null for a path that could not be signed. */
   signCoverUrls(paths: string[], expiresInSeconds: number): Promise<SignedUrl[]>;
 }

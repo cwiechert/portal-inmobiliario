@@ -2,14 +2,6 @@ import { Search, X } from 'lucide-react';
 import { type MouseEvent, useId, useMemo, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { ListingRow } from '@/data/schema';
 import {
@@ -26,16 +18,25 @@ import {
   rangeDomains,
   rangeValues,
 } from '@/domain/filters';
+import { type Marks, MINE } from '@/domain/marks';
 import { en } from '@/i18n/en';
 import { formatInteger } from '@/lib/format';
 import { useUrlState } from '@/state/urlState';
+import { Choice } from './Choice';
 import { filterChips } from './labels';
 import { RangeFilter } from './RangeFilter';
 
 type Props = {
-  /** Every active listing: the sliders and their histograms are measured on them. */
+  /**
+   * Every loaded listing: the sliders are measured on the listed ones, and their histograms
+   * on the ones the other filters keep.
+   */
   rows: readonly ListingRow[];
-  /** How many listings pass the filters. */
+  /** What the user made of them: the view of the marks is one of the filters. */
+  marks: Marks;
+  /** How many listings the view of the marks is about. */
+  total: number;
+  /** How many of them pass the filters. */
   shown: number;
 };
 
@@ -44,13 +45,13 @@ type Props = {
  * that is set. Every filter lives in the URL, so a copied link shows the same listings. The phone
  * layout shows the same filters in a sheet of their own (`FilterSheet`).
  */
-export function FilterBar({ rows, shown }: Props) {
+export function FilterBar({ rows, marks, total, shown }: Props) {
   const { filters, setFilters, clearFilters } = useUrlState();
   const search = useRef<HTMLInputElement>(null);
   const bedsLabel = useId();
 
   const domains = useMemo(() => rangeDomains(rows), [rows]);
-  const undated = useMemo(() => countUndated(rows, filters), [rows, filters]);
+  const undated = useMemo(() => countUndated(rows, filters, marks), [rows, filters, marks]);
   const chips = filterChips(filters);
   const most = BEDS[BEDS.length - 1];
 
@@ -61,7 +62,7 @@ export function FilterBar({ rows, shown }: Props) {
       min={filters[RANGES[name].min]}
       max={filters[RANGES[name].max]}
       domain={domains[name]}
-      values={() => rangeValues(applyFilters(rows, filters, name), name)}
+      values={() => rangeValues(applyFilters(rows, filters, marks, name), name)}
       onChange={(min, max) => setFilters(rangeChange(name, min, max))}
       note={note}
     />
@@ -160,6 +161,17 @@ export function FilterBar({ rows, shown }: Props) {
           en.filters.days,
           undated > 0 ? en.filters.undated(formatInteger(undated)) : null,
         )}
+
+        <Choice
+          label={en.filters.mine.label}
+          placeholder={en.filters.mine.label}
+          unset={en.filters.mine.none}
+          value={filters.mine}
+          options={MINE.map((value) => ({ value, label: en.filters.mine[value] }))}
+          onChange={(value) =>
+            setFilters({ mine: MINE.find((option) => option === value) ?? null })
+          }
+        />
       </div>
 
       {chips.length > 0 && (
@@ -202,53 +214,8 @@ export function FilterBar({ rows, shown }: Props) {
 
       {/* The count is on screen as the heading of the results; this says it when it changes. */}
       <p aria-live="polite" className="sr-only">
-        {en.filters.matching(formatInteger(shown), formatInteger(rows.length))}
+        {en.filters.matching(formatInteger(shown), formatInteger(total))}
       </p>
     </search>
-  );
-}
-
-const ANY = 'any';
-
-/**
- * A filter with a short list of choices. While nothing is chosen the button shows the filter's
- * name; the first choice of the list, "Any", unsets it.
- */
-function Choice(props: {
-  /** The name of the filter, for a screen reader. */
-  label: string;
-  /** What the button shows while nothing is chosen. */
-  placeholder: string;
-  value: string | null;
-  /** `chosen` is what the button shows for that choice, when the list's own text is too short. */
-  options: readonly { value: string; label: string; chosen?: string }[];
-  onChange: (value: string | null) => void;
-}) {
-  const { label, placeholder, value, options, onChange } = props;
-  const current = options.find((option) => option.value === value);
-  return (
-    <Select
-      value={current?.value ?? ANY}
-      onValueChange={(next) => onChange(next === ANY ? null : next)}
-    >
-      <SelectTrigger
-        size="sm"
-        aria-label={label}
-        data-active={current ? true : undefined}
-        className="shrink-0 gap-1 pr-1.5 text-xs"
-      >
-        <SelectValue>{current ? (current.chosen ?? current.label) : placeholder}</SelectValue>
-      </SelectTrigger>
-      <SelectContent position="popper" align="start">
-        <SelectGroup>
-          <SelectItem value={ANY}>{en.filters.any}</SelectItem>
-          {options.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
   );
 }

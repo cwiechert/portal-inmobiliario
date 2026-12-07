@@ -9,6 +9,7 @@ import { locationKey } from '@/domain/locations';
 import { SORT_COLUMNS, type SortColumn, sortAfterClick, sortParts } from '@/domain/sort';
 import { Pager } from '@/features/list/Pager';
 import {
+  DiscardedNote,
   DroppedNote,
   NoResults,
   OutliersNote,
@@ -19,15 +20,17 @@ import {
 import { en } from '@/i18n/en';
 import { useHasActiveRow, useIsHovered, useUiStore } from '@/state/uiStore';
 import { listPage, pageOfIndex, useUrlState } from '@/state/urlState';
-import { columns, features } from './columns';
+import { columns, features, MarksCell } from './columns';
 
 type Props = {
   /** The listings the filters keep, in the order to show them. */
   rows: readonly ListingRow[];
-  /** How many active listings there are, whatever the filters. */
+  /** How many listings the view of the marks is about, whatever the other filters. */
   total: number;
   /** How many outliers the other filters keep: hidden by default, or shown. */
   outliers: number;
+  /** How many discarded listings the everyday view hides. */
+  discarded: number;
   /** Rows the server sent that could not be read. */
   dropped: number;
 };
@@ -38,7 +41,7 @@ type Props = {
  * columns the results can be ordered by are buttons. A row opens its listing next to the table,
  * under the small map.
  */
-export function ListingsTable({ rows: allRows, total, outliers, dropped }: Props) {
+export function ListingsTable({ rows: allRows, total, outliers, discarded, dropped }: Props) {
   const { p, id, sort, select, setPage, setSort, followToPage } = useUrlState();
   // The table library asks for the same array while its rows are the same.
   const { page, pages, start, rows } = useMemo(() => listPage(allRows, p), [allRows, p]);
@@ -46,7 +49,7 @@ export function ListingsTable({ rows: allRows, total, outliers, dropped }: Props
   const activeOnPage = useHasActiveRow(rows);
 
   const scroller = useRef<HTMLDivElement>(null);
-  const focusFirstRowNext = useStartAtTop(allRows, page, false, scroller);
+  const focusFirstRowNext = useStartAtTop(allRows.length, page, false, scroller);
 
   // A listing opened somewhere else (a marker of the small map, Previous and Next of the panel,
   // an address) may be on another page: the table goes there. Only when a listing opens, so the
@@ -98,12 +101,13 @@ export function ListingsTable({ rows: allRows, total, outliers, dropped }: Props
         <ResultsCount shown={allRows.length} total={total} />
         <RowRange start={start} count={rows.length} />
         <OutliersNote outliers={outliers} />
+        <DiscardedNote discarded={discarded} />
         <DroppedNote dropped={dropped} />
         <div className="ml-auto">
           <Pager page={page} pages={pages} onPage={setPage} />
         </div>
       </div>
-      {allRows.length === 0 && <NoResults onClear={focusFirstRowNext} />}
+      {allRows.length === 0 && <NoResults total={total} onClear={focusFirstRowNext} />}
       {/* The box that scrolls the rows, sideways too when the columns do not fit. The header
           row stays at its top, so a row brought into view stops below it (`scroll-pt-9`). */}
       <div
@@ -170,9 +174,14 @@ function HeaderCell(props: {
         'sticky top-0 z-10 h-9 border-b bg-background px-3 text-xs font-medium whitespace-nowrap text-muted-foreground',
         meta?.figure ? 'text-right' : 'text-left',
         meta?.rest && 'w-full max-xl:hidden',
+        meta?.controls && 'pr-0',
       )}
     >
-      {sortColumn && header.column.getCanSort() ? (
+      {meta?.controls ? (
+        <span className="sr-only">
+          <FlexRender header={header} />
+        </span>
+      ) : sortColumn && header.column.getCanSort() ? (
         <button
           type="button"
           onClick={() => onSort(sortColumn)}
@@ -226,6 +235,10 @@ function TableRow(props: {
       tabIndex={active || firstTabStop ? 0 : -1}
       onClick={() => onOpen(listing.id)}
       onKeyDown={(event) => {
+        // A key pressed on one of the row's buttons is that button's.
+        if (event.target !== event.currentTarget) {
+          return;
+        }
         // A row is not a button: these two keys open it as they would press one.
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault(); // Space would scroll the table
@@ -252,11 +265,17 @@ function TableRow(props: {
               meta?.figure && 'text-right',
               // `max-w-0` lets the column shrink to the width that is left, and cut its text.
               meta?.rest && 'w-full max-w-0 max-xl:hidden',
+              meta?.controls && 'pr-0',
               index === 0 &&
                 'relative before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-highlight before:opacity-0 group-aria-selected:before:opacity-100',
             )}
           >
-            <FlexRender cell={cell} />
+            {/* Its buttons share the row's place in the Tab order, which the row knows. */}
+            {meta?.controls ? (
+              <MarksCell id={listing.id} tabStop={active || firstTabStop} />
+            ) : (
+              <FlexRender cell={cell} />
+            )}
           </td>
         );
       })}

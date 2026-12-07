@@ -62,6 +62,22 @@ export const RatesSchema = z.object({
 export type Rates = z.infer<typeof RatesSchema>;
 export const RATES_COLUMNS = Object.keys(RatesSchema.shape).join(',');
 
+/** What the signed-in user made of a listing; the two are never both set. */
+export const UserStatusSchema = z.enum(['favorite', 'discarded']);
+export type UserStatus = z.infer<typeof UserStatusSchema>;
+
+/**
+ * One row of user_listing_state: the user's status and note for a listing. The row stays when
+ * both are cleared (the app may not delete), so "no mark" is also a row with two nulls.
+ */
+export const UserListingStateSchema = z.object({
+  property_id: z.string(),
+  status: UserStatusSchema.nullable(),
+  note: z.string().nullable(),
+});
+export type UserListingState = z.infer<typeof UserListingStateSchema>;
+export const USER_STATE_COLUMNS = Object.keys(UserListingStateSchema.shape).join(',');
+
 /** One row of search_runs: when the pipeline ran and the rectangle it searched. */
 export const SearchAreaSchema = z.object({
   run_at: z.string(),

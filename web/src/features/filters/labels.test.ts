@@ -67,6 +67,7 @@ describe('filterChips', () => {
           { lat: -33.5, lon: -70.55 },
         ],
         outl: true,
+        mine: 'all',
         dmax: 7,
         furn: 'no',
         ppmax: 20_000,
@@ -86,6 +87,7 @@ describe('filterChips', () => {
       'Price per m²: up to $20.000/m²',
       'Unfurnished',
       'Up to 7 days on market',
+      'Everything, discarded too',
       'Outliers shown',
       'Zone drawn on the map',
     ]);
@@ -96,6 +98,9 @@ describe('filterChips', () => {
       { group: 'price', label: 'Price: from $1' },
       { group: 'furn', label: 'Furnished' },
       { group: 'days', label: '3 to 30 days on market' },
+    ]);
+    expect(filterChips({ ...NO_FILTERS, mine: 'fav' })).toEqual([
+      { group: 'mine', label: 'Favourites' },
     ]);
   });
 });

@@ -1,5 +1,6 @@
 // What the list and the table of the results both show around their rows: the count, which
-// rows of it are on the page, the line about the outliers, and the message of an empty result.
+// rows of it are on the page, the lines about the outliers and the discarded listings, and the
+// message of an empty result.
 import { type RefObject, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { activeGroups } from '@/domain/filters';
@@ -8,17 +9,19 @@ import { formatInteger } from '@/lib/format';
 import { useUrlState } from '@/state/urlState';
 
 /**
- * How many listings the filters keep, as the heading of the results. It takes the focus when
- * a panel closes and there is no row to return to (see SidePanel).
+ * How many listings the filters keep, of how many the view of the marks is about, as the
+ * heading of the results. It takes the focus when a panel closes and there is no row to return
+ * to (see SidePanel).
  */
 export function ResultsCount({ shown, total }: { shown: number; total: number }) {
+  const { filters } = useUrlState();
   return (
     <h2
       data-results-count
       tabIndex={-1}
       className="text-md font-semibold tracking-tight tabular-nums outline-none max-md:text-sm"
     >
-      {en.results.count(formatInteger(shown), formatInteger(total))}
+      {en.results.count(formatInteger(shown), formatInteger(total), filters.mine ?? 'none')}
     </h2>
   );
 }
@@ -60,6 +63,41 @@ export function OutliersNote({ outliers }: { outliers: number }) {
   );
 }
 
+/**
+ * `2 discarded hidden · Show`: the discarded listings the everyday view leaves out, among those
+ * the other filters keep. "Show" goes to the view that holds them. Nothing when there are none,
+ * and nothing on a phone, where the line has no room: the filters lead to them there.
+ */
+export function DiscardedNote({ discarded }: { discarded: number }) {
+  const { setFilters } = useUrlState();
+  if (discarded === 0) {
+    return null;
+  }
+  return (
+    <p className="flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground max-md:hidden">
+      {en.results.discardedHidden(formatInteger(discarded))}
+      <Button
+        type="button"
+        variant="link"
+        size="xs"
+        aria-label={en.results.showDiscardedLabel}
+        onClick={(event) => {
+          // The line goes away with the view it leaves, and this button with it: the count,
+          // which now says how many are discarded, takes the focus.
+          event.currentTarget
+            .closest('section')
+            ?.querySelector<HTMLElement>('[data-results-count]')
+            ?.focus({ preventScroll: true });
+          setFilters({ mine: 'discarded' });
+        }}
+        className="h-auto px-0 underline decoration-primary/40 underline-offset-[3px] hover:decoration-primary"
+      >
+        {en.results.showDiscarded}
+      </Button>
+    </p>
+  );
+}
+
 /** Rows the server sent that could not be read: said in the colour of an error. */
 export function DroppedNote({ dropped }: { dropped: number }) {
   if (dropped === 0) {
@@ -73,15 +111,21 @@ export function DroppedNote({ dropped }: { dropped: number }) {
 }
 
 /**
- * In the place of the rows when no listing matches. `onClear` is called as "Clear filters" is
- * pressed: the button goes away with this message, so the caller places the focus.
+ * In the place of the rows when no listing matches. `total` is how many listings the view of
+ * the marks is about: with none, the message says that the view is empty, not that the filters
+ * are too narrow. `onClear` is called as "Clear filters" is pressed: the button goes away with
+ * this message, so the caller places the focus.
  */
-export function NoResults({ onClear }: { onClear: () => void }) {
+export function NoResults({ total, onClear }: { total: number; onClear: () => void }) {
   const { filters, clearFilters } = useUrlState();
   const filtered = activeGroups(filters).length > 0;
+  let message: string = filtered ? en.results.none : en.results.noneAtAll;
+  if (filters.mine !== null && total === 0) {
+    message = en.results.noneInView[filters.mine];
+  }
   return (
     <div className="flex flex-col items-start gap-3 px-4 py-6 text-sm">
-      <p className="text-foreground-soft">{filtered ? en.results.none : en.results.noneAtAll}</p>
+      <p className="text-foreground-soft">{message}</p>
       {filtered && (
         <Button
           type="button"
@@ -99,26 +143,32 @@ export function NoResults({ onClear }: { onClear: () => void }) {
 }
 
 /**
- * Another page, another order or other filters: the rows start at their top again. Rows that
- * are covered are hidden and cannot be scrolled, so they do when they show again. `scroller` is
- * the box that holds the rows; `outer` is a second box that may scroll them (the phone's list).
+ * Another page, another order or other filters: the rows start at their top again. Not when
+ * the same list changes under the reader (a listing gets a mark, or leaves because it was
+ * discarded): the rows then stay where they are. Rows that are covered are hidden and cannot be
+ * scrolled, so they do when they show again. `rowCount` is how many listings the list holds, on
+ * all its pages; `scroller` is the box that holds the rows; `outer` is a second box that may
+ * scroll them (the phone's list).
  *
  * Returns the `onClear` of `NoResults`: once it was called, the focus goes to the first row as
  * soon as there is one.
  */
 export function useStartAtTop(
-  allRows: readonly unknown[],
+  rowCount: number,
   page: number,
   covered: boolean,
   scroller: RefObject<HTMLElement | null>,
   outer?: RefObject<HTMLElement | null>,
 ): () => void {
-  const shown = useRef({ allRows, page });
+  // What makes the results another list. Both keep their identity while nothing in them changes.
+  const { filters, sort } = useUrlState();
+  const shown = useRef({ filters, sort, page });
   const atOldPlace = useRef(false);
   const focusFirstRow = useRef(false);
   useEffect(() => {
-    if (shown.current.allRows !== allRows || shown.current.page !== page) {
-      shown.current = { allRows, page };
+    const was = shown.current;
+    if (was.filters !== filters || was.sort !== sort || was.page !== page) {
+      shown.current = { filters, sort, page };
       atOldPlace.current = true;
     }
     if (atOldPlace.current && !covered) {
@@ -126,11 +176,11 @@ export function useStartAtTop(
       scroller.current?.scrollTo({ top: 0 });
       outer?.current?.scrollTo({ top: 0 });
     }
-    if (focusFirstRow.current && allRows.length > 0) {
+    if (focusFirstRow.current && rowCount > 0) {
       focusFirstRow.current = false;
       scroller.current?.querySelector<HTMLElement>('[data-row]')?.focus({ preventScroll: true });
     }
-  }, [allRows, page, covered, scroller, outer]);
+  }, [filters, sort, rowCount, page, covered, scroller, outer]);
   return () => {
     focusFirstRow.current = true;
   };

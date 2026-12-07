@@ -4,6 +4,7 @@
 import type { ListingRow } from '@/data/schema';
 import { percentile } from '@/lib/stats';
 import { fold } from '@/lib/text';
+import { inMineView, type Marks, type Mine } from './marks';
 import { isOutlier } from './quality';
 import { isInside, type Zone } from './zone';
 
@@ -31,6 +32,11 @@ export type Filters = {
   /** Days on the market, both ends included; a listing without a known date never matches. */
   dmin: number | null;
   dmax: number | null;
+  /**
+   * The view of the user's marks (domain/marks.ts). Null is the everyday one: the listings that
+   * are listed and were not discarded.
+   */
+  mine: Mine | null;
   /** True shows the outliers too (domain/quality.ts); they are hidden by default. */
   outl: boolean;
   /** The shape drawn on the map. */
@@ -50,6 +56,7 @@ export const NO_FILTERS: Filters = {
   furn: null,
   dmin: null,
   dmax: null,
+  mine: null,
   outl: false,
   zone: null,
 };
@@ -64,6 +71,7 @@ export const FILTER_GROUPS = [
   'ppm2',
   'furn',
   'days',
+  'mine',
   'outl',
   'zone',
 ] as const;
@@ -104,8 +112,10 @@ function inRange(value: number | null, min: number | null, max: number | null): 
 }
 
 /** The checks a listing must pass; `skip` leaves one control out. */
-function checksFor(filters: Filters, skip?: FilterGroup): Check[] {
+function checksFor(filters: Filters, marks: Marks, skip?: FilterGroup): Check[] {
   const checks = new Map<FilterGroup, Check>();
+  // Always there: without a view chosen it keeps the listed ones that were not discarded.
+  checks.set('mine', (row) => inMineView(row, marks.get(row.id), filters.mine));
 
   const text = filters.q.trim();
   if (text !== '') {
@@ -159,16 +169,34 @@ function checksFor(filters: Filters, skip?: FilterGroup): Check[] {
 }
 
 /**
- * The listings that pass every filter, in the order given. With `skip`, that control is ignored:
- * the histogram behind a slider shows the listings chosen by all the other filters.
+ * The listings that pass every filter, in the order given. `rows` are all the loaded ones, the
+ * no longer listed among them, and `marks` what the user made of them: the view of the marks
+ * decides which of the two kinds show. With `skip`, that control is ignored: the histogram
+ * behind a slider shows the listings chosen by all the other filters.
  */
 export function applyFilters(
   rows: readonly ListingRow[],
   filters: Filters,
+  marks: Marks,
   skip?: FilterGroup,
 ): ListingRow[] {
-  const checks = checksFor(filters, skip);
+  const checks = checksFor(filters, marks, skip);
   return rows.filter((row) => checks.every((check) => check(row)));
+}
+
+/**
+ * The listings a view of the marks is about, before any other filter: what its count is "of".
+ * For the everyday view that is every listed one, the discarded and the outliers too, which the
+ * results say they hide.
+ */
+export function viewBase(
+  rows: readonly ListingRow[],
+  marks: Marks,
+  mine: Mine | null,
+): ListingRow[] {
+  return rows.filter((row) =>
+    mine === null ? row.delisted_at === null : inMineView(row, marks.get(row.id), mine),
+  );
 }
 
 /** The controls that are set, in the order of the bar. */
@@ -182,6 +210,7 @@ export function activeGroups(filters: Filters): FilterGroup[] {
     ppm2: filters.ppmin !== null || filters.ppmax !== null,
     furn: filters.furn !== null,
     days: filters.dmin !== null || filters.dmax !== null,
+    mine: filters.mine !== null,
     outl: filters.outl,
     zone: filters.zone !== null,
   };
@@ -197,6 +226,7 @@ const CLEARED: Record<FilterGroup, Partial<Filters>> = {
   ppm2: { ppmin: null, ppmax: null },
   furn: { furn: null },
   days: { dmin: null, dmax: null },
+  mine: { mine: null },
   outl: { outl: false },
   zone: { zone: null },
 };
@@ -207,13 +237,27 @@ export function clearGroup(group: FilterGroup): Partial<Filters> {
 }
 
 /** How many outliers the other filters let through: the ones hidden, or shown, by `outl`. */
-export function countOutliers(rows: readonly ListingRow[], filters: Filters): number {
-  return applyFilters(rows, filters, 'outl').filter(isOutlier).length;
+export function countOutliers(rows: readonly ListingRow[], filters: Filters, marks: Marks): number {
+  return applyFilters(rows, filters, marks, 'outl').filter(isOutlier).length;
 }
 
 /** How many listings the days range can never match, among those the other filters keep. */
-export function countUndated(rows: readonly ListingRow[], filters: Filters): number {
-  return applyFilters(rows, filters, 'days').filter(isUndated).length;
+export function countUndated(rows: readonly ListingRow[], filters: Filters, marks: Marks): number {
+  return applyFilters(rows, filters, marks, 'days').filter(isUndated).length;
+}
+
+/**
+ * How many discarded listings the everyday view hides, among those the other filters keep.
+ * None in any other view: each of them says what it shows.
+ */
+export function countDiscarded(
+  rows: readonly ListingRow[],
+  filters: Filters,
+  marks: Marks,
+): number {
+  return filters.mine === null
+    ? applyFilters(rows, { ...filters, mine: 'discarded' }, marks).length
+    : 0;
 }
 
 /** The two bounds of a range as a change of filters. */
@@ -258,12 +302,12 @@ export function rangeDomain(values: readonly number[], step: number): RangeDomai
 }
 
 /**
- * The ends of the sliders. They are measured on the listings that are not outliers,
- * whatever the filters say, so the sliders keep their scale while the filters change. A range
- * with `ends` of its own takes those, as long as some listing has the value.
+ * The ends of the sliders. They are measured on the listed ones that are not outliers,
+ * whatever the filters and the marks say, so the sliders keep their scale while those change. A
+ * range with `ends` of its own takes those, as long as some listing has the value.
  */
 export function rangeDomains(rows: readonly ListingRow[]): Record<RangeName, RangeDomain | null> {
-  const normal = rows.filter((row) => !isOutlier(row));
+  const normal = rows.filter((row) => row.delisted_at === null && !isOutlier(row));
   const domainOf = (name: RangeName): RangeDomain | null => {
     const { step, ends } = RANGES[name];
     const values = rangeValues(normal, name);

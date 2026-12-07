@@ -7,11 +7,12 @@ import {
   rowSortingFeature,
   tableFeatures,
 } from '@tanstack/react-table';
-import { isNew, listedLine } from '@/components/listingText';
+import { isNew, listedLine, notSeenLine } from '@/components/listingText';
 import { PriceText } from '@/components/PriceText';
 import { Badge } from '@/components/ui/badge';
 import type { ListingRow } from '@/data/schema';
 import { isOutlier } from '@/domain/quality';
+import { MarkButtons, MarkSigns } from '@/features/marks/MarkButtons';
 import { en } from '@/i18n/en';
 import { formatArea, formatClp, formatInteger } from '@/lib/format';
 
@@ -21,6 +22,8 @@ type ColumnMeta = {
   figure?: true;
   /** The column that takes the width the others leave. Below 1280 px it is not shown. */
   rest?: true;
+  /** A column of buttons: its header is its name for a screen reader, and nothing to see. */
+  controls?: true;
 };
 
 // The rows arrive in their order (`manualSorting` in ListingsTable): the sorting feature only
@@ -35,6 +38,14 @@ const { columns: names } = en.table;
 const { missing } = en.shell;
 
 export const columns = helper.columns([
+  helper.display({
+    id: 'marks',
+    header: en.marks.column,
+    // `TableRow` draws this cell itself (`MarksCell`): it knows whether its row is the one
+    // in the Tab order.
+    cell: () => null,
+    meta: { controls: true },
+  }),
   helper.accessor('total_clp', {
     header: names.total_clp,
     // The total, then what it is made of in small type, as in a row of the list.
@@ -104,14 +115,30 @@ export const columns = helper.columns([
 ]);
 
 /**
+ * Favourite and Discard, and after them the sign of a note. The buttons are in the Tab order
+ * on the one row that is.
+ */
+export function MarksCell({ id, tabStop }: { id: string; tabStop: boolean }) {
+  return (
+    <span className="flex items-center gap-1">
+      <MarkButtons id={id} look="icons" tabStop={tabStop} />
+      <MarkSigns id={id} only="note" />
+    </span>
+  );
+}
+
+/**
  * The portal's title, cut where the column ends, and after it the tags the other columns do
- * not already say: New and Outlier (Furnished has a column of its own).
+ * not already say: New and Outlier (Furnished has a column of its own), or that the portal no
+ * longer lists it.
  */
 function TitleCell({ listing }: { listing: ListingRow }) {
+  const notSeen = notSeenLine(listing, 'short');
   return (
     <span className="flex items-center gap-1.5">
       <span className="truncate text-foreground-soft">{listing.title ?? listing.id}</span>
-      {isNew(listing) && <Badge variant="fresh">{en.listing.isNew}</Badge>}
+      {notSeen !== null && <Badge variant="outline">{notSeen}</Badge>}
+      {notSeen === null && isNew(listing) && <Badge variant="fresh">{en.listing.isNew}</Badge>}
       {isOutlier(listing) && <Badge variant="outline">{en.quality.badge}</Badge>}
     </span>
   );

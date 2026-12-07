@@ -16,16 +16,18 @@ import { GroupPanel } from './GroupPanel';
 type Props = {
   /** The listings the filters keep, in the order of the list. */
   rows: readonly ListingRow[];
-  /** How many active listings there are, whatever the filters. */
+  /** How many listings the view of the marks is about, whatever the other filters. */
   total: number;
   /** How many outliers the other filters keep: hidden by default, or shown. */
   outliers: number;
+  /** How many discarded listings the everyday view hides. */
+  discarded: number;
   dropped: number;
-  /** Every active listing: an open one stays readable when it stops matching the filters. */
+  /** Every loaded listing: an open one stays readable when it stops matching the filters. */
   byId: ReadonlyMap<string, ListingRow>;
   /** The locations of the listings the filters keep. */
   groupByKey: ReadonlyMap<string, LocationGroup>;
-  /** The locations of every active listing. */
+  /** The locations of the listings the view of the marks is about. */
   allGroupByKey: ReadonlyMap<string, LocationGroup>;
   /**
    * True in the table view of a computer: the results are the table next to this column, so
@@ -35,6 +37,8 @@ type Props = {
 };
 
 type Shown = 'results' | 'listing' | 'building';
+
+const NO_MEMBERS: ListingRow[] = [];
 
 /** The row the first Tab into a list lands on (ListingCard gives it `tabindex="0"`). */
 const TAB_STOP_ROW = '[data-row][tabindex="0"]';
@@ -82,8 +86,9 @@ function rowInSight(list: HTMLElement | null): HTMLElement | null {
  * the table: the column, under the small map, shows what is open, or a hint.
  */
 export function SidePanel(props: Props) {
-  const { rows, total, outliers, dropped, byId, groupByKey, allGroupByKey, tableView } = props;
-  const { id, loc, v, select } = useUrlState();
+  const { rows, total, outliers, discarded, dropped, byId, groupByKey } = props;
+  const { allGroupByKey, tableView } = props;
+  const { id, loc, v, filters, sort, select } = useUrlState();
   const phone = useIsPhone();
   let shown: Shown = 'results';
   if (id !== null) {
@@ -95,10 +100,37 @@ export function SidePanel(props: Props) {
   // The phone's map view shows nothing of this column until something is opened.
   const offScreen = phone && v === 'map' && !open;
   const resultIds = useMemo(() => rows.map((row) => row.id), [rows]);
+  // The listings of the open building that the filters keep, in the order of its list.
+  const members = useMemo(
+    () => (loc === null ? NO_MEMBERS : membersByPrice(groupByKey.get(loc), byId)),
+    [loc, groupByKey, byId],
+  );
   const list = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
 
   useEffect(() => clearRowHover, []);
+
+  // The listing the keyboard returns to left the results (it was discarded, in its panel or
+  // from its row): from now on that is the listing that took its place, in the list of its
+  // building when that is the one open. Not after other filters or another order, which give
+  // other results.
+  const lists = useRef({ rows, members, filters, sort });
+  useEffect(() => {
+    const was = lists.current;
+    lists.current = { rows, members, filters, sort };
+    if (was.rows === rows || was.filters !== filters || was.sort !== sort) {
+      return;
+    }
+    const { activeRowId, setActiveRow } = useUiStore.getState();
+    const isActive = (row: ListingRow) => row.id === activeRowId;
+    if (activeRowId === null || rows.some(isActive) || !was.rows.some(isActive)) {
+      return;
+    }
+    const inBuilding = members.length > 0 && was.members.some(isActive);
+    const [before, now] = inBuilding ? [was.members, members] : [was.rows, rows];
+    const place = before.findIndex(isActive);
+    setActiveRow((now[place] ?? now[place - 1])?.id ?? null);
+  }, [rows, members, filters, sort]);
 
   // What is shown changed: the control that had the keyboard focus is gone, so the focus is
   // placed again. Previous and Next keep it (same panel, another listing).
@@ -224,6 +256,7 @@ export function SidePanel(props: Props) {
             rows={rows}
             total={total}
             outliers={outliers}
+            discarded={discarded}
             dropped={dropped}
             covered={open || offScreen}
           />
@@ -249,7 +282,7 @@ export function SidePanel(props: Props) {
               // A new list per building, so it starts at its top.
               key={loc}
               locKey={loc ?? ''}
-              members={membersByPrice(groupByKey.get(loc ?? ''), byId)}
+              members={members}
               activeHere={allGroupByKey.get(loc ?? '')?.ids.length ?? 0}
             />
           )}
