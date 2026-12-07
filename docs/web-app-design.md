@@ -679,12 +679,14 @@
 >       leaves the window straight from the rows gives it back only once it returns and
 >       does that: leaving the window is not taken as a signal, because it was not checked
 >       whether a window that comes over a resting mouse looks the same to the page, and
->       the rows would then move under it. Not on a page with another one after it
->       (`data-refilled`): it is filled again from that one, its box stays as long, and
->       room kept there would add up, a row for every press, as the list is scrolled into
->       it. Only for a press of the mouse: a finger and the keyboard keep none, also when a
->       mouse rests on the rows meanwhile (accepted: it takes two kinds of input in turn
->       with the mouse not moved).
+>       the rows would then move under it. Nor does a page turned with the mouse still on
+>       the rows give it back (Back, or the keyboard on "Previous"): the page turned to
+>       has that room at its end until the mouse moves off the rows. No room is kept on a
+>       page with another one after it (`data-refilled`): it is filled again from that
+>       one, its box stays as long, and room kept there would add up, a row for every
+>       press, as the list is scrolled into it. Only for a press of the mouse: a finger and
+>       the keyboard keep none, also when a mouse rests on the rows meanwhile (accepted: it
+>       takes two kinds of input in turn with the mouse not moved).
 >     - **Notes.** `NoteEditor`, one per listing (`key`), has no button to save. It saves
 >       800 ms after the typing stops, when the field loses the focus, when the listing is
 >       left and when the tab is hidden; the line above the field says "Saving…", "Saved" or
@@ -693,9 +695,12 @@
 >       on screen from 3,800. A text typed back to the saved note is not written; if a save
 >       of it had failed, the message of that failure goes as the text is back
 >       (`noteTakenBack`), since its "Retry" would write what was taken back. A save that
->       fails says so only if its field holds that text still (`stillInField`, asked as it
->       fails): what was typed over it is saved when that typing stops, and what was taken
->       back while the save was on its way is the saved note again.
+>       fails says so only if the editor that made it holds that text still
+>       (`stillInField`, asked as it fails): what was typed over it is saved when that
+>       typing stops, and what was taken back while the save was on its way is the saved
+>       note again. An editor that is gone answers with the text it had: the failure of a
+>       save it made on leaving its listing is said as any other, also when the listing
+>       was opened again meanwhile and the text taken back there.
 >     - **Messages.** `sonner` 2.0.8 (shadcn's `sonner.tsx` without `next-themes`), at the
 >       bottom left: over the map or the table, and no wider than that column leaves room
 >       for (`--width`, Sonner's 356 px or the window less 468), so clear of the panel at
@@ -779,7 +784,15 @@
 >       window, and that map when a dropped favourite joins. After a fourth check, of
 >       those: a note taken back while its save is on its way, "Undo" pressed twice, and a
 >       discard at the end of a page that is filled again, in the list and in the table.
->       Every one of these fixes was taken out once to see its test fail.
+>       Every one of these fixes was taken out once to see its test fail. A fifth check,
+>       of those three fixes alone, found nothing of theirs that fails, and four small
+>       things that were so before and stay: the two stated above (the room across a page
+>       turned by Back or the keyboard; a note taken back in a listing opened again); a
+>       save that changes nothing, which still says the note was not saved when it fails
+>       (a letter taken out and the note written again while the first save is on its way
+>       and both fail; or the note written twice, as a listing left by a tap does); and
+>       the line above a note, which says "Saved" while the "Retry" of a message is on its
+>       way.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 
