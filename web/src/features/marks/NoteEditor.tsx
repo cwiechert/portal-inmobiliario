@@ -14,6 +14,9 @@ const COUNT_FROM = 3800;
 
 type Saving = 'idle' | 'saving' | 'saved' | 'error';
 
+/** The text of a field as the note it stands for, `''` for none: spaces alone are no note. */
+const asNote = (text: string) => (text.trim() === '' ? '' : text);
+
 /**
  * The user's note on one listing. There is no button to save it: it is saved a moment after the
  * typing stops, when the field loses the focus, when the listing is left and when the tab is
@@ -23,7 +26,7 @@ type Saving = 'idle' | 'saving' | 'saved' | 'error';
  * this one saves what it holds as it goes.
  */
 export function NoteEditor({ id }: { id: string }) {
-  const { marks, saveNote } = useMarks();
+  const { marks, saveNote, noteTakenBack } = useMarks();
   const saved = marks.get(id)?.note ?? '';
   const [text, setText] = useState(saved);
   const [saving, setSaving] = useState<Saving>('idle');
@@ -55,8 +58,8 @@ export function NoteEditor({ id }: { id: string }) {
       timer.current = null;
     }
     const now = latest.current;
-    const note = now.text.trim() === '' ? null : now.text;
-    if ((note ?? '') === now.saved) {
+    const note = asNote(now.text);
+    if (note === now.saved) {
       // Typed and taken back: nothing to save. A save still on its way answers for itself.
       if (mounted.current && onTheirWay.current === 0) {
         setSaving((state) => (state === 'saving' ? 'idle' : state));
@@ -69,10 +72,12 @@ export function NoteEditor({ id }: { id: string }) {
     if (mounted.current) {
       setSaving('saving');
     }
-    void now.saveNote(id, note).then((ok) => {
+    void now.saveNote(id, note === '' ? null : note).then((ok) => {
       onTheirWay.current -= 1;
       if (mounted.current && lastSave.current === mine) {
-        setSaving(ok ? 'saved' : 'error');
+        // Text typed since this save went out is still waiting for its own: not "Saved" yet.
+        const waiting = timer.current !== null;
+        setSaving(ok ? (waiting ? 'saving' : 'saved') : 'error');
       }
     });
   }).current;
@@ -101,8 +106,7 @@ export function NoteEditor({ id }: { id: string }) {
   };
   // "Retry" of the message at the foot of the screen saves the note without this field knowing:
   // once the note that is saved is the text in the field, nothing is left to say or to retry.
-  const line: Saving =
-    saving === 'error' && (text.trim() === '' ? '' : text) === saved ? 'saved' : saving;
+  const line: Saving = saving === 'error' && asNote(text) === saved ? 'saved' : saving;
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -139,9 +143,15 @@ export function NoteEditor({ id }: { id: string }) {
         placeholder={en.marks.notePlaceholder}
         value={text}
         onChange={(event) => {
-          setText(event.target.value);
-          latest.current.text = event.target.value;
+          const typed = event.target.value;
+          setText(typed);
+          latest.current.text = typed;
           setSaving('saving');
+          // Back at the saved note, there will be nothing to write: a save that failed before
+          // must not stay on offer, with the text that has just been taken back.
+          if (asNote(typed) === saved) {
+            noteTakenBack(id);
+          }
           if (timer.current !== null) {
             clearTimeout(timer.current);
           }

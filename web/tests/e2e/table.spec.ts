@@ -435,22 +435,194 @@ test('with a listing open the page itself still does not scroll, in either view'
   expect(await pageOverflow(page)).toEqual([0, 0]);
 });
 
-test('in a window too low for both, the small map gives way to what is open under it', async ({
+test('in a window too low for the small map at its height, it shares the column in two halves', async ({
   page,
 }) => {
-  // A phone on its side: wide enough for the table view, and 412 px high.
-  await page.setViewportSize({ width: 915, height: 412 });
+  await page.setViewportSize({ width: 915, height: 600 });
   await openApp(page, '/?v=table&id=MOCK000118');
   expect(await pageOverflow(page)).toEqual([0, 0]);
   const [map, open] = [await mapRegion(page).boundingBox(), await selection(page).boundingBox()];
   if (!map || !open) {
     throw new Error('The map or the selection has no box');
   }
-  // The column is shared in two halves, and the listing's buttons are in sight.
   expect(map.height).toBeLessThan(320);
   expect(Math.abs(open.height - map.height)).toBeLessThanOrEqual(1);
-  expect(open.y + open.height).toBeLessThanOrEqual(412);
+  expect(open.y + open.height).toBeLessThanOrEqual(600);
   await expect(selection(page).getByRole('button', { name: 'Favourite' })).toBeInViewport({
     ratio: 1,
   });
+});
+
+test('in a low window what is open takes the whole column, and the small map is as it was once that closes', async ({
+  page,
+}) => {
+  // Phones on their side: wide enough for the table view, too low for a map and a listing
+  // under it. The second has a filter set, whose line takes some of the height.
+  const map = page.locator('section[aria-label="Map of listings"]');
+  const canvasSize = () =>
+    page.evaluate(() => {
+      const canvas = (window as unknown as TestWindow).__test.map.getCanvas();
+      return [canvas.clientWidth, canvas.clientHeight];
+    });
+  await page.setViewportSize({ width: 915, height: 412 });
+  await openApp(page, '/?v=table');
+  for (const [width, height, address] of [
+    [915, 412, '/?v=table'],
+    [844, 360, '/?v=table&beds=2'],
+    // Lower than any screen: whatever is left of the listing, the page does not scroll.
+    [915, 280, '/?v=table'],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto(address);
+    await page.waitForTimeout(400); // longer than the pause before the map follows the filters
+    await whenIdle(page);
+    const closed = { view: await view(page), canvas: await canvasSize() };
+    const column = await tableOf(page).boundingBox();
+
+    await tableRows(page).first().click();
+    await expect(selection(page).getByRole('button', { name: 'Favourite' })).toBeInViewport({
+      ratio: 1,
+    });
+    // The map is out of sight and of the Tab order, and keeps its size.
+    await expect(map).toBeHidden();
+    await expect(mapRegion(page)).toHaveCount(0);
+    expect(await canvasSize()).toEqual(closed.canvas);
+    const open = await selection(page).boundingBox();
+    expect(open && column && [open.y, open.height]).toEqual(column && [column.y, column.height]);
+    expect(await pageOverflow(page)).toEqual([0, 0]);
+
+    await page.keyboard.press('Escape');
+    await expect(map).toBeVisible();
+    await page.waitForTimeout(400);
+    await whenIdle(page);
+    expect(await view(page)).toEqual(closed.view);
+    expect(await canvasSize()).toEqual(closed.canvas);
+    const [small, hint] = [await map.boundingBox(), await selection(page).boundingBox()];
+    expect(small && hint && Math.abs(small.y + small.height - hint.y)).toBeLessThanOrEqual(1);
+    expect(await pageOverflow(page)).toEqual([0, 0]);
+  }
+});
+
+test('the small map of a low window still holds every listing', async ({ page }) => {
+  // 144 px of map: the listings fit only from further away than the big map ever goes.
+  await page.setViewportSize({ width: 915, height: 412 });
+  await openApp(page, '/?v=table');
+  await expect.poll(() => roomAroundMarkers(page)).toBeGreaterThanOrEqual(23.5);
+  expect((await view(page)).zoom).toBeLessThan(10);
+
+  // The big map does not go that far: back in it, it is no further away than it could be.
+  await page.getByRole('radiogroup', { name: 'View' }).getByRole('radio', { name: 'Map' }).click();
+  await expect(tableOf(page)).toHaveCount(0);
+  await whenIdle(page);
+  expect((await view(page)).zoom).toBeGreaterThanOrEqual(10);
+});
+
+test('a discard that brings the open listing onto the page leaves the table where it is', async ({
+  page,
+}) => {
+  await openApp(page, '/?v=table&p=2');
+  const box = tableOf(page).locator('[data-rows]');
+  const id = (await tableRows(page).first().getAttribute('data-row')) ?? '';
+  const open = tableOf(page).locator(`tr[data-row="${id}"]`);
+  await open.click();
+  await expect(selection(page).getByRole('heading', { level: 2 })).toBeVisible();
+  // The pages are turned with the listing open: it is the first row of the next one.
+  await tableOf(page).getByRole('button', { name: 'Previous', exact: true }).click();
+  await expect.poll(() => query(page)).toEqual({ v: 'table', id });
+  await expect(open).toHaveCount(0);
+  await whenIdle(page);
+
+  // One row less on this page: the open listing is its last row now, far below.
+  const third = tableRows(page).nth(2);
+  await third.hover();
+  await third.getByRole('button', { name: 'Discard' }).click();
+  await expect(open).toHaveCount(1);
+  await whenIdle(page);
+  expect(await box.evaluate((element) => element.scrollTop)).toBe(0);
+  expect(await rowsInSight(box)).not.toContain(id);
+});
+
+test('the first discard leaves the rows of the table where they are, in a window where its heading is full', async ({
+  page,
+}) => {
+  // 680 px of table: the count, the range and the pager fill the line above it.
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await openApp(page, '/?v=table');
+  const ids = await tableRows(page).evaluateAll((items) =>
+    items.slice(0, 4).map((item) => item.getAttribute('data-row') ?? ''),
+  );
+  const [first = '', , third = '', fourth = ''] = ids;
+  const rowOf = (id: string) => tableOf(page).locator(`tr[data-row="${id}"]`);
+  const firstTop = async () => (await rowOf(first).boundingBox())?.y;
+  const before = await firstTop();
+  await rowOf(third).hover();
+  const place = await rowOf(third).getByRole('button', { name: 'Discard' }).boundingBox();
+  if (!place) {
+    throw new Error('The button has no box');
+  }
+  await page.mouse.move(place.x + place.width / 2, place.y + place.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(rowOf(third)).toHaveCount(0);
+  await expect(tableOf(page).getByText('1 discarded hidden')).toBeVisible();
+  await whenIdle(page);
+  expect(await firstTop()).toBe(before);
+
+  // The pointer has not moved: the row that came up under it is the one this press discards.
+  await expect(rowOf(fourth).getByRole('button', { name: 'Discard' })).toHaveCSS('opacity', '1');
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(rowOf(fourth)).toHaveCount(0);
+  await expect(tableOf(page).getByText('2 discarded hidden')).toBeVisible();
+  expect(query(page)).toEqual({ v: 'table' });
+});
+
+test('in a low window the credits of the small map, once unfolded, go with the map under what is open', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 915, height: 412 });
+  await openApp(page, '/?v=table');
+  const credits = page.locator('.maplibregl-ctrl-attrib');
+  const link = page.getByRole('link', { name: 'MapLibre' });
+  // Folded in the small map. Their button unfolds them, and from then on MapLibre's own
+  // stylesheet says that they show: the map that is hidden does not take them along.
+  await expect(link).toHaveCount(0);
+  await page.locator('.maplibregl-ctrl-attrib-button').click();
+  await expect(link).toBeVisible();
+
+  await tableRows(page).first().click();
+  await expect(selection(page).getByRole('button', { name: 'Favourite' })).toBeVisible();
+  await expect(credits).toBeHidden();
+  // Nor are they left for the keyboard or a screen reader.
+  await expect(link).toHaveCount(0);
+
+  // Back with the map, as the reader left them.
+  await page.keyboard.press('Escape');
+  await expect(link).toBeVisible();
+});
+
+test('a favourite the portal dropped that joins from another device leaves the small map where it is', async ({
+  page,
+}) => {
+  // No mark yet: nothing is loaded besides the active listings. "Everything" will show the one
+  // that joins, at a place inside the box the others span: the same box, so the same frame.
+  await page.addInitScript(() => sessionStorage.setItem('pi:mock-user-state', '[]'));
+  await openApp(page, '/?v=table&mine=all');
+  const count = tableOf(page).getByRole('heading', { level: 2 });
+  await expect(count).toHaveText('1.177 of 1.180 listings');
+  // The reader looks closer at one part of the map.
+  await jumpTo(page, [-70.58, -33.41], 14);
+  const before = await view(page);
+
+  await page.evaluate(() =>
+    (window as unknown as TestWindow).__test.markElsewhere({
+      property_id: 'MOCK000071',
+      status: 'favorite',
+    }),
+  );
+  await returnToTab(page);
+  await expect(count).toHaveText('1.178 of 1.181 listings');
+  await page.waitForTimeout(400); // longer than the pause before the map follows the filters
+  await whenIdle(page);
+  expect(await view(page)).toEqual(before);
 });

@@ -249,7 +249,9 @@ export function ListingsMap(props: Props) {
         bounds: bounds ?? DEFAULT_BOUNDS,
         fitBoundsOptions: { padding: FIRST_VIEW_PADDING },
       }}
-      minZoom={10}
+      // The small map of the table view holds every matching listing, also in a low window (a
+      // phone on its side), which takes a wider view than the big map has any use for.
+      minZoom={docked ? 8 : 10}
       maxZoom={19}
       dragRotate={false}
       touchPitch={false}

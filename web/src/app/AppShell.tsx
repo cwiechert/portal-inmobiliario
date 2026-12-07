@@ -5,7 +5,16 @@
 // at a time, and an open listing or building over the whole screen.
 import { cn } from 'cn';
 import { ChevronRight } from 'lucide-react';
-import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useApi } from '@/api';
 import { ApiError, type ApiErrorCode } from '@/api/types';
 import { ErrorBoundary } from '@/app/ErrorBoundary';
@@ -48,6 +57,16 @@ const ListingsMap = lazy(() =>
 function errorCode(error: unknown): ApiErrorCode {
   return error instanceof ApiError ? error.code : 'unknown';
 }
+
+/** The messages on a phone: above the bar under the map (44 px), 16 px clear of it. */
+const PHONE_MESSAGES = { bottom: 60 };
+
+/**
+ * The width of a message on a computer: Sonner's 356 px, or what the left column has, which
+ * is the window less the panel (420 px) and the 24 px Sonner keeps from the edge, on both
+ * sides of the message.
+ */
+const MESSAGES_WIDTH = { '--width': 'min(356px, calc(100vw - 468px))' } as CSSProperties;
 
 export function AppShell() {
   const session = useSession();
@@ -116,11 +135,18 @@ export function AppShell() {
         <Listings />
       </main>
       {/* The messages about the marks ("Undo", "Retry"), at the foot of the screen and at its
-          left: on a computer that is over the map or the table, clear of the panel where a
-          note is being written at every width. On a phone they take the width of the screen,
-          above the bar under the map that leads to the list. Outside everything an open
-          listing makes inert on a phone, and above it. */}
-      <Toaster position="bottom-left" mobileOffset={{ bottom: 60 }} />
+          left: on a computer that is over the map or the table, and no wider than that column
+          leaves room for, so the panel where a note is being written stays clear. On a phone
+          they are above the bar under the map that leads to the list, over the width of the
+          screen (Sonner's own phone layout ends at 600 px, the app's at 768: in between they
+          keep their width, `offset`). Outside everything an open listing makes inert on a
+          phone, and above it. */}
+      <Toaster
+        position="bottom-left"
+        offset={phone ? PHONE_MESSAGES : undefined}
+        mobileOffset={PHONE_MESSAGES}
+        style={phone ? undefined : MESSAGES_WIDTH}
+      />
     </div>
   );
 }
@@ -209,19 +235,19 @@ function useListingsData() {
   // The marks decide which listings show (a discarded one does not), so they come first too.
   const marks = useUserState();
   const marked = useMarkedListings(useKeptIds(listings.data?.rows, marks.data));
-  return {
-    listings,
-    searchArea,
-    marks,
-    marked,
-    // The listings kept after the portal dropped them are waited for only the first time; if
-    // they cannot be read, the rest of the app still works without them.
-    pending:
-      listings.isPending ||
-      searchArea.isPending ||
-      marks.isPending ||
-      (marked.isPending && marked.fetchStatus !== 'idle'),
-  };
+  // The searched area and the listings kept after the portal dropped them are waited for by
+  // the first view only; if they cannot be read, the app works without them. Once the view has
+  // shown, they join a screen that stays: the first favourite the portal dropped, marked on
+  // another device, or the area read again after it failed. Both are pending again then, and
+  // waiting would take the map, the list and what is open away to build them anew.
+  const shown = useRef(false);
+  const pending =
+    listings.isPending ||
+    marks.isPending ||
+    (!shown.current &&
+      (searchArea.isPending || (marked.isPending && marked.fetchStatus !== 'idle')));
+  shown.current = !pending && !listings.isLoadingError && !marks.isLoadingError;
+  return { listings, searchArea, marks, marked, pending };
 }
 
 /** True once `Listings` shows the map and the panel, and no longer a message. */
@@ -434,7 +460,11 @@ function ListingsView(props: {
           )}
           {/* A hidden map keeps its size and its place, so it is as it was when it shows again.
             `isolate`: MapLibre's controls have a z-index, which must not lift them over the
-            list that covers the map. */}
+            list that covers the map. In a low window (`low:`) the column of the table view
+            has no room for the small map and for what is open: that covers the map then, as
+            it does on a phone (`SidePanel` takes both rows). The credits go with the map by
+            a rule of their own: once unfolded, MapLibre's stylesheet sets their visibility
+            itself, and they would stay, over the listing (`!`: that sheet is unlayered). */}
           <section
             aria-label={en.map.label}
             inert={mapHidden || (phone && open)}
@@ -442,6 +472,7 @@ function ListingsView(props: {
               'isolate flex flex-col overflow-hidden bg-muted max-md:absolute max-md:inset-0 md:row-start-1 md:min-h-0 md:min-w-0',
               docked ? 'md:col-start-2 md:border-b md:border-l' : 'md:col-start-1',
               mapHidden && 'invisible',
+              docked && open && 'md:low:invisible md:low:[&_.maplibregl-ctrl-attrib]:invisible!',
             )}
           >
             <div className="relative min-h-0 flex-1">

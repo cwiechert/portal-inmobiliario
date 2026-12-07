@@ -2,6 +2,7 @@
 // server and in mock mode (see main.tsx), never in a production build.
 import type { QueryClient } from '@tanstack/react-query';
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
+import type { UserStatePatch } from '@/api/types';
 import { activeListingsKey } from '@/data/listings';
 import { LOCATIONS_SOURCE } from '@/features/map/layers';
 import { getCurrentMap } from '@/features/map/mapInstance';
@@ -26,6 +27,11 @@ export type TestHook = {
   failNextWrite(): void;
   /** Makes the next reading of the marks fail, and the one more try it gets (mock mode only). */
   failNextRead(): void;
+  /**
+   * A mark made with the same account on another device: the next reading of the marks brings
+   * it (mock mode only).
+   */
+  markElsewhere(patch: UserStatePatch): void;
   /** Moves a pretend mouse onto a location's marker. */
   hoverLocation(locKey: string): void;
   /** Clicks a location's marker with a pretend mouse. */
@@ -141,6 +147,13 @@ export function installTestHook(queryClient: QueryClient) {
     failNextRead() {
       // A reading that fails is tried once more (data/queryClient.ts): both fail.
       sessionStorage.setItem('pi:mock-fail-reads', '2');
+    },
+
+    markElsewhere(patch) {
+      // Read, and removed, by the mock Api at its next reading of the marks.
+      const key = 'pi:mock-marked-elsewhere';
+      const waiting = JSON.parse(sessionStorage.getItem(key) ?? '[]') as UserStatePatch[];
+      sessionStorage.setItem(key, JSON.stringify([...waiting, patch]));
     },
 
     screenPoint,

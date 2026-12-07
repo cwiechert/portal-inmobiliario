@@ -55,21 +55,28 @@ export function ListingsTable({ rows: allRows, total, outliers, discarded, dropp
   // an address) may be on another page: the table goes there. Only when a listing opens, so the
   // pages can still be turned while it is open.
   const followed = useRef<string | null>(null);
+  /** The listing that has just opened, until its row has been brought into view. */
+  const toShow = useRef<string | null>(null);
   useEffect(() => {
     if (followed.current === id) {
       return;
     }
     followed.current = id;
     const index = id === null ? -1 : allRows.findIndex((row) => row.id === id);
+    // One that the filters leave out has no row to show, now or when they change.
+    toShow.current = index === -1 ? null : id;
     if (index !== -1 && pageOfIndex(index) !== page) {
       followToPage(pageOfIndex(index));
     }
   });
 
   // Its row comes into view, and the focus stays where it is (in the panel, or on the map).
+  // Once, when the listing opens: a row that comes onto the page later (another one was
+  // discarded, the pages were turned) leaves the table where the user has it.
   const openOnPage = id !== null && rows.some((row) => row.id === id);
   useEffect(() => {
-    if (id !== null && openOnPage) {
+    if (id !== null && openOnPage && toShow.current === id) {
+      toShow.current = null;
       scroller.current
         ?.querySelector<HTMLElement>(rowSelector(id))
         ?.scrollIntoView({ block: 'nearest' });

@@ -115,13 +115,26 @@ export function SidePanel(props: Props) {
   // building when that is the one open. Not after other filters or another order, which give
   // other results.
   const lists = useRef({ rows, members, filters, sort });
+  /** The hand-over made for the open listing, whose panel stayed: undone if it comes back. */
+  const handedOn = useRef<{ from: string; to: string | null } | null>(null);
   useEffect(() => {
     const was = lists.current;
     lists.current = { rows, members, filters, sort };
+    const { activeRowId, setActiveRow } = useUiStore.getState();
+    // The open listing left the results and is in them again (its star was pressed again in
+    // its panel, or the change that took it away could not be saved), and the keyboard was not
+    // moved meanwhile: it returns to that listing, as it does when nothing happened.
+    const back = handedOn.current;
+    if (back !== null && (back.from !== id || back.to !== activeRowId)) {
+      handedOn.current = null;
+    } else if (back !== null && rows.some((row) => row.id === back.from)) {
+      handedOn.current = null;
+      setActiveRow(back.from);
+      return;
+    }
     if (was.rows === rows || was.filters !== filters || was.sort !== sort) {
       return;
     }
-    const { activeRowId, setActiveRow } = useUiStore.getState();
     const isActive = (row: ListingRow) => row.id === activeRowId;
     if (activeRowId === null || rows.some(isActive) || !was.rows.some(isActive)) {
       return;
@@ -129,8 +142,17 @@ export function SidePanel(props: Props) {
     const inBuilding = members.length > 0 && was.members.some(isActive);
     const [before, now] = inBuilding ? [was.members, members] : [was.rows, rows];
     const place = before.findIndex(isActive);
-    setActiveRow((now[place] ?? now[place - 1])?.id ?? null);
-  }, [rows, members, filters, sort]);
+    const next = (now[place] ?? now[place - 1])?.id ?? null;
+    // The hand-over of the open listing; or the row it was handed to leaves in turn (a mark
+    // made elsewhere, a "Retry"), and the hand-over that is still owed goes on with it.
+    const owed = handedOn.current;
+    if (activeRowId === id) {
+      handedOn.current = { from: activeRowId, to: next };
+    } else if (owed !== null) {
+      handedOn.current = { from: owed.from, to: next };
+    }
+    setActiveRow(next);
+  }, [rows, members, filters, sort, id]);
 
   // What is shown changed: the control that had the keyboard focus is gone, so the focus is
   // placed again. Previous and Next keep it (same panel, another listing).
@@ -241,9 +263,13 @@ export function SidePanel(props: Props) {
       aria-label={tableView ? en.panel.selection : en.panel.label}
       hidden={offScreen}
       // From 768 px it is the right column of the shell's grid: next to the map, or under it.
+      // In a low window (`low:`) what is open takes the whole column, over the small map,
+      // which `AppShell` hides meanwhile: half of that column is too little for a listing, and
+      // what did not fit made the page scroll.
       className={cn(
         'flex min-h-0 flex-col bg-background max-md:absolute max-md:inset-0 md:col-start-2 md:border-l',
         tableView ? 'md:row-start-2' : 'md:row-start-1',
+        tableView && open && 'md:low:row-start-1 md:low:row-end-3',
       )}
     >
       <div ref={list} hidden={open} className="flex min-h-0 flex-1 flex-col">

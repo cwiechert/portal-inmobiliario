@@ -1,6 +1,7 @@
 // What the list and the table of the results both show around their rows: the count, which
 // rows of it are on the page, the lines about the outliers and the discarded listings, and the
 // message of an empty result.
+import { cn } from 'cn';
 import { type RefObject, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { activeGroups } from '@/domain/filters';
@@ -65,17 +66,29 @@ export function OutliersNote({ outliers }: { outliers: number }) {
 
 /**
  * `2 discarded hidden · Show`: the discarded listings the everyday view leaves out, among those
- * the other filters keep. "Show" goes to the view that holds them. Nothing when there are none,
- * and nothing on a phone, where the line has no room: the filters lead to them there.
+ * the other filters keep. "Show" goes to the view that holds them. Nothing on a phone, where
+ * the line has no room: the filters lead to them there.
+ *
+ * With none discarded the everyday view keeps the place of the line, unseen: the first discard
+ * then adds no line to the heading, and the rows stay under the pointer for the next one. The
+ * other views hide no discarded listing, and have no such line.
  */
 export function DiscardedNote({ discarded }: { discarded: number }) {
-  const { setFilters } = useUrlState();
-  if (discarded === 0) {
+  const { filters, setFilters } = useUrlState();
+  const waiting = discarded === 0;
+  if (waiting && filters.mine !== null) {
     return null;
   }
   return (
-    <p className="flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground max-md:hidden">
-      {en.results.discardedHidden(formatInteger(discarded))}
+    <p
+      aria-hidden={waiting || undefined}
+      className={cn(
+        'flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground max-md:hidden',
+        // Out of sight, of the Tab order and of a screen reader's page, with its size kept.
+        waiting && 'invisible',
+      )}
+    >
+      {en.results.discardedHidden(formatInteger(waiting ? 1 : discarded))}
       <Button
         type="button"
         variant="link"

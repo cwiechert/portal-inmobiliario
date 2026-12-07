@@ -24,6 +24,12 @@ const MARKS_KEY = 'pi:mock-user-state';
 const FAIL_NEXT_WRITE_KEY = 'pi:mock-fail-next-write';
 
 /**
+ * Set by `window.__test.markElsewhere()`: marks made with the same account on another device.
+ * The next reading of the marks brings them.
+ */
+const ELSEWHERE_KEY = 'pi:mock-marked-elsewhere';
+
+/**
  * What the account starts with: three favourites that are no longer listed, one of them with a
  * note. None of them is active, so the everyday view shows what it showed before there were marks.
  */
@@ -65,6 +71,19 @@ function writeMark(patch: UserStatePatch) {
     sessionStorage.setItem(MARKS_KEY, JSON.stringify(marks));
   } catch {
     // Storage blocked: the marks last until the page reloads.
+  }
+}
+
+/** Writes the marks that `markElsewhere()` left, as a reading of the server would bring them. */
+function takeMarksFromElsewhere() {
+  try {
+    const waiting = sessionStorage.getItem(ELSEWHERE_KEY);
+    sessionStorage.removeItem(ELSEWHERE_KEY);
+    for (const patch of JSON.parse(waiting ?? '[]') as UserStatePatch[]) {
+      writeMark(patch);
+    }
+  } catch {
+    // Storage blocked: nothing can have been left there.
   }
 }
 
@@ -206,6 +225,9 @@ export const mockApi: Api = {
     requireSession();
     if (takeForcedReadFailure()) {
       throw new ApiError('network', 'Mock read failed on request');
+    }
+    if (afterId === null) {
+      takeMarksFromElsewhere();
     }
     const all = readMarks();
     const start = afterId === null ? 0 : all.findIndex((mark) => mark.property_id > afterId);

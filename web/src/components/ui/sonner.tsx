@@ -7,7 +7,8 @@ import { Toaster as Sonner, type ToasterProps } from "sonner"
 // layer, so the classes that change it carry `!`. Below 768 px the button is 44 px high.
 // `pointer-events-auto`: an open sheet or list of options (Radix) takes the pointer away from
 // the rest of the page, and a message lies over it with a button that must still work.
-const Toaster = ({ ...props }: ToasterProps) => {
+// A caller's `style` adds to the variables set here (Sonner's `--width`, for one).
+const Toaster = ({ style, ...props }: ToasterProps) => {
   return (
     <Sonner
       theme="light"
@@ -25,6 +26,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--normal-text": "var(--popover-foreground)",
           "--normal-border": "var(--border)",
           "--border-radius": "var(--radius)",
+          ...style,
         } as React.CSSProperties
       }
       toastOptions={{

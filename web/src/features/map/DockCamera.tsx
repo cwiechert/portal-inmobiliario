@@ -44,6 +44,10 @@ export function DockCamera({ docked, matchBounds, firstBounds }: Props) {
   const left = useRef<{ center: [number, number]; zoom: number } | null>(null);
   /** Null until the first run: a map that starts small was never big. */
   const wasDocked = useRef<boolean | null>(null);
+  // Read when the big map shows for the first time, and no reason to frame the small one: a
+  // new box of the same listings arrives whenever one the portal dropped joins them.
+  const first = useRef(firstBounds);
+  first.current = firstBounds;
 
   // A layout effect: it must be listening before the browser tells MapLibre of the new size.
   useLayoutEffect(() => {
@@ -64,7 +68,7 @@ export function DockCamera({ docked, matchBounds, firstBounds }: Props) {
           map.jumpTo(left.current);
         } else {
           // The page opened in the table view: the big map starts as it would have.
-          map.fitBounds(firstBounds ?? DEFAULT_BOUNDS, {
+          map.fitBounds(first.current ?? DEFAULT_BOUNDS, {
             padding: FIRST_VIEW_PADDING,
             duration: 0,
           });
@@ -105,7 +109,7 @@ export function DockCamera({ docked, matchBounds, firstBounds }: Props) {
     // The matching listings changed.
     const timer = setTimeout(frame, REFIT_PAUSE_MS);
     return () => clearTimeout(timer);
-  }, [map, docked, matchBounds, firstBounds]);
+  }, [map, docked, matchBounds]);
 
   return null;
 }

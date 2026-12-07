@@ -25,11 +25,37 @@ type Props = {
  * Hidden until the row (an element with `group`) is pointed at or holds the keyboard focus:
  * the row itself (a row of the table) or something in it (the row button of the list, one of
  * these two). The focus a click of the mouse leaves behind does not count, so they go when the
- * pointer does. A button that cannot be seen cannot be pressed either: on a touch screen wider
- * than a phone the rows have no hover, and the same two buttons are in the panel of the listing.
+ * pointer does. A button that cannot be seen cannot be pressed either, and the place it keeps
+ * is the row's (`pressedOn`, and the span around the two): on a touch screen wider than a phone
+ * the rows have no hover, and the same two buttons are in the panel of the listing.
  */
 const QUIET =
   'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-visible:pointer-events-auto group-focus-visible:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:opacity-100 aria-pressed:pointer-events-auto aria-pressed:opacity-100';
+
+/**
+ * What the pointer last went down on, and whether it was a mouse. A finger on a screen that
+ * also has a mouse makes the row `:hover` as it touches it; the button shows, and the browser
+ * sends the click to it though nothing was there to press when the finger came down. A click
+ * of a pointer is a button's only when the pointer went down on that button.
+ */
+let pressedOn: EventTarget | null = null;
+let pressedByMouse = false;
+if (typeof document !== 'undefined') {
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      pressedOn = event.target;
+      pressedByMouse = event.pointerType === 'mouse';
+    },
+    { capture: true },
+  );
+}
+
+/** The row of an item of the list (an `li` around the row button) or of the table (a `tr`). */
+function rowOf(item: Element | null | undefined): HTMLElement | null {
+  const row = item?.matches('[data-row]') ? item : item?.querySelector('[data-row]');
+  return row instanceof HTMLElement ? row : null;
+}
 
 /**
  * The row leaves the list, and the button that was pressed with it: the keyboard goes to the
@@ -41,8 +67,6 @@ function focusNeighbourRow(button: HTMLElement) {
     return;
   }
   const item = button.closest('li, tr');
-  const rowOf = (element: Element | null | undefined) =>
-    element?.matches('[data-row]') ? element : element?.querySelector('[data-row]');
   const section = button.closest('section');
   const target =
     rowOf(item?.nextElementSibling) ??
@@ -52,6 +76,42 @@ function focusNeighbourRow(button: HTMLElement) {
   if (target instanceof HTMLElement) {
     target.focus({ preventScroll: true });
   }
+}
+
+/**
+ * The row leaves a list that is scrolled to its end, or nearly. The box would have less to
+ * scroll, so every row in sight would come down, and the mouse that pressed would rest on the
+ * row above for its next press. The room the row took stays at the end of the box instead, and
+ * the rows after it come up under the pointer as they do anywhere else in a list. It is given
+ * back once the mouse is off the list, where the rows can move with nothing to press by
+ * mistake (the way a strip of tabs keeps their widths while tabs are closed).
+ */
+function keepRowsInPlace(button: HTMLElement) {
+  const item = button.closest<HTMLElement>('li, tr');
+  const box = button.closest<HTMLElement>('[data-rows]');
+  if (!item || !box) {
+    return;
+  }
+  // What the box needs at its end to stay scrolled as it is, once the row is gone. A box that
+  // is not scrolled stays where it is anyway.
+  const leftToScroll = box.scrollHeight - box.clientHeight - box.scrollTop;
+  const room = box.scrollTop > 0 ? Math.ceil(item.offsetHeight - leftToScroll) : 0;
+  if (room <= 0) {
+    return;
+  }
+  const kept = Number.parseFloat(box.style.paddingBottom) || 0;
+  box.style.paddingBottom = `${kept + room}px`;
+  if (kept > 0) {
+    // Room of an earlier press is there still, and waits for the mouse to leave.
+    return;
+  }
+  const giveBack = (event: PointerEvent) => {
+    if (!(event.target instanceof Node && box.contains(event.target))) {
+      box.style.paddingBottom = '';
+      document.removeEventListener('pointermove', giveBack);
+    }
+  };
+  document.addEventListener('pointermove', giveBack);
 }
 
 /**
@@ -66,8 +126,19 @@ export function MarkButtons({ id, look, tabStop = true, className }: Props) {
     // In the table the row itself opens on a click.
     event.stopPropagation();
     const button = event.currentTarget;
+    // A click of the keyboard has no `detail`. One of a pointer that did not go down on this
+    // button found it only after the touch made it show: it is the row's, which opens.
+    const pressed = pressedOn instanceof Node && button.contains(pressedOn);
+    if (look === 'icons' && event.detail > 0 && !pressed) {
+      rowOf(button.closest('li, tr'))?.click();
+      return;
+    }
     const leaves = setStatus(id, status === wanted ? null : wanted);
     if (leaves && look === 'icons') {
+      // The mouse stays where it pressed, for the row that takes the place of this one.
+      if (event.detail > 0 && pressedByMouse) {
+        keepRowsInPlace(button);
+      }
       focusNeighbourRow(button);
     }
   };
@@ -111,7 +182,8 @@ export function MarkButtons({ id, look, tabStop = true, className }: Props) {
     'text-muted-foreground hover:bg-background hover:text-foreground [&_svg]:size-3.5',
   );
   return (
-    <span className={cn('flex items-center gap-0.5', className)}>
+    // The span takes no pointer itself: where its buttons do not show, a tap is the row's.
+    <span className={cn('pointer-events-none flex items-center gap-0.5', className)}>
       <Button
         type="button"
         variant="ghost"

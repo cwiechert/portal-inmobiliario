@@ -68,14 +68,15 @@ export function ResultsList(props: Props) {
           <ResultsCount shown={allRows.length} total={total} />
           <Pager page={page} pages={pages} onPage={setPage} short={phone} />
         </div>
-        <div className="flex items-start justify-between gap-3 max-md:items-center">
-          {/* On a phone the line of the order holds the outliers, and no range of rows. */}
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <RowRange start={start} count={rows.length} />
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <OutliersNote outliers={outliers} />
-              <DiscardedNote discarded={discarded} />
-            </div>
+        {/* The range of rows and the order, and under them, across the heading, what the view
+            hides: there the two notes share a line, so the first discard (whose place is kept,
+            see DiscardedNote) leaves the rows where they are. On a phone the line of the order
+            holds the outliers, and no range of rows. */}
+        <div className="flex items-center justify-between gap-x-3 gap-y-1.5 md:flex-wrap">
+          <RowRange start={start} count={rows.length} />
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 md:order-last md:basis-full md:empty:hidden">
+            <OutliersNote outliers={outliers} />
+            <DiscardedNote discarded={discarded} />
           </div>
           <Select
             value={sort}

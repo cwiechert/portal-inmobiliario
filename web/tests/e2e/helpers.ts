@@ -55,6 +55,8 @@ export type TestWindow = {
     failNextWrite(): void;
     /** Mock mode: the next reading of the marks fails, and the one more try it gets. */
     failNextRead(): void;
+    /** Mock mode: a mark made on another device, which the next reading of the marks brings. */
+    markElsewhere(patch: { property_id: string; status: 'favorite' | 'discarded' | null }): void;
     map: {
       getZoom(): number;
       getCenter(): { lng: number; lat: number };

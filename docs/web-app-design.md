@@ -599,7 +599,8 @@
 >       `MarkButtons` with `MarkSigns`, `NoteEditor`, `ExportMarksButton`.
 >     - **One provider.** `MarksProvider` gives the marks and two functions that stay the
 >       same, `setStatus` and `saveNote`, to every row, cell and panel: one reader of the
->       marks, not one per row. It also says what happened (see "Messages").
+>       marks, not one per row. It also says what happened (see "Messages"), which the
+>       editor of a note has a say in (`noteTakenBack`, see "Notes").
 >     - **The views** are one more filter group, `mine`: a URL key, a check inside
 >       `applyFilters(rows, filters, marks)`, a chip, and a "My marks" choice in the bar and
 >       in the phone's sheet (All but discarded, Favourites, With a note, Discarded,
@@ -607,12 +608,19 @@
 >       (`viewBase`): for the everyday view every listed listing, the discarded ones too, so
 >       it still reads "1.177 of 1.180 active listings"; then "4 favourites", "1.180 of 1.183
 >       listings". The everyday view says what it hides, next to the outliers line: "1
->       discarded hidden · Show". The ends of the range sliders are measured on the listed
->       listings only.
+>       discarded hidden · Show". That line has its place before there is anything to say
+>       (drawn, not shown), and in the heading of the list the two share a line of their
+>       own: the first discard of a view moves no row, so the next press at the same place
+>       is the next row. The price is a line of the heading that is blank in a view with
+>       neither. The ends of the range sliders are measured on the listed listings only.
 >     - **Kept after the portal drops them.** The favourites and the listings with a note
 >       that are not among the active ones are read by id (`useMarkedListings`, 200 ids per
->       request) and waited for on the first load only; if they cannot be read, the app
->       works without them. An id stays asked for while the app is open, so a listing that
+>       request) and waited for by the first view only, like the searched area; if they
+>       cannot be read, the app works without them. Once the screen has shown, what arrives
+>       later joins it (the first such favourite, marked on another device; the area read
+>       again after it failed): the line "Loading listings…" does not come back, which would
+>       build the map, the list and what is open anew. An id stays asked for while the app
+>       is open, so a listing that
 >       was just unmarked can still be read, and marked again. Such a listing says "Not seen
 >       since 04-12-2026" ("04-dic" in a row) where the others say how long they have been
 >       listed, and its marker is grey.
@@ -632,7 +640,14 @@
 >       do in the popup of the map and on the card of a tapped marker, and the buttons are
 >       in the panel the row opens. A note shows as its sign in every row. The column of the
 >       table has no header in sight ("My marks" for a screen reader), and with it the table
->       scrolls sideways inside its box below about 1130 px (1070 in amendment 20).
+>       scrolls sideways inside its box below about 1130 px (1070 in amendment 20). A button
+>       that is not in sight cannot be pressed, and its place is the row's. The click of a
+>       pointer is a button's only when the pointer went down on that button (`pressedOn` in
+>       `MarkButtons.tsx`): a finger on a screen that has a mouse too makes the row `:hover`
+>       as it touches it, the button shows, and the browser would send the click to it; that
+>       click opens the row. On a touch screen wider than a phone the rows have no hover at
+>       all, and a tap there opens the row as well (the span around the two takes no
+>       pointer).
 >     - **Discard.** The listing leaves the view at once. Once the list shows that, the
 >       panel that showed it closes (on the building's list when it was opened from there)
 >       and the keyboard focus goes to the row that took its place, in the results or in
@@ -643,28 +658,59 @@
 >       of the view on screen: a star released under Favourites, a discard taken back under
 >       Discarded. A favourite the portal no longer lists is then in no view at all, and
 >       "Undo" is its way back. Not for a change made in the panel of the listing when the
->       panel stays: the button just pressed is still there.
+>       panel stays: the button just pressed is still there. The row the keyboard returns
+>       to is handed on to the next one meanwhile, and given back if the listing is in the
+>       view again before the keyboard moved (`handedOn` in `SidePanel`); when the row it
+>       was handed to leaves in turn (a mark made elsewhere, a "Retry"), the hand-over goes
+>       on with the next.
 >     - **A mark does not move the reader.** The rows return to their top for another
 >       page, order or filters only (`useStartAtTop`), and the small map of the table view
 >       is framed again only when the box around the matching listings changes. A mark, a
->       note or the marks read again leave both where they are.
+>       note or the marks read again leave both where they are, and so does a listing the
+>       portal dropped that joins later (it brings a new box of the same listings, which
+>       `DockCamera` reads from a ref and does not follow).
+>     - **At the end of a list.** A box of rows scrolled to its end has less to scroll
+>       once a row leaves: every row in sight would come down, and the mouse that pressed
+>       would rest on the row above for its next press. The room the row took stays at the
+>       end of the box instead (`keepRowsInPlace` in `MarkButtons.tsx`: `padding-bottom` on
+>       `[data-rows]`, set as the button is pressed), so the row after it comes up under
+>       the pointer as anywhere else in the list, the table or a building's list. It is
+>       given back once the mouse is off the rows. Only for a press of the mouse: a finger
+>       and the keyboard leave no pointer resting on the rows.
 >     - **Notes.** `NoteEditor`, one per listing (`key`), has no button to save. It saves
 >       800 ms after the typing stops, when the field loses the focus, when the listing is
 >       left and when the tab is hidden; the line above the field says "Saving…", "Saved" or
->       "Not saved" with "Retry". A note of spaces alone is no note. At most 4,000
->       characters, counted on screen from 3,800.
+>       "Not saved" with "Retry", and "Saved" only when nothing typed since still waits for
+>       its own save. A note of spaces alone is no note. At most 4,000 characters, counted
+>       on screen from 3,800. A text typed back to the saved note is not written; if a save
+>       of it had failed, the message of that failure goes as the text is back
+>       (`noteTakenBack`), since its "Retry" would write what was taken back.
 >     - **Messages.** `sonner` 2.0.8 (shadcn's `sonner.tsx` without `next-themes`), at the
->       bottom left: over the map or the table, clear of the panel at every width. On a
->       phone they take the width of the screen, above the bar under the map. A message
->       takes the pointer also over an open sheet or list of options, and a tap on it does
->       not close the filters. One message per listing and kind; a later success takes it
->       away. They end with the session.
+>       bottom left: over the map or the table, and no wider than that column leaves room
+>       for (`--width`, Sonner's 356 px or the window less 468), so clear of the panel at
+>       every width. Below 768 px they are above the bar under the map; Sonner's own phone
+>       layout, over the width of the screen, ends at 600 px, and from there to 767 the same
+>       distance is its `offset`. A message takes the pointer also over an open sheet or
+>       list of options, and a tap on it does not close the filters. Over the table it
+>       lies on the buttons of the last two rows in sight while it shows; a press that
+>       lands on it does nothing (accepted). One message per
+>       listing and kind, and each a new one for Sonner (`say`, `unsay` in `MarksProvider`):
+>       Sonner takes a message away 200 ms after its button is pressed, and one made under
+>       the same id in that time would go with it. They end with the session.
 >     - **A write that fails** takes its field back to what the server holds, and says so
 >       for 12 seconds with "Retry". The writes of a field that are not answered yet are
 >       counted (`startWrite`, `endWrite`): a failure neither undoes a later change that was
 >       saved, nor leaves on screen an earlier one that was not. It takes away the "Undo"
->       of its own change only. A write that starts after the data of the session was
->       cleared (a note is saved as its field goes) shows nothing and makes no marks.
+>       of its own change only. It is said for the last write made of the field
+>       (`lastWrite`): after a newer one it changes nothing on screen and says nothing, and
+>       a newer write takes the message of an earlier failure away. "Retry" does again what
+>       failed, also when that fails once more: for a status it is the press again, so a
+>       discard gets its "Undo". Neither "Retry" nor "Undo" does anything once the field was
+>       changed again (the button of a message that is leaving can still be pressed), and
+>       what "Retry" writes is such a change: a second press of the same button does
+>       nothing. A
+>       write that starts after the data of the session was cleared (a note is saved as its
+>       field goes) shows nothing and makes no marks.
 >     - **Export.** "Export my marks" on the header band, from 768 px (below 1024 px its
 >       icon alone), saves `rentals-marks-<today>.csv` from what the app already holds:
 >       listing id, status, note, title, address and whether it is still listed. UTF-8 with
@@ -674,14 +720,26 @@
 >       marks yet the button is off (`aria-disabled`): fainter, in the paper of the band.
 >     - **Mock mode.** The marks live in the tab's `sessionStorage` and start with three
 >       favourites the portal no longer lists, one of them with a note.
->       `window.__test.failNextWrite()` makes the next write fail, once, and
->       `failNextRead()` the next reading of the marks, with the one more try it gets.
+>       `window.__test.failNextWrite()` makes the next write fail, once,
+>       `failNextRead()` the next reading of the marks, with the one more try it gets, and
+>       `markElsewhere(patch)` leaves a mark for the next reading to bring, as one made on
+>       another device.
 >     - **Amendment 20, in a low window.** The small map takes 320 px or half of the
->       column, whichever is less (`min(320px, 50%)`): in a window too low for both (a
->       phone on its side) the listing under it keeps a height, and the page does not
->       scroll. The part of a listing's panel that scrolls is `relative`, so the text a
->       link carries for a screen reader stays inside it.
->     - **Checked.** `user-state.spec.ts` (17 tests), three tests in `phone.spec.ts`, three
+>       column, whichever is less (`min(320px, 50%)`). In a window up to 520 px high (the
+>       `low:` variant of `index.css`: a phone on its side) half a column is too little for
+>       a listing, and what did not fit made the page scroll: what is open takes the whole
+>       column there, over the small map, which is hidden and keeps its size and its camera
+>       until that closes. Its credits are hidden by a rule of their own: once unfolded,
+>       MapLibre's stylesheet sets their visibility itself, and they would stay over the
+>       listing. The small map may go as far away as zoom 8 (the big one stops at
+>       10), so that it still holds every matching listing when it is that low. The part of
+>       a listing's panel that scrolls is `relative`, so the text a link carries for a
+>       screen reader stays inside it.
+>     - **Amendment 20, following.** The row of a listing is brought into view once, when
+>       the listing opens (after the table went to its page, if it had to). A row that
+>       comes onto the page later, because another one was discarded or the pages were
+>       turned, leaves the table where the reader has it.
+>     - **Checked.** `user-state.spec.ts` (37 tests), three tests in `phone.spec.ts`, nine
 >       in `table.spec.ts` and `userState.test.ts`: a favourite that shows before the write
 >       answers and is there after a reload; a write that fails, is taken back and saved
 >       with "Retry"; a note saved by itself that a later change of status keeps; a note
@@ -694,8 +752,20 @@
 >       the messages ending with the session; the export button without marks; the page
 >       not scrolling with a listing open, and the low window; on the phone, the signs, the
 >       choice of the sheet, "Undo" at the size of a finger, a message above the bar under
->       the map and one answered over the open filters. Every one of these fixes was taken
->       out once to see its test fail.
+>       the map and one answered over the open filters. After a second, independent check
+>       of the milestone: "Retry" that fails again, "Retry" of a discard, "Retry" and a
+>       newer note, the line of a note while more text waits, a kept listing that arrives
+>       later, a finger on a screen with a mouse and on a tablet, the first discard of a
+>       view in the list and in the table, the star released and pressed again in its
+>       panel, the messages at 768 and at 700 px, the open listing over the small map of a
+>       low window, that map holding every listing, and the table staying where it is when
+>       a discard brings the open listing onto its page. After a third check, of those
+>       fixes: a note typed back after its save failed, "Retry" of a note pressed twice,
+>       the keyboard's row when the one it was handed to leaves as well, a discard at the
+>       end of the list, of the table and of a building's list (also in a list barely
+>       longer than its box, and by a finger), the credits of the small map in a low
+>       window, and that map when a dropped favourite joins. Every one of these fixes was
+>       taken out once to see its test fail.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

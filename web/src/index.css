@@ -7,6 +7,10 @@
    would follow the operating system setting. No element ever gets the `dark` class. */
 @custom-variant dark (&:is(.dark *));
 
+/* `low:` styles are for a window up to 520 px high (a phone on its side, wide enough for the
+   table view): too low for the small map and an open listing under it. */
+@custom-variant low (@media (max-height: 520px));
+
 /* Design tokens. The direction (design section 5.7, amendments 15 and 18): the app continues
    the map sheet. Paper surfaces, blue-black ink for the data, cool hairlines for structure.
    Petrol is the app's own colour: the band at the top, the main button, whatever is chosen

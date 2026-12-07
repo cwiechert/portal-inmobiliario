@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 import {
   collectErrors,
   expect,
+  jumpTo,
+  type Locator,
   openApp,
   type Page,
   query,
@@ -67,6 +69,29 @@ async function reload(page: Page) {
   await whenIdle(page);
   await page.reload();
   await whenIdle(page);
+}
+
+const failNextWrite = (page: Page) =>
+  page.evaluate(() => (window as unknown as TestWindow).__test.failNextWrite());
+
+/** The middle of what a locator finds, for the mouse or a finger. */
+async function middle(target: Locator) {
+  const box = await target.boundingBox();
+  if (!box) {
+    throw new Error('Nothing to point at');
+  }
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/**
+ * A finger on the screen of a computer, which has a mouse as well: a real touch, not the
+ * emulated phone, so the rows still have their hover.
+ */
+async function touch(page: Page, point: { x: number; y: number }) {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await session.detach();
 }
 
 test('a favourite shows at once, is there after a reload, and is found under Favourites', async ({
@@ -246,13 +271,13 @@ test('a discarded listing leaves the list and the map, and Undo brings it back',
   await expect(count(page)).toHaveText('1.176 of 1.180 active listings');
   await expect(row(page, NEWEST)).toHaveCount(0);
   await expect.poll(() => features(page)).toBe(1128);
-  await expect(sidePanel(page)).toContainText('1 discarded hidden');
+  await expect(sidePanel(page).getByText('1 discarded hidden')).toBeVisible();
 
   const discarded = message(page, 'Listing discarded.');
   await discarded.getByRole('button', { name: 'Undo' }).click();
   await expect(count(page)).toHaveText(ALL);
   expect((await rowIds(page))[0]).toBe(NEWEST);
-  await expect(sidePanel(page)).not.toContainText('discarded hidden');
+  await expect(sidePanel(page).getByText('discarded hidden')).toBeHidden();
   await expect.poll(() => features(page)).toBe(1129);
 
   // With the keyboard: Tab goes from the row to its two buttons, and the row that leaves hands
@@ -403,15 +428,17 @@ test('a row of the table has the two buttons, and they do not open the listing',
   // A discard takes the row away and says so above the table; Undo gives back what it was.
   await tableRow.getByRole('button', { name: 'Discard' }).click();
   await expect(tableRow).toHaveCount(0);
-  await expect(tableOf(page)).toContainText('1 discarded hidden');
+  await expect(tableOf(page).getByText('1 discarded hidden')).toBeVisible();
   await message(page, 'Listing discarded.').getByRole('button', { name: 'Undo' }).click();
   await expect(favourite).toHaveAttribute('aria-pressed', 'true');
-  await expect(tableOf(page)).not.toContainText('discarded hidden');
+  await expect(tableOf(page).getByText('discarded hidden')).toBeHidden();
 
   // With the keyboard: Enter on a button presses it, and does not open the row it is in.
   await tableRow.focus();
   await page.keyboard.press('Tab');
   await expect(favourite).toBeFocused();
+  // Only the buttons of that row are in the Tab order, as the row itself is the only row.
+  await expect(tableOf(page).locator('[data-rows] button[tabindex="0"]')).toHaveCount(2);
   await page.keyboard.press('Enter');
   await expect(favourite).toHaveAttribute('aria-pressed', 'false');
   expect(query(page)).toEqual({ v: 'table' });
@@ -578,11 +605,14 @@ test('Undo stays when an earlier change of the same listing could not be saved',
     }
   });
   await expect(row(page, NEWEST)).toHaveCount(0);
-  await expect(message(page, 'The change could not be saved.')).toBeVisible();
   await whenIdle(page);
   // The discard was saved, and what the failure took back was not it.
   await expect(row(page, NEWEST)).toHaveCount(0);
   await expect(count(page)).toHaveText('1.176 of 1.180 active listings');
+  // The listing is as the last press left it: the failure before it has nothing to say, and
+  // no Retry that would put the star over the discard.
+  await page.waitForTimeout(300); // a message would have come up by now
+  await expect(message(page, 'The change could not be saved.')).toHaveCount(0);
 
   await message(page, 'Listing discarded.').getByRole('button', { name: 'Undo' }).click();
   await expect(row(page, NEWEST)).toHaveCount(1);
@@ -650,4 +680,521 @@ test('without marks there is nothing to export, and the button can still be read
     return (Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05);
   });
   expect(contrast).toBeGreaterThanOrEqual(3);
+});
+
+test('a Retry that fails as well is said again, and the next one saves', async ({ page }) => {
+  await openApp(page);
+  await item(page, NEWEST).hover();
+  const notSaved = message(page, 'The change could not be saved.');
+  await failNextWrite(page);
+  await star(page, NEWEST).click();
+  await expect(notSaved).toBeVisible();
+
+  // The second failure comes while the message of the first is still on its way out.
+  await failNextWrite(page);
+  await notSaved.getByRole('button', { name: 'Retry' }).click();
+  await whenIdle(page);
+  await page.waitForTimeout(400); // longer than a message takes to leave the screen
+  await expect(notSaved).toHaveCount(1);
+  await expect(star(page, NEWEST)).toHaveAttribute('aria-pressed', 'false');
+
+  await notSaved.getByRole('button', { name: 'Retry' }).click();
+  await expect(star(page, NEWEST)).toHaveAttribute('aria-pressed', 'true');
+  await expect(notSaved).toHaveCount(0);
+});
+
+test('the Retry of a discard that could not be saved offers Undo, as the discard did', async ({
+  page,
+}) => {
+  await openApp(page);
+  await item(page, NEWEST).hover();
+  const notSaved = message(page, 'The change could not be saved.');
+  await failNextWrite(page);
+  await discard(page, NEWEST).click();
+  await expect(notSaved).toBeVisible();
+  // The row is back, and there is nothing left to undo.
+  await expect(row(page, NEWEST)).toHaveCount(1);
+  await expect(message(page, 'Listing discarded.')).toHaveCount(0);
+
+  await notSaved.getByRole('button', { name: 'Retry' }).click();
+  await expect(row(page, NEWEST)).toHaveCount(0);
+  await message(page, 'Listing discarded.').getByRole('button', { name: 'Undo' }).click();
+  await expect(row(page, NEWEST)).toHaveCount(1);
+  await expect(count(page)).toHaveText(ALL);
+});
+
+test('the Retry of a message about a note does not put its text over a newer one', async ({
+  page,
+}) => {
+  await openApp(page, `/?id=${SECOND}`);
+  const note = details(page).getByRole('textbox', { name: 'Note' });
+  const notSaved = message(page, 'The note could not be saved.');
+  await failNextWrite(page);
+  await note.fill('Third floor');
+  await expect(notSaved).toBeVisible();
+
+  // More is typed, and before the pause that would save it the Retry of the message is
+  // clicked. The button going down takes the focus from the field, which saves what it holds:
+  // the text the message was about is the older one by then.
+  await note.pressSequentially(', no lift');
+  await notSaved.getByRole('button', { name: 'Retry' }).click();
+  await expect(details(page).getByText('Saved', { exact: true })).toBeVisible();
+  await expect(notSaved).toHaveCount(0);
+  await reload(page);
+  await expect(note).toHaveValue('Third floor, no lift');
+});
+
+test('the line of a note says Saved only when nothing typed still waits to be saved', async ({
+  page,
+}) => {
+  await openApp(page, `/?id=${SECOND}`);
+  const note = details(page).getByRole('textbox', { name: 'Note' });
+  // The second key has to come while the save of the first is on its way, which the mock
+  // answers in 150 ms. The page types it itself, 20 ms after the pause that starts that save,
+  // and reads the line 300 ms later: the answer is there, and the next save is not due yet.
+  await note.evaluate((field: HTMLTextAreaElement) => {
+    const lines: string[] = [];
+    (window as unknown as { lines: string[] }).lines = lines;
+    const line = field.parentElement?.querySelector('[aria-live]');
+    // React hears a change only when the value was not set through the field's own setter.
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+    const typeMore = () => {
+      setValue?.call(field, `${field.value}b`);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      setTimeout(() => lines.push(line?.textContent ?? ''), 300);
+    };
+    field.addEventListener('input', () => setTimeout(typeMore, 820), { once: true });
+  });
+  await note.pressSequentially('a');
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { lines: string[] }).lines))
+    .toEqual(['Saving…']);
+
+  await expect(details(page).getByText('Saved', { exact: true })).toBeVisible();
+  await reload(page);
+  await expect(note).toHaveValue('ab');
+});
+
+test('a favourite the portal dropped, marked on another device, joins the screen without building it anew', async ({
+  page,
+}) => {
+  // No mark yet, as most accounts start: nothing is loaded besides the active listings.
+  await page.addInitScript(() => sessionStorage.setItem('pi:mock-user-state', '[]'));
+  await openApp(page);
+  await jumpTo(page, [-70.58, -33.41], 14);
+  const box = sidePanel(page).locator('[data-rows]');
+  await box.evaluate((element) => element.scrollTo({ top: 3000 }));
+  const top = await box.evaluate((element) => element.scrollTop);
+  expect(top).toBeGreaterThan(2000);
+  const canvas = await page.evaluateHandle(() =>
+    (window as unknown as TestWindow).__test.map.getCanvas(),
+  );
+  // Whether the line of the first load comes up again.
+  await page.evaluate(() => {
+    const seen = { loading: false };
+    (window as unknown as { seen: typeof seen }).seen = seen;
+    new MutationObserver(() => {
+      seen.loading ||= document.querySelector('main')?.textContent?.includes('Loading') === true;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+
+  await page.evaluate(() =>
+    (window as unknown as TestWindow).__test.markElsewhere({
+      property_id: 'MOCK000071',
+      status: 'favorite',
+    }),
+  );
+  await returnToTab(page);
+  // The listing itself is read once its mark is known.
+  await page.waitForTimeout(400);
+  await whenIdle(page);
+  expect(await box.evaluate((element) => element.scrollTop)).toBe(top);
+
+  await chooseMine(page, 'Favourites');
+  await expect(count(page)).toHaveText('1 favourite');
+  expect(await rowIds(page)).toEqual(['MOCK000071']);
+  expect(await canvas.evaluate((element) => element.isConnected)).toBe(true);
+  expect(
+    await page.evaluate(() => (window as unknown as { seen: { loading: boolean } }).seen.loading),
+  ).toBe(false);
+});
+
+test('a finger on a screen that has a mouse too opens the row, and presses no button that was out of sight', async ({
+  page,
+}) => {
+  await openApp(page);
+  const [, , third = ''] = await rowIds(page);
+  // The place of a button that shows only once the row is pointed at, which a touch does too.
+  await expect(discard(page, third)).toHaveCSS('opacity', '0');
+  await touch(page, await middle(discard(page, third)));
+  await expect.poll(() => query(page)).toEqual({ id: third });
+  await expect(details(page).getByRole('button', { name: 'Discard' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+
+  // The same in the table, where the buttons are inside the row.
+  await page.goto('/?v=table');
+  await whenIdle(page);
+  const tableRow = tableOf(page).locator(`tr[data-row="${third}"]`);
+  await touch(page, await middle(tableRow.getByRole('button', { name: 'Discard' })));
+  await expect.poll(() => query(page)).toEqual({ v: 'table', id: third });
+  await expect(tableRow).toHaveCount(1);
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+});
+
+test.describe('on a touch screen wider than a phone', () => {
+  // A tablet: no hover, so the buttons of a row never show, and the list is not the phone's.
+  test.use({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true });
+
+  test('a tap where the buttons of a row would be opens the row', async ({ page }) => {
+    await openApp(page);
+    const [, , third = ''] = await rowIds(page);
+    const { x, y } = await middle(discard(page, third));
+    await page.touchscreen.tap(x, y);
+    await expect.poll(() => query(page)).toEqual({ id: third });
+    await expect(details(page).getByRole('button', { name: 'Discard' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  });
+
+  test('a button released with a finger at the end of a list keeps no room there', async ({
+    page,
+  }) => {
+    // A dozen discarded listings: their view scrolls, and each row shows its pressed button.
+    await openApp(page);
+    const discarded = (await rowIds(page)).slice(0, 12);
+    await page.evaluate((ids) => {
+      const marks = ids.map((id) => ({ property_id: id, status: 'discarded', note: null }));
+      sessionStorage.setItem('pi:mock-user-state', JSON.stringify(marks));
+    }, discarded);
+    await page.goto('/?mine=discarded');
+    await whenIdle(page);
+    const box = sidePanel(page).locator('[data-rows]');
+    await expect(box.locator('[data-row]')).toHaveCount(12);
+    await box.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+    expect(await box.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+    const target = (await rowIds(page)).at(-3) ?? '';
+    const { x, y } = await middle(discard(page, target));
+    await page.touchscreen.tap(x, y);
+    await expect(row(page, target)).toHaveCount(0);
+    await whenIdle(page);
+    // The room a mouse is left (see below) would wait for a pointer that never leaves the
+    // rows: after a finger the box ends at its last row.
+    const gap = await box.evaluate((element) => {
+      const last = element.lastElementChild?.getBoundingClientRect().bottom ?? 0;
+      return Math.round(element.getBoundingClientRect().bottom - last);
+    });
+    expect(gap).toBe(0);
+  });
+});
+
+// The heading of the list holds two lines that come and go: the outliers left out, which the
+// view without filters has, and the discarded ones. Neither may move the rows at a discard.
+for (const [view, address] of [
+  ['that leaves outliers out', '/'],
+  ['with nothing left out', '/?beds=1'],
+] as const) {
+  test(`the first discard of a view ${view} leaves the rows where they are: the next press is the next row`, async ({
+    page,
+  }) => {
+    await openApp(page, address);
+    const [first = '', , third = '', fourth = ''] = await rowIds(page);
+    const firstTop = async () => (await row(page, first).boundingBox())?.y;
+    const before = await firstTop();
+    await item(page, third).hover();
+    const { x, y } = await middle(discard(page, third));
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(row(page, third)).toHaveCount(0);
+    // The line that says so had its place before there was anything to say.
+    await expect(sidePanel(page).getByText('1 discarded hidden')).toBeVisible();
+    await whenIdle(page);
+    expect(await firstTop()).toBe(before);
+
+    // The pointer has not moved: the row that came up under it is the one this press discards.
+    await expect(discard(page, fourth)).toHaveCSS('opacity', '1');
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(row(page, fourth)).toHaveCount(0);
+    await expect(sidePanel(page).getByText('2 discarded hidden')).toBeVisible();
+    expect(query(page).id).toBeUndefined();
+  });
+}
+
+test('the star released and pressed again in its panel leaves the keyboard on that listing', async ({
+  page,
+}) => {
+  await openApp(page, '/?mine=fav');
+  expect(await rowIds(page)).toEqual(['MOCK000189', 'MOCK000071', 'MOCK000130']);
+  // The row in the Tab order, under the panel that covers the list.
+  const tabStop = sidePanel(page).locator('[data-rows] [data-row][tabindex="0"]');
+  await row(page, 'MOCK000071').click();
+  const favourite = details(page).getByRole('button', { name: 'Favourite' });
+
+  // Released, it leaves the favourites and its panel stays: the row after it takes its place.
+  await favourite.click();
+  await expect(favourite).toHaveAttribute('aria-pressed', 'false');
+  await expect(tabStop).toHaveAttribute('data-row', 'MOCK000130');
+  // Pressed again, it is back, and so is its place.
+  await favourite.click();
+  await expect(favourite).toHaveAttribute('aria-pressed', 'true');
+  await expect(tabStop).toHaveAttribute('data-row', 'MOCK000071');
+
+  await page.keyboard.press('Escape');
+  await expect(row(page, 'MOCK000071')).toBeFocused();
+});
+
+test('a message keeps clear of the panel in a narrow window', async ({ page }) => {
+  // 768 px: the column of the map is 348 px wide, less than a message usually is.
+  await page.setViewportSize({ width: 768, height: 900 });
+  await openApp(page);
+  const notSaved = message(page, 'The change could not be saved.');
+  await failNextWrite(page);
+  await item(page, NEWEST).hover();
+  await star(page, NEWEST).click();
+  await expect(notSaved).toBeVisible();
+  const [slip, panel] = [await notSaved.boundingBox(), await sidePanel(page).boundingBox()];
+  if (!slip || !panel) {
+    throw new Error('The message or the panel has no box');
+  }
+  expect(slip.x + slip.width).toBeLessThanOrEqual(panel.x);
+  expect(slip.width).toBeGreaterThanOrEqual(280);
+});
+
+test('a message keeps clear of the bar under the map on a screen between a phone and a computer', async ({
+  page,
+}) => {
+  // 700 px: the phone's layout, which Sonner's own does not reach (that ends at 600 px).
+  await page.setViewportSize({ width: 700, height: 900 });
+  await openApp(page, `/?id=${SECOND}`);
+  const notSaved = message(page, 'The change could not be saved.');
+  await failNextWrite(page);
+  await details(page).getByRole('button', { name: 'Favourite' }).click();
+  await expect(notSaved).toBeVisible();
+  // Once it has come up: it slides into its place.
+  await expect
+    .poll(async () => {
+      const [box, bar] = [
+        await notSaved.boundingBox(),
+        await page.locator('[data-see-list]').boundingBox(),
+      ];
+      return box && bar ? bar.y - (box.y + box.height) : -1;
+    })
+    .toBeGreaterThanOrEqual(8);
+});
+
+test('a note typed back to what is saved leaves nothing to say or to retry', async ({ page }) => {
+  await openApp(page, `/?id=${SECOND}`);
+  const note = details(page).getByRole('textbox', { name: 'Note' });
+  const notSaved = message(page, 'The note could not be saved.');
+  await note.fill('Third floor');
+  await expect(details(page).getByText('Saved', { exact: true })).toBeVisible();
+
+  // One more letter cannot be saved. Taken out again, the field holds the saved note, and
+  // nothing is written: the message goes by itself, long before its twelve seconds are over.
+  await failNextWrite(page);
+  await note.press('End');
+  await note.pressSequentially('s');
+  await expect(notSaved).toBeVisible();
+  await note.press('Backspace');
+  await expect(notSaved).toHaveCount(0);
+  await expect(note).toHaveValue('Third floor');
+
+  // A message on its way out can still be pressed for a moment. The page does that itself,
+  // once the letter is gone and the field is left: the "Retry" must not write that letter.
+  await failNextWrite(page);
+  await note.pressSequentially('s');
+  await expect(notSaved).toBeVisible();
+  await note.evaluate((field: HTMLTextAreaElement) => {
+    const pressRetry = () => {
+      field.blur();
+      document.querySelector<HTMLElement>('[data-sonner-toast] button[data-action]')?.click();
+    };
+    field.addEventListener('input', () => setTimeout(pressRetry, 0), { once: true });
+  });
+  await note.press('Backspace');
+  await expect(notSaved).toHaveCount(0);
+  await whenIdle(page);
+  await expect(note).toHaveValue('Third floor');
+  await reload(page);
+  await expect(note).toHaveValue('Third floor');
+});
+
+test('the Retry of a note pressed twice in a row writes it once', async ({ page }) => {
+  await openApp(page, `/?id=${SECOND}`);
+  const note = details(page).getByRole('textbox', { name: 'Note' });
+  const notSaved = message(page, 'The note could not be saved.');
+  await failNextWrite(page);
+  await note.fill('Third floor');
+  await note.blur();
+  await expect(notSaved).toBeVisible();
+
+  // Enter twice on the button, the second while the message is on its way out. One write,
+  // which fails here: were there two, the second would save the note under a message that
+  // goes on saying it is not saved.
+  await failNextWrite(page);
+  await notSaved.getByRole('button', { name: 'Retry' }).evaluate((button: HTMLElement) => {
+    button.click();
+    button.click();
+  });
+  await whenIdle(page);
+  await page.waitForTimeout(400); // longer than a message takes to leave the screen
+  await expect(details(page).getByText('Not saved')).toBeVisible();
+  await expect(notSaved).toHaveCount(1);
+
+  await notSaved.getByRole('button', { name: 'Retry' }).click();
+  await expect(details(page).getByText('Saved', { exact: true })).toBeVisible();
+  await expect(notSaved).toHaveCount(0);
+  await reload(page);
+  await expect(note).toHaveValue('Third floor');
+});
+
+test('the keyboard returns to the open listing also when the row that took its place has left as well', async ({
+  page,
+}) => {
+  await openApp(page, '/?mine=fav');
+  expect(await rowIds(page)).toEqual(['MOCK000189', 'MOCK000071', 'MOCK000130']);
+  const tabStop = sidePanel(page).locator('[data-rows] [data-row][tabindex="0"]');
+  await row(page, 'MOCK000071').click();
+  const favourite = details(page).getByRole('button', { name: 'Favourite' });
+  await favourite.click();
+  await expect(tabStop).toHaveAttribute('data-row', 'MOCK000130');
+  // The marks are not read again while a write is on its way.
+  await whenIdle(page);
+
+  // The row that took its place loses its star on another device: the one before it is next.
+  await page.evaluate(() =>
+    (window as unknown as TestWindow).__test.markElsewhere({
+      property_id: 'MOCK000130',
+      status: null,
+    }),
+  );
+  await returnToTab(page);
+  await expect(tabStop).toHaveAttribute('data-row', 'MOCK000189');
+
+  // The keyboard was not moved by the reader: the open listing, back in the view, has it again.
+  await favourite.click();
+  await expect(favourite).toHaveAttribute('aria-pressed', 'true');
+  await expect(tabStop).toHaveAttribute('data-row', 'MOCK000071');
+  await page.keyboard.press('Escape');
+  await expect(row(page, 'MOCK000071')).toBeFocused();
+});
+
+// At its end a box of rows has no more to scroll: a row that leaves there would bring every
+// row in sight down, and the one above it under the mouse.
+for (const where of ['the list', 'the table', "a building's list"] as const) {
+  test(`a discard at the end of ${where} leaves the rows where they are: the next press is the next row`, async ({
+    page,
+  }) => {
+    const table = where === 'the table';
+    const [address, region] = {
+      'the list': ['/?p=12', sidePanel(page)] as const,
+      'the table': ['/?v=table&p=12', tableOf(page)] as const,
+      "a building's list": [`/?loc=${BUILDING_KEY}`, building(page)] as const,
+    }[where];
+    await openApp(page, address);
+    const box = region.locator('[data-rows]');
+    const ids = () =>
+      box
+        .locator('[data-row]')
+        .evaluateAll((items) => items.map((item) => item.getAttribute('data-row') ?? ''));
+    const rowOf = (id: string) => box.locator(`[data-row="${id}"]`);
+    // In the table the two buttons are in the row; in a list they are next to it.
+    const whole = (id: string) =>
+      table
+        ? rowOf(id)
+        : box.getByRole('listitem').filter({ has: page.locator(`[data-row="${id}"]`) });
+    const discardOf = (id: string) => whole(id).getByRole('button', { name: 'Discard' });
+    const top = () => box.evaluate((element) => element.scrollTop);
+
+    await box.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+    const before = await ids();
+    const [fourthLast = '', thirdLast = ''] = before.slice(-4);
+    await whole(fourthLast).hover();
+    const { x, y } = await middle(discardOf(fourthLast));
+    await page.mouse.move(x, y);
+    const place = await top();
+    expect(place).toBeGreaterThan(0);
+    expect(await box.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(
+      place,
+    );
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(rowOf(fourthLast)).toHaveCount(0);
+    await whenIdle(page);
+    expect(await top()).toBe(place);
+
+    // The pointer has not moved: the row that came up under it is the one this press discards.
+    await expect(discardOf(thirdLast)).toHaveCSS('opacity', '1');
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(rowOf(thirdLast)).toHaveCount(0);
+    expect(await ids()).toEqual(before.filter((id) => id !== fourthLast && id !== thirdLast));
+    expect(query(page).id).toBeUndefined();
+
+    // The room the two left at the end of the box is given back once the mouse is off the
+    // rows: the box ends at its last line again.
+    await page.mouse.move(x, 20);
+    await expect
+      .poll(() =>
+        box.evaluate((element) => {
+          const last = element.lastElementChild;
+          const gap =
+            element.getBoundingClientRect().bottom - (last?.getBoundingClientRect().bottom ?? 0);
+          return Math.round(gap);
+        }),
+      )
+      .toBe(0);
+  });
+}
+
+test('a row that leaves the end of a list barely longer than its box leaves the others where they are', async ({
+  page,
+}) => {
+  // The view of the discarded listings, with one more of them than its box holds: what there
+  // is to scroll is less than the height of a row.
+  const discardThese = (ids: string[]) =>
+    page.evaluate((list) => {
+      const marks = list.map((id) => ({ property_id: id, status: 'discarded', note: null }));
+      sessionStorage.setItem('pi:mock-user-state', JSON.stringify(marks));
+    }, ids);
+  await openApp(page);
+  const newest = (await rowIds(page)).slice(0, 16);
+  await discardThese(newest);
+  await page.goto('/?mine=discarded');
+  await whenIdle(page);
+  const box = sidePanel(page).locator('[data-rows]');
+  const fits = await box.evaluate((element) => Math.floor(element.clientHeight / 81));
+  await discardThese(newest.slice(0, fits + 1));
+  await page.reload();
+  await whenIdle(page);
+  await expect(box.locator('[data-row]')).toHaveCount(fits + 1);
+  const top = () => box.evaluate((element) => element.scrollTop);
+
+  await box.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+  const before = await rowIds(page);
+  const [thirdLast = '', secondLast = ''] = before.slice(-3);
+  await item(page, thirdLast).hover();
+  const { x, y } = await middle(discard(page, thirdLast));
+  await page.mouse.move(x, y);
+  const place = await top();
+  expect(place).toBeGreaterThan(0);
+  expect(place).toBeLessThan(81);
+  // Released, the listing is discarded no more, and leaves this view.
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(row(page, thirdLast)).toHaveCount(0);
+  await whenIdle(page);
+  expect(await top()).toBe(place);
+
+  // The pointer has not moved: the next press is the row that came up under it.
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(row(page, secondLast)).toHaveCount(0);
+  expect(await rowIds(page)).toEqual(before.filter((id) => id !== thirdLast && id !== secondLast));
 });
