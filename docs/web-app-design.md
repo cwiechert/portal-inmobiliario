@@ -793,6 +793,31 @@
 >       and both fail; or the note written twice, as a listing left by a tap does); and
 >       the line above a note, which says "Saved" while the "Retry" of a message is on its
 >       way.
+> 22. **Four kinds of listing, and pictures from the portal (approved by the owner on
+>     2026-12-07).** The database and the app go from rent apartments to rent and sale of
+>     apartments and houses, with the rectangle and the filters of the daily search. It is
+>     delivered as milestones 13.1 to 13.6, before 14. The whole design, with its
+>     measurements, its steps and its open decisions, is `docs/listing-kinds-design.md`: for
+>     what it covers it wins over this document, the earlier amendments included. In short:
+>     - **Database (section 2).** `property_data` gets `operation`, `property_type` and
+>       `cover_id`. New tables: `listing_kinds` (the kinds that are loaded) and
+>       `property_pages` (a listing's gallery ids and specifications, read from its own
+>       page). A new view, `all_listings_v`, is what every bundle from this milestone on
+>       reads, asking only for the kinds it shows; `listings_v` stays for the bundles
+>       deployed before, cut to rent apartments, until migration 012. Migrations 010 to 013.
+>     - **Pictures.** None is stored any more. The browser loads each one from the portal's
+>       picture server by its id (`Api.pictureUrl`), without a referrer, and an open listing
+>       shows its whole gallery. Signed addresses, `CoverUrlsProvider` and
+>       `property_pictures` go; the stored covers are deleted four weeks after the pipeline
+>       stops storing them, with the owner's yes on that day.
+>     - **Pipeline (section 3).** One search and one sync per kind, each in a transaction of
+>       its own. The page reader is a command of its own, with a cap per run. The paid proxy
+>       is the GitHub job's only: the first load of the new kinds runs from the owner's PC.
+>     - **The app.** Rent and sale are two modes with a selector on the header band, never
+>       mixed; apartment or house is a filter inside a mode. A sale's price is its price, in
+>       pesos, with no building fees. The app is named `Properties`.
+>     - **Sequence (section 8).** Rows 13.1 to 13.6 of its table. Every push and every
+>       change of the database is asked for at its step.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 
@@ -2376,9 +2401,19 @@ The base app is complete after milestone 12.
 | # | Milestone | Concrete check | User action |
 |---|---|---|---|
 | 13 | Favourites, discard, notes: `userState.ts`, `StatusButtons`, `NoteEditor`, `mine` filter, `fav` and `muted` map properties, marked-listing query, CSV export, mock methods | `user-state` spec passes; after a real favourite, `select * from user_listing_state` shows the row; a note then a favourite keeps both columns | Mark one favourite and write one note |
+| 13.1 | Pictures from the portal, the whole gallery and the specifications, for today's listings: migration 010 (`operation`, `property_type`, `cover_id`, `listing_kinds`, `property_pages`, `all_listings_v`), `kinds.py`, the proxy rule, the page reader as a command, `CoverImage`, `Gallery`, signing removed | `gallery` spec passes; `verify_db.py` passes and 010 proved `listings_v` unchanged; the next job is green and logs "through the proxy"; after the batch every listing whose page was read shows its whole gallery and the batch's last line says 0 waiting, and the network panel shows no request to Supabase Storage | Apply 010; approve push A; run the batch of 2,012 pages; open three listings on the computer and on the phone |
+| 13.2 | The pipeline by kind, doing today's job: `search_kind`, the sync per kind, `fetch_data.py --kinds --max-pages --dry-run`, the reader as the daily step, no picture stored, `tests/`; migration 011 | `python -m unittest discover -s tests` passes; the dry run shows no id whose hash differs while its content is equal; the next job is green in under 15 minutes and logs the line of `rent-apartment`; `--write-checks` shows the old insert failing | Approve the dry run and the real run from the PC; approve the push; apply 011 |
+| 13.3 | Houses for rent: loaded from the PC; the type filter, the House tag, the land, the Project tag, `fees unread` | `verify_db.py`: about 350 `rent/house` listed and 0 waiting; the job syncs two kinds; the specs for bundle B pass; with Type set to House and outliers shown, the app's count equals `select count(*) from property_data where operation = 'rent' and property_type = 'house' and delisted_at is null` | Run the five commands; approve push B; filter by House and open one |
+| 13.4 | Sales loaded and measured: two first searches, the pages in eight batches, the measurements the design names | `verify_db.py`: about 4,817 and 10,685 listed, 0 waiting; the job with four kinds takes under 30 minutes and the proxy's dashboard shows under 35 MB that day; the measured limits, steps and timings are written into the design | Approve the dry run; run the commands of the first load over four days; read the proxy's dashboard once |
+| 13.5 | Sale mode: the selector, loading per mode, a sale's price, the rules per mode, marks and export across modes; the cap decided | `modes` spec passes; in sale mode with outliers shown the count equals the SQL count of listed sales; the UF in the small type of one sale is the price the portal publishes; the check on the phone against the real data | Approve push C; change mode, mark a sale, export; decide the cap |
+| 13.6 | Stored pictures retired: migrations 012 and 013, the bucket, the storage secrets | `verify_db.py` passes with no storage policy and no `property_pictures`; the job is green; the app shows every picture | Say yes to the deletion; apply 012 and later 013; empty the bucket |
 | 14 | Market analysis: `colorScale`, `ppm2` colour mode, `MapLegend`, `marketStats`, `AnalysisPanel`, `tab` and `color` keys | The median price and median price per m² in the panel match a SQL `percentile_cont(0.5)` over the same filter | Compare one median |
 | 15 | Comparator: `compare.ts`, `geo.ts`, `CompareTray`, `CompareDialog`, `cmp-letters` layer | `compare` spec passes | |
 | 16 | Price history: `priceSeries.ts`, `PriceHistory`, drop badge, `drop` filter | `price-history` spec passes; on real data either a listing with `price_change_count >= 1` shows a chart that matches its history rows, or the disabled-filter hint shows | Open one changed listing, if any exist |
+
+Rows 13.1 to 13.6 are amendment 22: four kinds of listing, built on the data model that 14 to
+17 then use. Their steps, commands and checks are in `docs/listing-kinds-design.md` (its
+sections 3, 4 and 9).
 
 **Phase 3**
 
