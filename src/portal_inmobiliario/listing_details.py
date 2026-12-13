@@ -9,7 +9,7 @@ specifications, its publication date and its building fees ("gastos comunes").
     --max-pages N   how many pages to ask for at most; the command does not start without it
     --kinds         the kinds to read; the loaded ones when it is left out
     --backlog       also the listings first seen on their kind's first day: a first load,
-                    which is read from the PC
+                    which is read from the PC (the last ones of it need no --backlog)
     --without-fee   read again the pages of the listed rents that have no fee stored
     --pause S       seconds to wait before each page (1)
 
@@ -55,6 +55,11 @@ MAX_REQUESTS_PER_PAGE = 3
 # Runs in a row that a page may end failed or gone. After them it is left alone.
 MAX_RUNS_PER_PAGE = 3
 FAILED_AGAIN_AFTER = timedelta(days=3)  # how long a failed page waits before it is asked again
+# The pages of a first load that a run may ask for without `backlog`. A first load that was read
+# always leaves some: pages that failed then, and listings that had ended by then and are
+# published again, six of them on the day after the first one. More than this is a first load
+# that is still to be read.
+MAX_LEFT_OF_FIRST_LOAD = 100
 # The view all_listings_v counts a rent's fee from this share of the rent on.
 LOWEST_FEE_SHARE = 0.02
 # What a failed page's error says of the answer: "...; last: not the page of the listing: HTTP
@@ -110,10 +115,10 @@ def read_listing_pages(
     The queue: the pages never asked first, rents before sales, newest first. A page that
     failed waits FAILED_AGAIN_AFTER, one that was gone waits for a sync to find its listing
     again, and after MAX_RUNS_PER_PAGE such runs in a row a page is left alone. Without
-    `backlog` the listings first seen on their kind's first day stay out: they are a first
-    load, which is read from the PC and never by the daily job. With `without_fee` the queue
-    is another one: the read pages of the listed rents that have no fee stored, the one read
-    longest ago first.
+    `backlog` the listings first seen on their kind's first day stay out while more than
+    MAX_LEFT_OF_FIRST_LOAD of them wait: they are a first load, which is read from the PC and
+    not by the daily job. With `without_fee` the queue is another one: the read pages of the
+    listed rents that have no fee stored, the one read longest ago first.
 
     Each page is stored in a transaction of its own, so a run that is stopped keeps what it
     read and the same command goes on from there. A run ends when `max_pages` were asked,
@@ -128,6 +133,7 @@ def read_listing_pages(
     """
     tally = _Tally()
     streak: list[_Unread] = []
+    backlog = backlog or _first_load_is_read(engine, kinds)
     with PortalClient(MOBILE_BROWSER) as portal:
         for listing in _waiting(engine, kinds, max_pages, backlog, without_fee):
             if deadline is not None and now_in_chile() >= deadline:
@@ -249,6 +255,13 @@ def _queue(
                   p.c.inserted_at.desc(), p.c.id)
     )
     return query if backlog else query.where(~_first_load(p, k))
+
+
+def _first_load_is_read(engine: Engine, kinds: list[Kind]) -> bool:
+    """Whether what waits of the first loads of `kinds` is only what they always leave."""
+    with engine.connect() as conn:
+        standing = conn.execute(_standing(kinds, now_in_chile())).one()
+    return standing.first_load_waiting <= MAX_LEFT_OF_FIRST_LOAD
 
 
 def _standing(kinds: list[Kind], now: datetime) -> Select:

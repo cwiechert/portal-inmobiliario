@@ -690,11 +690,11 @@ class ReaderTest(unittest.TestCase):
         self.addCleanup(listing_details.logger.removeHandler, handler)
 
     def read(self, answers: list, max_pages: int = 1000, requests_a_page: int = 1,
-             listings: list | None = None, before: object = None,
+             listings: list | None = None, before: object = None, first_load: int = 101,
              **options: object) -> SimpleNamespace:
         """Run the reader over one waiting page for each of `answers`: a page, or the error
-        its request ends with. `before` is the row a page not read had. What the reader
-        called is given back; `error` is what it ended with."""
+        its request ends with. `before` is the row a page not read had, and `first_load`
+        how many pages of a first load wait. What the reader called is given back; `error` is what it ended with."""
         remaining = iter(answers)
         listings = listings or [a_listing(f'MLC{n}') for n in range(1, len(answers) + 1)]
 
@@ -726,7 +726,8 @@ class ReaderTest(unittest.TestCase):
                 order=order, sleep=sleep, error=None,
             )
             try:
-                read_listing_pages('engine', [RENT_APARTMENT], max_pages, **options)
+                engine = FakeEngine([SimpleNamespace(first_load_waiting=first_load)])
+                read_listing_pages(engine, [RENT_APARTMENT], max_pages, **options)
             except RuntimeError as error:
                 called.error = str(error)
         called.asked = [call.args[1] for call in fetched.call_args_list]
@@ -760,13 +761,19 @@ class ReaderTest(unittest.TestCase):
         for options in ({}, {'backlog': True}, {'without_fee': True}):
             with self.subTest(options=options):
                 called = self.read([a_page()], max_pages=7, **options)
-                called.waiting.assert_called_once_with(
-                    'engine', [RENT_APARTMENT], 7, options.get('backlog', False),
+                self.assertEqual(called.waiting.call_args.args[1:], (
+                    [RENT_APARTMENT], 7, options.get('backlog', False),
                     options.get('without_fee', False),
-                )
-                self.assertEqual(
-                    called.log_outcome.call_args.args[:2], ('engine', [RENT_APARTMENT])
-                )
+                ))
+                self.assertEqual(called.log_outcome.call_args.args[1], [RENT_APARTMENT])
+
+    def test_the_last_pages_of_a_first_load_need_no_backlog(self):
+        # A listing of the first day that had ended when its kind's pages were read and is
+        # published again would never get its gallery.
+        for waiting, taken in ((0, True), (100, True), (101, False), (15502, False)):
+            with self.subTest(waiting=waiting):
+                called = self.read([a_page()], first_load=waiting)
+                self.assertIs(called.waiting.call_args.args[3], taken)
 
     def test_the_pause_is_one_second_when_none_is_given(self):
         self.assertEqual(self.read([a_page()]).sleep.call_args_list, [mock.call(1.0)])

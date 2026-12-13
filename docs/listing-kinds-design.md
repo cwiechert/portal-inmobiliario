@@ -55,6 +55,8 @@ rates is logged, the next step goes on, and the last lines of the log name all t
 (2.7); a dry run creates no table, names at most 50 of the listings that changed, and counts
 them all by the columns that differ (2.7); the line per kind also says how many versions were
 recorded (2.9); and `test_fetch_data.py` holds what the command does when a kind fails (2.11).
+The first real run (step 4, the same day) changed one more: the daily run reads the last pages
+of a first load too (2.6).
 
 ## 0. What is fixed, the words, the measurements
 
@@ -758,7 +760,12 @@ deadline=None)`:
   days; after three failed runs a page is left alone and `verify_db.py` counts it. A page
   answered 404 is `gone`; it is asked again only if a later sync still finds the listing, three
   times at most. Without `backlog` the listings first seen on their kind's first day are left
-  out: they are the PC's, so the job never reads the first load through the proxy.
+  out while more than 100 of them wait (`MAX_LEFT_OF_FIRST_LOAD`): they are the PC's, so the
+  job does not read a first load through the proxy. It does read the last ones of it. A first
+  load that was read always leaves some, the pages that failed then and the listings that had
+  ended by then and are published again (6 of the 10 that came back in the first real run of
+  13.2, with 810 of that day still ended); left out for good, as first written, they would
+  have no gallery until somebody started the command with `--backlog`.
 - **One transaction per page**: the row of `property_pages` (insert, or on conflict:
   `checked_at`, `status`, `attempts` back to 0 for a read page and one more otherwise (1 at a
   page's first failure);
@@ -1112,6 +1119,11 @@ awake).
 
 **Step 4. Dry run and one real run, from the PC** (database; code of the working tree, after
 that day's job ended).
+Done on 2026-12-13, through the proxy at the owner's word (the portal refused the PC's own
+connection: 10 of 10 requests). The dry run: 1,950 declared and 1,949 seen in 32 search pages,
+9 stored listings with another content, each with the column that changed. The real run: 15
+inserted, 9 updated, 19 ended, 10 reappeared, 56 covers changed, 19 pages read of 19 asked, 4
+minutes, exit 0, and `verify_db.py` passed after it.
 - `python scripts/fetch_data.py --kinds rent-apartment --dry-run`. It must show: `declared`
   and `seen` within the allowance; the ids whose hash differs are the changes since the
   morning's job (a dozen or so, never hundreds), each with the content column that changed
