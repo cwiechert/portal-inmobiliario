@@ -885,6 +885,9 @@ one job whose log was read (2026-12-05, through the proxy: 30 search pages in 31
 pages in 6). Step 0 reads the attempts per answer in three more of the job's logs, and both
 constants are set from them before step 5: the search's at twice the measured need, the
 pages' at 3, or at twice the measured attempts a page, rounded up, when that is more.
+Read instead on 2026-12-13, from the PC through the same proxy: 64 search pages in 67 attempts,
+1,944 listing pages in 2,010 (1.03 each). Both constants stay, and the job's logs are not needed
+for them.
 
 The stops bound the requests and, through them, the bytes; not the time. An attempt may last
 40 s (`REQUEST_TIMEOUT`, `portal_client.py:29`), so the searches of a bad morning can outlast
