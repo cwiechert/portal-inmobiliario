@@ -27,6 +27,8 @@ export type TestHook = {
   failNextWrite(): void;
   /** Makes the next reading of the marks fail, and the one more try it gets (mock mode only). */
   failNextRead(): void;
+  /** Makes the next reading of a listing's page fail, and its one more try (mock mode only). */
+  failNextPage(): void;
   /**
    * A mark made with the same account on another device: the next reading of the marks brings
    * it (mock mode only).
@@ -147,6 +149,10 @@ export function installTestHook(queryClient: QueryClient) {
     failNextRead() {
       // A reading that fails is tried once more (data/queryClient.ts): both fail.
       sessionStorage.setItem('pi:mock-fail-reads', '2');
+    },
+
+    failNextPage() {
+      sessionStorage.setItem('pi:mock-fail-pages', '2');
     },
 
     markElsewhere(patch) {

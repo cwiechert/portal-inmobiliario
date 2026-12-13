@@ -66,7 +66,7 @@ export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
         onKeyDown={handleRowKeyDown}
         className="relative flex w-full gap-3 border-b px-4 py-2.5 text-left text-sm outline-none before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-highlight before:opacity-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-hovered:bg-accent data-hovered:before:opacity-100"
       >
-        <CoverImage path={listing.cover_path} alt="" lazy className="h-[60px] w-20" />
+        <CoverImage id={listing.cover_id} className="h-[60px] w-20" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           {/* The room at its right end is the buttons'. */}
           <span className="text-md font-semibold tracking-tight md:pr-13">

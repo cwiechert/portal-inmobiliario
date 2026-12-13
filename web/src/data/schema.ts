@@ -33,7 +33,10 @@ export const ListingRowSchema = z.object({
   listed_date_source: ListedDateSourceSchema,
   days_on_market: z.number().int().nullable(),
   min_days_on_market: z.number().int(),
-  cover_path: z.string().nullable(),
+  // The id of the cover on the portal's picture server (`Api.pictureUrl` gives its address), and
+  // when the listing's own page was read: null for a page that was never read.
+  cover_id: z.string().nullable(),
+  page_read_at: z.string().nullable(),
   price_changed_at: z.string().nullable(),
   prev_price: z.number().nullable(),
   prev_currency: CurrencySchema.nullable(),
@@ -48,6 +51,20 @@ export const ListingRowSchema = z.object({
 });
 export type ListingRow = z.infer<typeof ListingRowSchema>;
 export const LISTING_COLUMNS = Object.keys(ListingRowSchema.shape).join(',');
+
+/**
+ * What the app reads of a row of property_pages, the table of what the pipeline found on a
+ * listing's own page: the ids of its pictures in the page's order, and its specifications as
+ * `[name, text]` pairs in the page's order (`["Superficie total", "425 m²"]`), in the words of
+ * whoever published it. `specs` is null in a row whose page was never read.
+ */
+export const ListingPageSchema = z.object({
+  property_id: z.string(),
+  picture_ids: z.array(z.string()),
+  specs: z.array(z.tuple([z.string(), z.string()])).nullable(),
+});
+export type ListingPage = z.infer<typeof ListingPageSchema>;
+export const LISTING_PAGE_COLUMNS = Object.keys(ListingPageSchema.shape).join(',');
 
 export const RatesSchema = z.object({
   now_cl: z.string(),

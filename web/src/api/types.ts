@@ -12,7 +12,15 @@ export type Page = { rows: unknown[]; count: number | null };
  */
 export type FetchPage = (afterId: string | null, limit: number) => Promise<Page>;
 
-export type SignedUrl = { path: string; url: string | null };
+/** `small` is 320 px wide (a row, the popup, the card); `large` up to 1000 px (a gallery). */
+export type PictureSize = 'small' | 'large';
+
+/**
+ * The id of a picture, as `776757-MLC81360217425_122024`. The same pattern as the pipeline's
+ * PICTURE_ID_PATTERN (src/portal_inmobiliario/scraper.py), here for a whole id: an address is
+ * built only from an id of this shape.
+ */
+export const PICTURE_ID_PATTERN = /^\d{5,7}-ML[A-Z]\d+_\d{6}$/;
 
 /**
  * One change to what the user made of a listing: its status or its note, never both. Only the
@@ -51,10 +59,19 @@ export interface Api {
   fetchActiveListingsPage: FetchPage;
   /** Listings by id, listed or not any more: the ones the user marked that are no longer active. */
   fetchListingsByIds(ids: string[]): Promise<unknown[]>;
+  /**
+   * What the pipeline read on a listing's own page (the ids of its pictures and its
+   * specifications), or null for a listing that has no such row.
+   */
+  fetchListingPage(id: string): Promise<unknown>;
   /** The user's own status and note per listing, ordered by listing id. */
   fetchUserStatePage: FetchPage;
   /** Writes one field of the user's state of a listing; the row is made if it is not there. */
   upsertUserState(patch: UserStatePatch): Promise<void>;
-  /** Signs storage paths; `url` is null for a path that could not be signed. */
-  signCoverUrls(paths: string[], expiresInSeconds: number): Promise<SignedUrl[]>;
+  /**
+   * The address of a picture on the portal's picture server, by its id (a listing's `cover_id`):
+   * the browser loads the picture from there, and nothing is asked of the backend. Null for an
+   * id that is not a picture's. No other code builds such an address.
+   */
+  pictureUrl(id: string, size: PictureSize): string | null;
 }

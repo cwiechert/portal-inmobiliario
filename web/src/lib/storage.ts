@@ -72,3 +72,20 @@ export function browserStore(): KeyValueStore {
     },
   };
 }
+
+/** How the keys start under which the app saved the signed URLs of the stored covers. */
+const SAVED_COVER_URLS_PREFIX = 'pi:cover-urls:v1:';
+
+/**
+ * Removes the signed URLs of covers that the app saved in the browser while it showed the
+ * stored pictures: each opens one of them for up to 7 days, and nothing reads or writes them
+ * any more (the pictures come from the portal). Called when the app starts, in main.tsx. For
+ * one release only: it goes, with that call and its test, in the release after milestone 13.1.
+ */
+export function removeSavedCoverUrls(store: KeyValueStore = browserStore()) {
+  for (const key of store.keys()) {
+    if (key.startsWith(SAVED_COVER_URLS_PREFIX)) {
+      store.remove(key);
+    }
+  }
+}

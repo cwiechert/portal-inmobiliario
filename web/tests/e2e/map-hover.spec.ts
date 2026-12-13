@@ -5,6 +5,7 @@ import {
   jumpTo,
   markerPoint,
   openApp,
+  pictureId,
   rowIds,
   rows,
   sidePanel,
@@ -49,7 +50,8 @@ test('hovering a marker shows the listing and marks its row; leaving the map rem
     'block',
   );
   await expect(popup).toContainText('1 bd \u00b7 2 ba \u00b7 46 m\u00b2 \u00b7 $24.196/m\u00b2');
-  await expect(popup.locator('img')).toBeVisible(); // the cover arrives a moment later
+  await expect(popup.locator('img')).toBeVisible();
+  expect(await pictureId(popup.locator('img'))).toBe('000061-MLC00000000061_122026');
   await expect(row).toHaveAttribute('data-hovered', 'true');
   await expect.poll(() => highlighted(page)).toEqual([`hover:${SINGLE_KEY}`]);
 

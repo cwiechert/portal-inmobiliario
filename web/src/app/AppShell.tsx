@@ -23,7 +23,6 @@ import { MarkerDot } from '@/components/MarkerDot';
 import { Button } from '@/components/ui/button';
 import { Toaster } from '@/components/ui/sonner';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { CoverUrlsProvider } from '@/data/coverUrls';
 import { useActiveListings, useMarkedListings } from '@/data/listings';
 import { useRates } from '@/data/rates';
 import type { ListingRow, SearchArea } from '@/data/schema';
@@ -316,7 +315,6 @@ function Listings() {
       kept={marked.data ?? NO_ROWS}
       marks={marks.data}
       dropped={listings.data.dropped}
-      loadedAt={listings.dataUpdatedAt}
       searchArea={searchArea.data ?? null}
     />
   );
@@ -335,11 +333,9 @@ function ListingsView(props: {
   /** What the user made of the listings. */
   marks: UserStateMap;
   dropped: number;
-  /** When the listings arrived (a timestamp), so their covers are checked once per load. */
-  loadedAt: number;
   searchArea: SearchArea | null;
 }) {
-  const { rows, kept, marks, dropped, loadedAt, searchArea } = props;
+  const { rows, kept, marks, dropped, searchArea } = props;
   const { id, loc, v, sort, filters, select, setFilters, setView } = useUrlState();
   const phone = useIsPhone();
   const tapped = useUiStore((state) => state.tapped);
@@ -430,127 +426,125 @@ function ListingsView(props: {
   const docked = !phone && v === 'table';
 
   return (
-    <CoverUrlsProvider rows={loaded} loadedAt={loadedAt}>
-      <MarksProvider marks={marks} byId={byId}>
-        {phone ? (
-          <div inert={open} className="shrink-0">
-            <PhoneBar rows={loaded} marks={marks} total={total} shown={matching.length} />
-          </div>
-        ) : (
-          <FilterBar rows={loaded} marks={marks} total={total} shown={matching.length} />
-        )}
-        {/* From 768 px a grid of two columns, the right one 420 px. Map view: the map, and the
+    <MarksProvider marks={marks} byId={byId}>
+      {phone ? (
+        <div inert={open} className="shrink-0">
+          <PhoneBar rows={loaded} marks={marks} total={total} shown={matching.length} />
+        </div>
+      ) : (
+        <FilterBar rows={loaded} marks={marks} total={total} shown={matching.length} />
+      )}
+      {/* From 768 px a grid of two columns, the right one 420 px. Map view: the map, and the
           panel next to it. Table view: the table over both rows of the left column; on the
           right the map in a row 320 px high, and the panel under it. */}
-        <div
-          className={cn(
-            'relative flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[minmax(0,1fr)_420px]',
-            // The map's row gives way in a window too low for it (a phone on its side).
-            docked ? 'md:grid-rows-[min(320px,50%)_minmax(0,1fr)]' : 'md:grid-rows-[minmax(0,1fr)]',
-          )}
-        >
-          {docked && (
-            <ListingsTable
-              rows={visible}
-              total={total}
-              outliers={outliers}
-              discarded={discarded}
-              dropped={dropped}
-            />
-          )}
-          {/* A hidden map keeps its size and its place, so it is as it was when it shows again.
+      <div
+        className={cn(
+          'relative flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[minmax(0,1fr)_420px]',
+          // The map's row gives way in a window too low for it (a phone on its side).
+          docked ? 'md:grid-rows-[min(320px,50%)_minmax(0,1fr)]' : 'md:grid-rows-[minmax(0,1fr)]',
+        )}
+      >
+        {docked && (
+          <ListingsTable
+            rows={visible}
+            total={total}
+            outliers={outliers}
+            discarded={discarded}
+            dropped={dropped}
+          />
+        )}
+        {/* A hidden map keeps its size and its place, so it is as it was when it shows again.
             `isolate`: MapLibre's controls have a z-index, which must not lift them over the
             list that covers the map. In a low window (`low:`) the column of the table view
             has no room for the small map and for what is open: that covers the map then, as
             it does on a phone (`SidePanel` takes both rows). The credits go with the map by
             a rule of their own: once unfolded, MapLibre's stylesheet sets their visibility
             itself, and they would stay, over the listing (`!`: that sheet is unlayered). */}
-          <section
-            aria-label={en.map.label}
-            inert={mapHidden || (phone && open)}
-            className={cn(
-              'isolate flex flex-col overflow-hidden bg-muted max-md:absolute max-md:inset-0 md:row-start-1 md:min-h-0 md:min-w-0',
-              docked ? 'md:col-start-2 md:border-b md:border-l' : 'md:col-start-1',
-              mapHidden && 'invisible',
-              docked && open && 'md:low:invisible md:low:[&_.maplibregl-ctrl-attrib]:invisible!',
-            )}
-          >
-            <div className="relative min-h-0 flex-1">
-              <div className="absolute inset-0">
-                <MapArea>
-                  <ListingsMap
-                    locations={locations}
-                    searchArea={outline}
-                    bounds={bounds}
-                    byId={byId}
-                    groupByKey={groupByKey}
-                    // On a phone what is open covers the map, or the list does: a map nobody
-                    // sees stays where it was left.
-                    selectedKey={phone ? null : selectedLocationKey({ id, loc }, byId)}
-                    onLocationClick={handleLocationClick}
-                    zone={filters.zone}
-                    onZone={(zone) => setFilters({ zone })}
-                    docked={docked}
-                    matchBounds={matchBounds}
-                  />
-                </MapArea>
-              </div>
-              {tappedGroup && (
-                <PhoneMapCard
-                  group={tappedGroup}
-                  members={membersByPrice(tappedGroup, byId)}
-                  onOpen={() => openLocation(tappedGroup.key)}
-                  onHide={() => {
-                    // The button that hides the card goes away with it.
-                    document
-                      .querySelector<HTMLElement>('[data-see-list]')
-                      ?.focus({ preventScroll: true });
-                    useUiStore.getState().setTapped(null);
-                  }}
+        <section
+          aria-label={en.map.label}
+          inert={mapHidden || (phone && open)}
+          className={cn(
+            'isolate flex flex-col overflow-hidden bg-muted max-md:absolute max-md:inset-0 md:row-start-1 md:min-h-0 md:min-w-0',
+            docked ? 'md:col-start-2 md:border-b md:border-l' : 'md:col-start-1',
+            mapHidden && 'invisible',
+            docked && open && 'md:low:invisible md:low:[&_.maplibregl-ctrl-attrib]:invisible!',
+          )}
+        >
+          <div className="relative min-h-0 flex-1">
+            <div className="absolute inset-0">
+              <MapArea>
+                <ListingsMap
+                  locations={locations}
+                  searchArea={outline}
+                  bounds={bounds}
+                  byId={byId}
+                  groupByKey={groupByKey}
+                  // On a phone what is open covers the map, or the list does: a map nobody
+                  // sees stays where it was left.
+                  selectedKey={phone ? null : selectedLocationKey({ id, loc }, byId)}
+                  onLocationClick={handleLocationClick}
+                  zone={filters.zone}
+                  onZone={(zone) => setFilters({ zone })}
+                  docked={docked}
+                  matchBounds={matchBounds}
                 />
-              )}
+              </MapArea>
             </div>
-            {/* The count is the heading of the list, which the phone's map view does not show. */}
-            {phone && (
-              <div className="shrink-0 border-t bg-background">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  // Where the focus goes when a panel closes over a map with no card, and when
-                  // the card is hidden.
-                  data-see-list
-                  onClick={() => setView('table')}
-                  className="w-full justify-between rounded-none px-4 tabular-nums"
-                >
-                  <span className="truncate font-semibold">
-                    {en.results.count(
-                      formatInteger(matching.length),
-                      formatInteger(total),
-                      filters.mine ?? 'none',
-                    )}
-                  </span>
-                  <span className="flex items-center gap-1 font-normal text-foreground-soft">
-                    {en.phone.seeList}
-                    <ChevronRight aria-hidden="true" />
-                  </span>
-                </Button>
-              </div>
+            {tappedGroup && (
+              <PhoneMapCard
+                group={tappedGroup}
+                members={membersByPrice(tappedGroup, byId)}
+                onOpen={() => openLocation(tappedGroup.key)}
+                onHide={() => {
+                  // The button that hides the card goes away with it.
+                  document
+                    .querySelector<HTMLElement>('[data-see-list]')
+                    ?.focus({ preventScroll: true });
+                  useUiStore.getState().setTapped(null);
+                }}
+              />
             )}
-          </section>
-          <SidePanel
-            rows={visible}
-            total={total}
-            outliers={outliers}
-            discarded={discarded}
-            dropped={dropped}
-            byId={byId}
-            groupByKey={groupByKey}
-            allGroupByKey={allGroupByKey}
-            tableView={docked}
-          />
-        </div>
-      </MarksProvider>
-    </CoverUrlsProvider>
+          </div>
+          {/* The count is the heading of the list, which the phone's map view does not show. */}
+          {phone && (
+            <div className="shrink-0 border-t bg-background">
+              <Button
+                type="button"
+                variant="ghost"
+                // Where the focus goes when a panel closes over a map with no card, and when
+                // the card is hidden.
+                data-see-list
+                onClick={() => setView('table')}
+                className="w-full justify-between rounded-none px-4 tabular-nums"
+              >
+                <span className="truncate font-semibold">
+                  {en.results.count(
+                    formatInteger(matching.length),
+                    formatInteger(total),
+                    filters.mine ?? 'none',
+                  )}
+                </span>
+                <span className="flex items-center gap-1 font-normal text-foreground-soft">
+                  {en.phone.seeList}
+                  <ChevronRight aria-hidden="true" />
+                </span>
+              </Button>
+            </div>
+          )}
+        </section>
+        <SidePanel
+          rows={visible}
+          total={total}
+          outliers={outliers}
+          discarded={discarded}
+          dropped={dropped}
+          byId={byId}
+          groupByKey={groupByKey}
+          allGroupByKey={allGroupByKey}
+          tableView={docked}
+        />
+      </div>
+    </MarksProvider>
   );
 }
 

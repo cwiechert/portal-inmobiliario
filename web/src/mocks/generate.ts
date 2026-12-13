@@ -1,8 +1,8 @@
 // Synthetic data for mock mode and end-to-end tests. Nothing here comes from the real database.
 // The generator is seeded, so every run produces the same 1,200 listings. Derived columns follow
-// the formulas of listings_v (sql/migrations/003_views.sql and 008_common_expenses.sql), so the
-// rows look like real ones.
-import type { Currency, ListingRow, Rates, SearchArea } from '@/data/schema';
+// the formulas of all_listings_v (sql/migrations/010_kinds_and_pages.sql), so the rows look like
+// real ones.
+import type { Currency, ListingPage, ListingRow, Rates, SearchArea } from '@/data/schema';
 
 /** check-bundle.mjs fails a normal build that contains `41467.45`, this module's UF value. */
 export const MOCK_RATES: Rates = {
@@ -38,6 +38,26 @@ const DELISTED = 20;
 const UNDATED = 30;
 const CHANGED = 40;
 const SYNC_TIME = 'T08:12:03';
+/** A run reads the pages of the listings it saw for the first time once its sync is done. */
+const PAGE_TIME = 'T08:21:47';
+/** What a page holds is drawn from numbers of its own, per listing (see `generateListingPage`). */
+const PAGE_SEED = 20261207;
+/**
+ * What a page may state as the orientation, in the words of whoever published it: also nothing
+ * at all, and the signs of markup, which the app has to draw as the text they are.
+ */
+const ORIENTATIONS = [
+  'Norte',
+  'Nororiente',
+  'Oriente',
+  'Suroriente',
+  'Sur',
+  'Surponiente',
+  'Poniente',
+  'Norponiente',
+  '',
+  '<b>Norte</b> & oriente',
+] as const;
 
 const AREAS = [
   { name: 'Las Condes', lat: -33.411, lon: -70.565, ppm2: 19_000 },
@@ -133,7 +153,8 @@ export function generateListings(): ListingRow[] {
   const droppedThenRose = 3 + 5 * 29;
 
   return Array.from({ length: MOCK_LISTING_COUNT }, (_, index): ListingRow => {
-    const id = `${MOCK_ID_PREFIX}${String(index + 1).padStart(6, '0')}`;
+    const number = String(index + 1).padStart(6, '0');
+    const id = `${MOCK_ID_PREFIX}${number}`;
     const place = placeFor(index);
 
     const bedrooms = random.pick([0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 5]);
@@ -242,7 +263,12 @@ export function generateListings(): ListingRow[] {
       listed_date_source: source,
       days_on_market: listedDate === null ? null : daysBetween(listedDate, endDate),
       min_days_on_market: daysBetween(firstSeen, endDate),
-      cover_path: random.chance(0.05) ? null : `${id}/00.webp`,
+      // Shaped like a picture id of the portal (`776757-MLC81360217425_122024`), with the
+      // listing's number in it. The last number drawn for a row.
+      cover_id: random.chance(0.05) ? null : `${number}-MLC${number.padStart(11, '0')}_122026`,
+      // Every page was read on the listing's first day, except those of the ended listings:
+      // they are the rows that show a listing whose page was not read.
+      page_read_at: isDelisted ? null : `${firstSeen}${PAGE_TIME}`,
       price_changed_at: changedAt,
       prev_price: prevPrice,
       prev_currency: prevPrice === null ? null : currency,
@@ -256,4 +282,50 @@ export function generateListings(): ListingRow[] {
       total_clp_per_m2: areaM2 ? Math.round(totalClp / areaM2) : null,
     };
   });
+}
+
+/**
+ * What the pipeline read on a listing's own page, as its row of property_pages: 3 to 30
+ * pictures and a few specifications. Null for a page that was never read (the 20 ended
+ * listings). Every page is drawn from numbers of its own, so it moves no value of a row and
+ * does not depend on the pages drawn before it.
+ */
+export function generateListingPage(listing: ListingRow): ListingPage | null {
+  if (listing.page_read_at === null) {
+    return null;
+  }
+  const number = listing.id.slice(MOCK_ID_PREFIX.length);
+  const random = makeRandom(PAGE_SEED + Number(number));
+
+  // The page states the cover first: the first id is the one a row has as its `cover_id`
+  // (which one listing in twenty does not have: its card came without a picture).
+  const pictureIds = Array.from(
+    { length: random.int(3, 30) },
+    (_, place) => `${number}-MLC${String(place).padStart(2, '0')}${number.padStart(9, '0')}_122026`,
+  );
+
+  // In the page's words: Spanish names, and texts as it states them (`350.000 CLP`).
+  const specs: [string, string][] = [];
+  const state = (name: string, text: string | null) => {
+    if (text !== null) {
+      specs.push([name, text]);
+    }
+  };
+  const m2 = (value: number | null) => (value === null ? null : `${value} m²`);
+  const count = (value: number | null) => (value === null ? null : String(value));
+  // `173.000 CLP`: the fee the row has, with a point before every three digits.
+  const pesos = (value: number | null) =>
+    value === null ? null : `${String(value).replace(/\B(?=(\d{3})+$)/g, '.')} CLP`;
+  state('Superficie total', m2(listing.total_area_m2));
+  state('Superficie útil', m2(listing.useful_area_m2));
+  state('Dormitorios', count(listing.bedrooms));
+  state('Baños', count(listing.bathrooms));
+  state('Estacionamientos', String(random.int(0, 2)));
+  state('Bodegas', String(random.int(0, 1)));
+  state('Gastos comunes', pesos(listing.common_expenses_clp));
+  state('Número de piso de la unidad', String(random.int(1, 24)));
+  state('Orientación', random.pick(ORIENTATIONS));
+  state('Admite mascotas', random.pick(['Sí', 'No']));
+
+  return { property_id: listing.id, picture_ids: pictureIds, specs };
 }

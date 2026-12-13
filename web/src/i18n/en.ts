@@ -295,6 +295,19 @@ export const en = {
     googleMaps: 'View on Google Maps',
     newTab: '(opens in a new tab)',
   },
+  /** The pictures of an open listing: one at a time, with the two buttons and the count. */
+  gallery: {
+    label: 'Pictures',
+    previous: 'Previous picture',
+    next: 'Next picture',
+    /** `3 / 27`. */
+    counter: (place: string, total: string) => `${place} / ${total}`,
+    /** What a picture after the cover is, for whoever does not see it. */
+    pictureOf: (place: string, title: string) => `Picture ${place}: ${title}`,
+    notAvailable: 'Picture not available',
+    /** Next to Retry: the request for what the listing's own page gave failed. */
+    restNotLoaded: 'The rest of this listing could not be loaded.',
+  },
   listing: {
     perMonth: 'per month',
     /** What the price is made of, under the price of an open listing. */
@@ -330,6 +343,8 @@ export const en = {
     },
     seenSince: (date: string) => `No date · seen since ${date}`,
     atLeastDays: (days: string) => `at least ${days}`,
+    /** Over what the listing's own page states, which is in the portal's words. */
+    specs: 'Specifications',
   },
   map: {
     label: 'Map of listings',

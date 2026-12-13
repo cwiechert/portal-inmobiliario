@@ -55,6 +55,8 @@ export type TestWindow = {
     failNextWrite(): void;
     /** Mock mode: the next reading of the marks fails, and the one more try it gets. */
     failNextRead(): void;
+    /** Mock mode: the next reading of a listing's page fails, and the one more try it gets. */
+    failNextPage(): void;
     /** Mock mode: a mark made on another device, which the next reading of the marks brings. */
     markElsewhere(patch: { property_id: string; status: 'favorite' | 'discarded' | null }): void;
     map: {
@@ -216,4 +218,12 @@ export async function signIn(page: Page, email = MOCK_EMAIL, password = MOCK_PAS
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+/** The id of the picture a mock `img` shows: the drawing in its address holds it as its title. */
+export function pictureId(img: Locator) {
+  return img.evaluate(
+    (element) =>
+      /<title>(.+)<\/title>/.exec(decodeURIComponent((element as HTMLImageElement).src))?.[1],
+  );
 }

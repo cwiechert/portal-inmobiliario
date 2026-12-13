@@ -3,13 +3,11 @@ import { LISTING_COLUMNS, USER_STATE_COLUMNS } from '@/data/schema';
 import { supabaseApi } from './supabaseApi';
 import { ApiError } from './types';
 
-// The Supabase client is replaced by one that records what the storage server and the database
-// are asked: no request leaves the machine, and no environment value is read.
-const storage = vi.hoisted(() => ({ from: vi.fn(), createSignedUrls: vi.fn() }));
+// The Supabase client is replaced by one that records what the database is asked: no request
+// leaves the machine, and no environment value is read.
 const db = vi.hoisted(() => ({ from: vi.fn(), getSession: vi.fn() }));
 vi.mock('@/lib/supabase', () => ({
   supabase: {
-    storage: { from: storage.from },
     from: db.from,
     auth: { getSession: db.getSession },
   },
@@ -17,48 +15,18 @@ vi.mock('@/lib/supabase', () => ({
   isAuthRetryableFetchError: () => false,
 }));
 
-type Answer = {
-  data: { path: string; signedUrl: string; error: string | null }[] | null;
-  error: { message: string; status?: number } | null;
-};
-
-/** What the server answers for a chunk: every path signed, but those named in `failed`. */
-function signedAnswer(paths: string[], failed: string[] = []): Answer {
-  return {
-    data: paths.map((path) =>
-      failed.includes(path)
-        ? { path, signedUrl: '', error: 'Object not found' }
-        : { path, signedUrl: `https://example.test/${path}?token=t`, error: null },
-    ),
-    error: null,
-  };
-}
-
-/** The requests made so far, each with the function that answers it. */
-function pendingRequests() {
-  const requests: { paths: string[]; answer: (answer: Answer) => void }[] = [];
-  storage.createSignedUrls.mockImplementation(
-    (paths: string[]) =>
-      new Promise<Answer>((resolve) => {
-        requests.push({ paths, answer: resolve });
-      }),
-  );
-  return requests;
-}
-
-const pathsOf = (count: number) =>
-  Array.from({ length: count }, (_, index) => `MLC${index}/00.webp`);
-
 type DataAnswer = {
-  data?: unknown[] | null;
+  /** The rows, or the one row (or null) of a request that ends with `maybeSingle`. */
+  data?: unknown;
   count?: number | null;
   error?: { message: string; code?: string } | null;
   status?: number;
 };
 
 /**
- * A table of the database that records what it is asked. `select`, `gt` and `order` go on with
- * the request; `in`, `limit` and `upsert` end it, as they do in the Api, and give the answer.
+ * A table of the database that records what it is asked. `select`, `eq`, `is`, `gt` and `order`
+ * go on with the request; `in`, `limit`, `upsert` and `maybeSingle` end it, as they do in the
+ * Api, and give the answer.
  */
 function table(answer: DataAnswer | ((call: unknown[]) => DataAnswer) = {}) {
   const calls: unknown[][] = [];
@@ -81,11 +49,14 @@ function table(answer: DataAnswer | ((call: unknown[]) => DataAnswer) = {}) {
     });
   const query = {
     select: goesOn('select'),
+    eq: goesOn('eq'),
+    is: goesOn('is'),
     gt: goesOn('gt'),
     order: goesOn('order'),
     in: ends('in'),
     limit: ends('limit'),
     upsert: ends('upsert'),
+    maybeSingle: ends('maybeSingle'),
   };
   db.from.mockReturnValue(query);
   return calls;
@@ -98,102 +69,84 @@ const signedInAs = (userId: string | null) =>
   });
 
 beforeEach(() => {
-  storage.createSignedUrls.mockReset();
-  storage.from.mockReset();
-  storage.from.mockReturnValue({ createSignedUrls: storage.createSignedUrls });
   db.from.mockReset();
   db.getSession.mockReset();
 });
 
-describe('signCoverUrls', () => {
-  it('asks for every chunk of 500 paths at the same time', async () => {
-    const requests = pendingRequests();
-    const paths = pathsOf(1_200);
+/**
+ * The kind of listing this version of the app shows: both filters are part of every request
+ * for listings, so the app gets no house and no sale once the database holds them.
+ */
+const SHOWN_KIND = [
+  ['eq', 'operation', 'rent'],
+  ['eq', 'property_type', 'apartment'],
+];
 
-    const signing = supabaseApi.signCoverUrls(paths, 3_600);
-    // Nothing has been answered yet, and all three requests are already out.
-    expect(requests.map((request) => request.paths.length)).toEqual([500, 500, 200]);
-    expect(storage.from).toHaveBeenCalledWith('property-pictures');
-    expect(storage.createSignedUrls).toHaveBeenCalledWith(paths.slice(0, 500), 3_600);
+describe('fetchActiveListingsPage', () => {
+  it('reads the first page of the listed rent apartments from all_listings_v, with the count', async () => {
+    const row = { id: 'MLC1' };
+    const calls = table({ data: [row], count: 1 });
 
-    for (const request of requests) {
-      request.answer(signedAnswer(request.paths));
-    }
-    expect(await signing).toHaveLength(1_200);
-  });
-
-  it('keeps the order of the paths, whichever chunk is answered first', async () => {
-    const requests = pendingRequests();
-    const paths = pathsOf(1_200);
-
-    const signing = supabaseApi.signCoverUrls(paths, 3_600);
-    for (const request of [...requests].reverse()) {
-      request.answer(signedAnswer(request.paths));
-      await Promise.resolve();
-    }
-    const signed = await signing;
-    expect(signed.map((item) => item.path)).toEqual(paths);
-    expect(signed[0]).toEqual({ path: paths[0], url: `https://example.test/${paths[0]}?token=t` });
-    expect(signed[1_199]?.url).toBe(`https://example.test/${paths[1_199]}?token=t`);
-  });
-
-  it('gives no URL for a path the server could not sign', async () => {
-    storage.createSignedUrls.mockImplementation(async (paths: string[]) =>
-      signedAnswer(paths, ['MLC1/00.webp']),
-    );
-    expect(await supabaseApi.signCoverUrls(pathsOf(3), 60)).toEqual([
-      { path: 'MLC0/00.webp', url: 'https://example.test/MLC0/00.webp?token=t' },
-      { path: 'MLC1/00.webp', url: null },
-      { path: 'MLC2/00.webp', url: 'https://example.test/MLC2/00.webp?token=t' },
+    expect(await supabaseApi.fetchActiveListingsPage(null, 1_000)).toEqual({
+      rows: [row],
+      count: 1,
+    });
+    expect(db.from.mock.calls).toEqual([['all_listings_v']]);
+    expect(calls).toEqual([
+      ['select', LISTING_COLUMNS, { count: 'exact' }],
+      ...SHOWN_KIND,
+      ['is', 'delisted_at', null],
+      ['order', 'id'],
+      ['limit', 1_000],
     ]);
   });
 
-  it('fails as a whole when one chunk fails, with the kind of the error', async () => {
-    const answers: Answer[] = [
-      signedAnswer(pathsOf(500)),
-      { data: null, error: { message: 'new row violates row-level security', status: 403 } },
-    ];
-    storage.createSignedUrls.mockImplementation(async () => answers.shift());
-    const refused = await supabaseApi.signCoverUrls(pathsOf(700), 60).catch((error) => error);
-    expect(refused).toBeInstanceOf(ApiError);
-    expect(refused.code).toBe('forbidden');
+  it('reads a later page from the last id of the one before, with the same filters', async () => {
+    const calls = table();
 
-    // No status: the request never got an answer.
-    storage.createSignedUrls.mockImplementation(async () => ({
-      data: null,
-      error: { message: 'Failed to fetch' },
-    }));
-    await expect(supabaseApi.signCoverUrls(pathsOf(700), 60)).rejects.toMatchObject({
-      name: 'ApiError',
-      code: 'network',
+    expect(await supabaseApi.fetchActiveListingsPage('MLC5', 1_000)).toEqual({
+      rows: [],
+      count: null,
     });
+    expect(db.from.mock.calls).toEqual([['all_listings_v']]);
+    // Without counting again.
+    expect(calls).toEqual([
+      ['select', LISTING_COLUMNS, undefined],
+      ...SHOWN_KIND,
+      ['is', 'delisted_at', null],
+      ['gt', 'id', 'MLC5'],
+      ['order', 'id'],
+      ['limit', 1_000],
+    ]);
   });
 
-  it('asks for nothing when there is no path', async () => {
-    expect(await supabaseApi.signCoverUrls([], 60)).toEqual([]);
-    expect(storage.createSignedUrls).not.toHaveBeenCalled();
+  it('fails with the kind of the error', async () => {
+    table({ data: null, error: { message: 'permission denied', code: '42501' }, status: 403 });
+    await expect(supabaseApi.fetchActiveListingsPage(null, 1_000)).rejects.toMatchObject({
+      name: 'ApiError',
+      code: 'forbidden',
+    });
   });
 });
 
 describe('fetchListingsByIds', () => {
   const idsOf = (count: number) => Array.from({ length: count }, (_, index) => `MLC${index}`);
 
-  it('asks for the listings 200 ids at a time, delisted or not, and keeps the order', async () => {
+  it('asks all_listings_v for the listings 200 ids at a time, and keeps the order', async () => {
     const calls = table((given) => ({ data: (given[1] as string[]).map((id) => ({ id })) }));
     const ids = idsOf(450);
 
     const rows = await supabaseApi.fetchListingsByIds(ids);
-    expect(db.from).toHaveBeenCalledTimes(3);
-    expect(db.from).toHaveBeenCalledWith('listings_v');
-    expect(calls.filter(([method]) => method === 'select')).toEqual(
-      Array.from({ length: 3 }, () => ['select', LISTING_COLUMNS]),
+    expect(db.from.mock.calls).toEqual(Array.from({ length: 3 }, () => ['all_listings_v']));
+    // Each request by its ids and by the kind, and by nothing else: a listing the portal
+    // dropped is what this request is for, and the id of a house or of a sale brings no row.
+    expect(calls).toEqual(
+      [ids.slice(0, 200), ids.slice(200, 400), ids.slice(400)].flatMap((chunk) => [
+        ['select', LISTING_COLUMNS],
+        ...SHOWN_KIND,
+        ['in', 'id', chunk],
+      ]),
     );
-    // By id alone: a listing the portal dropped is what this request is for.
-    expect(calls.filter(([method]) => method === 'in')).toEqual([
-      ['in', 'id', ids.slice(0, 200)],
-      ['in', 'id', ids.slice(200, 400)],
-      ['in', 'id', ids.slice(400)],
-    ]);
     expect(rows.map((row) => (row as { id: string }).id)).toEqual(ids);
   });
 
@@ -208,6 +161,47 @@ describe('fetchListingsByIds', () => {
     await expect(supabaseApi.fetchListingsByIds(idsOf(2))).rejects.toMatchObject({
       name: 'ApiError',
       code: 'forbidden',
+    });
+  });
+});
+
+describe('fetchListingPage', () => {
+  const page = {
+    property_id: 'MLC1',
+    picture_ids: ['776757-MLC81360217425_122024'],
+    specs: [['Dormitorios', '3']],
+  };
+
+  it('reads three columns of the one row of property_pages, by its key', async () => {
+    const calls = table({ data: page });
+
+    expect(await supabaseApi.fetchListingPage('MLC1')).toEqual(page);
+    expect(db.from.mock.calls).toEqual([['property_pages']]);
+    // The columns are written out: the table also holds how the reading of each page went
+    // (when it was asked for, its status, its attempts), and none of that is the app's.
+    expect(calls).toEqual([
+      ['select', 'property_id,picture_ids,specs'],
+      ['eq', 'property_id', 'MLC1'],
+      ['maybeSingle'],
+    ]);
+  });
+
+  it('gives null for a listing that has no row', async () => {
+    table({ data: null });
+    expect(await supabaseApi.fetchListingPage('MLC2')).toBeNull();
+  });
+
+  it('fails with the kind of the error', async () => {
+    table({ data: null, error: { message: 'permission denied', code: '42501' }, status: 403 });
+    await expect(supabaseApi.fetchListingPage('MLC1')).rejects.toMatchObject({
+      name: 'ApiError',
+      code: 'forbidden',
+    });
+
+    table({ data: null, error: { message: 'Failed to fetch' }, status: 0 });
+    await expect(supabaseApi.fetchListingPage('MLC1')).rejects.toMatchObject({
+      name: 'ApiError',
+      code: 'network',
     });
   });
 });
@@ -303,5 +297,55 @@ describe('upsertUserState', () => {
     await expect(
       supabaseApi.upsertUserState({ property_id: 'MLC1', status: null }),
     ).rejects.toMatchObject({ name: 'ApiError', code: 'network' });
+  });
+});
+
+describe('pictureUrl', () => {
+  const ID = '776757-MLC81360217425_122024';
+
+  it('gives the address of the small picture and of the large one on the picture server', () => {
+    expect(supabaseApi.pictureUrl(ID, 'small')).toBe(
+      'https://http2.mlstatic.com/D_NQ_NP_776757-MLC81360217425_122024-V.webp',
+    );
+    expect(supabaseApi.pictureUrl(ID, 'large')).toBe(
+      'https://http2.mlstatic.com/D_NQ_NP_2X_776757-MLC81360217425_122024-O.webp',
+    );
+    // An address is text: nothing is asked of the backend for it.
+    expect(db.from).not.toHaveBeenCalled();
+  });
+
+  it('takes every id the pipeline takes: 5 to 7 digits, then any site of the portal', () => {
+    expect(supabaseApi.pictureUrl('12345-MLA7000000001_052025', 'small')).toBe(
+      'https://http2.mlstatic.com/D_NQ_NP_12345-MLA7000000001_052025-V.webp',
+    );
+    expect(supabaseApi.pictureUrl('1234567-MLC1_012026', 'large')).toBe(
+      'https://http2.mlstatic.com/D_NQ_NP_2X_1234567-MLC1_012026-O.webp',
+    );
+  });
+
+  it('gives no address for text that is not the id of a picture', () => {
+    const notIds = [
+      '',
+      // The path of a cover in the storage the app read before.
+      'MLC1525161537/00.webp',
+      // An id with something before it or after it.
+      `${ID}-V.webp`,
+      `${ID}/../../other`,
+      `https://example.test/${ID}`,
+      ` ${ID}`,
+      `${ID}\n`,
+      // Not quite an id.
+      '776757-mlc81360217425_122024',
+      '776757-MXC81360217425_122024',
+      '7767-MLC81360217425_122024',
+      '77675700-MLC81360217425_122024',
+      '776757-MLC_122024',
+      '776757-MLC81360217425_1220',
+      '776757-MLC81360217425_1220245',
+    ];
+    for (const text of notIds) {
+      expect(supabaseApi.pictureUrl(text, 'small')).toBeNull();
+      expect(supabaseApi.pictureUrl(text, 'large')).toBeNull();
+    }
   });
 });

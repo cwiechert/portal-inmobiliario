@@ -14,10 +14,10 @@ export type DisplayPrice = {
 
 /**
  * The price of a listing is what a month costs: the rent plus the building fees ("gastos
- * comunes"). That is `total_clp` in listings_v, which is the rent alone when the listing states
- * no fee. Every price is shown in pesos. The database converts UF and dollar rents with the
- * day's rates, so that value moves a little every day; the published rent is kept next to it.
- * Without a rate, the published rent is all there is.
+ * comunes"). That is `total_clp` in all_listings_v, which is the rent alone when the listing
+ * states no fee. Every price is shown in pesos. The database converts UF and dollar rents with
+ * the day's rates, so that value moves a little every day; the published rent is kept next to
+ * it. Without a rate, the published rent is all there is.
  */
 export function displayPrice(
   listing: Pick<

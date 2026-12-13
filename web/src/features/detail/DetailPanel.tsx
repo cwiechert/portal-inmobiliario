@@ -1,21 +1,23 @@
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { CoverImage } from '@/components/CoverImage';
 import { isNew, notSeenLine } from '@/components/listingText';
 import { MarkerDot } from '@/components/MarkerDot';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useListingPage } from '@/data/listingPage';
 import { useRates } from '@/data/rates';
 import type { ListingRow, Rates } from '@/data/schema';
 import { type LocationGroup, locationKey } from '@/domain/locations';
 import { displayPrice } from '@/domain/price';
 import { qualityFlags } from '@/domain/quality';
 import { membersByPrice, neighboursOf } from '@/domain/selection';
+import { shownSpecs } from '@/domain/specs';
 import { MarkButtons } from '@/features/marks/MarkButtons';
 import { NoteEditor } from '@/features/marks/NoteEditor';
 import { en } from '@/i18n/en';
 import { formatArea, formatDate, formatInteger, formatPerM2, formatRate } from '@/lib/format';
 import { useUrlState } from '@/state/urlState';
+import { Gallery } from './Gallery';
 import { PanelHeader } from './PanelHeader';
 
 type Props = {
@@ -31,7 +33,10 @@ type Props = {
   groupByKey: ReadonlyMap<string, LocationGroup>;
 };
 
-/** One listing in full. Drawn at once from the row already loaded; nothing else is fetched. */
+/**
+ * One listing in full. Drawn at once from the row already loaded; what its own page gave (the
+ * rest of its pictures and its specifications) follows, when that page was read.
+ */
 export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
   const { select } = useUrlState();
   const rates = useRates();
@@ -122,23 +127,21 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
         className="shrink-0 border-b px-4 py-2 max-md:px-2 max-md:py-1"
       />
 
-      {/* A new box per listing: Next shows the next one from its top, with its own picture.
+      {/* A new box per listing: Next shows the next one from its top, its pictures at its cover.
           `relative`: the text of a link that only a screen reader gets is placed out of the
-          flow, and without it that text would lie outside this box and make the page scroll. */}
+          flow, and without it that text would lie outside this box and make the page scroll.
+          The scrollbar has its room from the start: one that came with the specifications
+          would narrow the pictures, and what is under them would move. */}
       <div
         key={listing.id}
-        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-4 text-sm"
+        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-4 text-sm [scrollbar-gutter:stable]"
       >
         {!inResults && (
           <p role="status" className="rounded-md bg-muted px-3 py-2 text-foreground-soft">
             {en.panel.notInResults}
           </p>
         )}
-        <CoverImage
-          path={listing.cover_path}
-          alt={en.shell.coverOf(title)}
-          className="aspect-[16/10] w-full"
-        />
+        <Gallery listing={listing} />
 
         <div className="flex flex-col gap-1">
           <h2 className="text-md font-semibold tracking-tight text-balance">{title}</h2>
@@ -208,6 +211,9 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
         {/* A new editor per listing: Previous and Next keep this panel, and what was typed for
             one listing is saved for that one as its editor goes. */}
         <NoteEditor key={listing.id} id={listing.id} />
+
+        {/* Under what can be pressed or typed in: it comes after the rest, and is long. */}
+        <Specs listing={listing} />
 
         <p className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-2 font-mono">
@@ -294,6 +300,36 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
     <div className="flex items-baseline justify-between gap-4 py-1.5">
       <dt className="shrink-0 text-muted-foreground">{label}</dt>
       <dd className="text-right font-medium">{children}</dd>
+    </div>
+  );
+}
+
+/**
+ * What the listing's own page states, once it has answered (`Gallery` asks for the same page):
+ * its names and its texts as they are, in Spanish like the titles, in the page's order. They
+ * are written by whoever published the listing, and are drawn as the text they are. A text can
+ * be long and in one piece (a link): it breaks wherever it has to, and takes no room from its
+ * name, which keeps its words whole on up to two thirds of the line.
+ */
+function Specs({ listing }: { listing: ListingRow }) {
+  const page = useListingPage(listing);
+  const specs = shownSpecs(page.data?.specs ?? []);
+  if (specs.length === 0) {
+    return null;
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <h3 className="font-semibold tracking-tight">{en.listing.specs}</h3>
+      <dl lang="es" className="flex flex-col border-y tabular-nums [&>div+div]:border-t">
+        {specs.map(([name, text]) => (
+          <div key={name} className="flex items-baseline justify-between gap-4 py-1.5">
+            <dt className="max-w-2/3 wrap-break-word text-muted-foreground">{name}</dt>
+            <dd className="text-right font-medium wrap-anywhere">
+              {text === '' ? en.shell.missing : text}
+            </dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }

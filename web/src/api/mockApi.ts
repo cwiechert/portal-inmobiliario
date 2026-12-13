@@ -1,8 +1,20 @@
 // The Api in mock mode (`npm run dev:mock`, end-to-end tests): synthetic data held in memory, one
 // fixed account, no network. Loaded only through the dynamic import in api/index.ts, so a normal
 // build contains none of it.
-import { generateListings, MOCK_RATES, MOCK_SEARCH_AREA } from '../mocks/generate';
-import { type Api, ApiError, type Session, type UserStatePatch } from './types';
+import {
+  generateListingPage,
+  generateListings,
+  MOCK_RATES,
+  MOCK_SEARCH_AREA,
+} from '../mocks/generate';
+import {
+  type Api,
+  ApiError,
+  PICTURE_ID_PATTERN,
+  type PictureSize,
+  type Session,
+  type UserStatePatch,
+} from './types';
 
 export const MOCK_EMAIL = 'demo@example.com';
 export const MOCK_PASSWORD = 'demo';
@@ -89,15 +101,17 @@ function takeMarksFromElsewhere() {
 
 /** Set by `window.__test.failNextRead()`: how many readings of the marks still fail. */
 const FAIL_READS_KEY = 'pi:mock-fail-reads';
+/** Set by `window.__test.failNextPage()`: how many readings of a listing's page still fail. */
+const FAIL_PAGES_KEY = 'pi:mock-fail-pages';
 
-/** True while readings of the marks are to fail; each call uses one up. */
-function takeForcedReadFailure(): boolean {
+/** True while the readings counted under `key` are to fail; each call uses one up. */
+function takeForcedReadFailure(key: string): boolean {
   try {
-    const left = Number(sessionStorage.getItem(FAIL_READS_KEY) ?? 0);
+    const left = Number(sessionStorage.getItem(key) ?? 0);
     if (left <= 1) {
-      sessionStorage.removeItem(FAIL_READS_KEY);
+      sessionStorage.removeItem(key);
     } else {
-      sessionStorage.setItem(FAIL_READS_KEY, String(left - 1));
+      sessionStorage.setItem(key, String(left - 1));
     }
     return left > 0;
   } catch {
@@ -150,17 +164,33 @@ function requireSession() {
   }
 }
 
-/** A plain picture per listing, drawn inline so mock mode needs no files. */
-function coverUrl(path: string): string {
+/**
+ * A plain drawing per picture id, as an address that holds the drawing itself: mock mode asks
+ * no server for a picture and needs no files. The colour follows the id, and the id is in the
+ * drawing (its title, which is not drawn), so two pictures never have the same address. A
+ * small one is 320 px wide and 4:3, like the portal's. A large one, which is a gallery's, is
+ * 1000 px on its long side, and one in four is upright, as the pictures of a seller are: a
+ * slide has to show those whole too. Null for what is not the id of a picture, as against the
+ * portal's server: a wrong id shows no picture here either.
+ */
+function pictureUrl(id: string, size: PictureSize): string | null {
+  if (!PICTURE_ID_PATTERN.test(id)) {
+    return null;
+  }
   let hash = 0;
-  for (const char of path) {
+  for (const char of id) {
     hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
   }
   const hue = hash % 360;
+  const upright = size === 'large' && hash % 4 === 0;
+  const long = size === 'small' ? 320 : 1000;
+  const [width, height] = upright ? [long * 0.75, long] : [long, long * 0.75];
+  const [w, h] = upright ? [30, 40] : [40, 30];
   const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300">` +
-    `<rect width="400" height="300" fill="hsl(${hue} 35% 80%)"/>` +
-    `<rect x="120" y="90" width="160" height="150" fill="hsl(${hue} 30% 60%)"/></svg>`;
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${w} ${h}">` +
+    `<title>${id}</title>` +
+    `<rect width="${w}" height="${h}" fill="hsl(${hue} 35% 80%)"/>` +
+    `<rect x="${(w - 16) / 2}" y="${h - 21}" width="16" height="15" fill="hsl(${hue} 30% 60%)"/></svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
@@ -220,10 +250,20 @@ export const mockApi: Api = {
     return everyListing.filter((row) => ids.includes(row.id));
   },
 
+  async fetchListingPage(id) {
+    await wait();
+    requireSession();
+    if (takeForcedReadFailure(FAIL_PAGES_KEY)) {
+      throw new ApiError('network', 'Mock page failed on request');
+    }
+    const listing = everyListing.find((row) => row.id === id);
+    return listing ? generateListingPage(listing) : null;
+  },
+
   async fetchUserStatePage(afterId, limit) {
     await wait();
     requireSession();
-    if (takeForcedReadFailure()) {
+    if (takeForcedReadFailure(FAIL_READS_KEY)) {
       throw new ApiError('network', 'Mock read failed on request');
     }
     if (afterId === null) {
@@ -244,9 +284,5 @@ export const mockApi: Api = {
     writeMark(patch);
   },
 
-  async signCoverUrls(paths) {
-    await wait();
-    requireSession();
-    return paths.map((path) => ({ path, url: coverUrl(path) }));
-  },
+  pictureUrl,
 };

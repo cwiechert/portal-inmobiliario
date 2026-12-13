@@ -91,7 +91,7 @@ function RowLabel({ listing, count }: { listing: ListingRow; count: number }) {
 }
 
 /** The cover of a listing in its popup, asked for only once the pointer has rested on it. */
-function PreviewCover({ path }: { path: string | null }) {
+function PreviewCover({ id }: { id: string | null }) {
   // The box is there from the start, so the popup does not change size when the picture comes.
   const [showCover, setShowCover] = useState(false);
   useEffect(() => {
@@ -99,7 +99,7 @@ function PreviewCover({ path }: { path: string | null }) {
     return () => clearTimeout(timer);
   }, []);
   return showCover ? (
-    <CoverImage path={path} alt="" className="h-[140px] w-full rounded-none" />
+    <CoverImage id={id} className="h-[140px] w-full rounded-none" />
   ) : (
     <span aria-hidden="true" className="block h-[140px] w-full bg-muted" />
   );
@@ -110,7 +110,7 @@ function ListingPreview({ listing, cover }: { listing: ListingRow; cover: boolea
 
   return (
     <div className="flex w-56 flex-col text-sm">
-      {cover && <PreviewCover path={listing.cover_path} />}
+      {cover && <PreviewCover id={listing.cover_id} />}
       {/* As a row of the list: the price, with what it is made of under it here, the flat, then
           the title. */}
       <div className="flex flex-col gap-0.5 px-3 py-2.5">

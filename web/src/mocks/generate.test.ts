@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { ListingRowSchema, parseRows, RatesSchema, SearchAreaSchema } from '@/data/schema';
-import { generateListings, MOCK_LISTING_COUNT, MOCK_RATES, MOCK_SEARCH_AREA } from './generate';
+import {
+  ListingPageSchema,
+  ListingRowSchema,
+  parseRows,
+  RatesSchema,
+  SearchAreaSchema,
+} from '@/data/schema';
+import {
+  generateListingPage,
+  generateListings,
+  MOCK_LISTING_COUNT,
+  MOCK_RATES,
+  MOCK_SEARCH_AREA,
+} from './generate';
 
 const rows = generateListings();
 
@@ -51,7 +63,7 @@ describe('mock data', () => {
     expect(count((row) => row.price_change_count > 0)).toBe(40);
     expect(count((row) => row.bathrooms === null)).toBeGreaterThan(0);
     expect(count((row) => row.area_m2 === null)).toBeGreaterThan(0);
-    expect(count((row) => row.cover_path === null)).toBeGreaterThan(0);
+    expect(count((row) => row.cover_id === null)).toBeGreaterThan(0);
     expect(count((row) => row.bedrooms === 140)).toBe(1);
     expect(count((row) => row.useful_area_m2 === 19_356)).toBe(1);
     expect(count((row) => row.currency === 'CLF' && row.price === 18_850)).toBe(1);
@@ -82,6 +94,33 @@ describe('mock data', () => {
     }
   });
 
+  it('gives every listing but 53 a cover id of its own, shaped like a picture id of the portal', () => {
+    const covers = rows.flatMap((row) => row.cover_id ?? []);
+    expect(covers).toHaveLength(MOCK_LISTING_COUNT - 53);
+    expect(new Set(covers).size).toBe(covers.length);
+    for (const cover of covers) {
+      expect(cover).toMatch(/^\d{6}-MLC\d{11}_122026$/);
+    }
+    // The listings without a cover are the ones that had none before the covers came from the
+    // portal: whether a listing has one is still the last number drawn for its row.
+    const without = rows.filter((row) => row.cover_id === null).map((row) => row.id);
+    expect(without.slice(0, 3)).toEqual(['MOCK000015', 'MOCK000025', 'MOCK000055']);
+  });
+
+  it('has read the page of every listing but the 20 that ended', () => {
+    const unread = rows.filter((row) => row.page_read_at === null);
+    expect(unread).toHaveLength(20);
+    expect(unread.every((row) => row.delisted_at !== null)).toBe(true);
+    for (const row of rows) {
+      if (row.page_read_at !== null) {
+        // On the listing's first day, after that day's sync, and never later than "now".
+        expect(row.page_read_at.slice(0, 10)).toBe(row.first_seen_at.slice(0, 10));
+        expect(row.page_read_at > row.first_seen_at).toBe(true);
+        expect(row.page_read_at <= MOCK_RATES.now_cl).toBe(true);
+      }
+    }
+  });
+
   it('gives about nine listings in ten building fees, in thousands, of 8% to 25% of the rent', () => {
     const withFee = rows.filter((row) => row.common_expenses_clp !== null);
     const share = withFee.length / rows.length;
@@ -96,7 +135,7 @@ describe('mock data', () => {
     }
   });
 
-  it('adds the fees to the rent the way listings_v does', () => {
+  it('adds the fees to the rent the way all_listings_v does', () => {
     // The view divides before it rounds, so for the price per m² the rent is taken with its
     // decimals. The total is the rounded rent plus the fee, to the peso: the rent and the fee
     // shown under a price must add up to it.
@@ -132,6 +171,8 @@ describe('mock data', () => {
       currency: 'CLP',
       area_m2: 46,
       price_clp_per_m2: 20_435,
+      cover_id: '000061-MLC00000000061_122026',
+      page_read_at: '2026-11-30T08:21:47',
       common_expenses_clp: 173_000,
       total_clp: 1_113_000,
       total_clp_per_m2: 24_196,
@@ -143,6 +184,8 @@ describe('mock data', () => {
       price: 730_000,
       currency: 'CLP',
       area_m2: 45,
+      cover_id: '000007-MLC00000000007_122026',
+      page_read_at: '2026-11-30T08:21:47',
       common_expenses_clp: null,
       total_clp: 730_000,
       total_clp_per_m2: 16_222,
@@ -157,5 +200,98 @@ describe('mock data', () => {
         (row.drop_from_peak_pct ?? 0) < 0,
     );
     expect(rose.length).toBeGreaterThan(0);
+  });
+});
+
+describe('mock pages', () => {
+  const pages = rows.map((row) => generateListingPage(row));
+  const read = rows.flatMap((row, index) => {
+    const page = pages[index];
+    return page ? [{ row, page }] : [];
+  });
+
+  it('gives every listing whose page was read a row of property_pages, and the 20 ended none', () => {
+    expect(read).toHaveLength(MOCK_LISTING_COUNT - 20);
+    rows.forEach((row, index) => {
+      expect(pages[index] === null).toBe(row.page_read_at === null);
+    });
+    for (const { row, page } of read) {
+      expect(page.property_id).toBe(row.id);
+      expect(ListingPageSchema.parse(page)).toEqual(page);
+    }
+  });
+
+  it('gives a page 3 to 30 pictures of its own, shaped like picture ids, the cover first', () => {
+    const counts = read.map(({ page }) => page.picture_ids.length);
+    expect(Math.min(...counts)).toBe(3);
+    expect(Math.max(...counts)).toBe(30);
+    const all = read.flatMap(({ page }) => page.picture_ids);
+    expect(new Set(all).size).toBe(all.length);
+    for (const id of all) {
+      expect(id).toMatch(/^\d{6}-MLC\d{11}_122026$/);
+    }
+    for (const { row, page } of read) {
+      if (row.cover_id !== null) {
+        expect(page.picture_ids[0]).toBe(row.cover_id);
+      }
+    }
+  });
+
+  it('states a few specifications, each name once, and the building fees the row has', () => {
+    for (const { row, page } of read) {
+      const specs = page.specs ?? [];
+      expect(specs.length).toBeGreaterThanOrEqual(7);
+      expect(specs.length).toBeLessThanOrEqual(10);
+      expect(new Set(specs.map(([name]) => name)).size).toBe(specs.length);
+      // As a page states them: `173.000 CLP`. No pair when the listing states no fee.
+      const fee = specs.find(([name]) => name === 'Gastos comunes')?.[1] ?? null;
+      expect(fee === null ? null : Number(fee.replace(' CLP', '').replaceAll('.', ''))).toBe(
+        row.common_expenses_clp,
+      );
+      if (fee !== null) {
+        expect(fee).toMatch(/^\d{1,3}(\.\d{3})+ CLP$/);
+      }
+    }
+  });
+
+  it('is the same on every run, whatever page is drawn first', () => {
+    expect([...rows].reverse().map((row) => generateListingPage(row))).toEqual(
+      [...pages].reverse(),
+    );
+    // And drawing the pages took no number from the rows.
+    expect(generateListings()).toEqual(rows);
+  });
+
+  it('has the pages the specs know', () => {
+    const number = (place: number) => String(place).padStart(2, '0');
+    // MOCK000061: nine pictures, and its fee among what the page states.
+    expect(pages[60]).toEqual({
+      property_id: 'MOCK000061',
+      picture_ids: Array.from(
+        { length: 9 },
+        (_, place) => `000061-MLC${number(place)}000000061_122026`,
+      ),
+      specs: [
+        ['Superficie total', '54 m²'],
+        ['Superficie útil', '46 m²'],
+        ['Dormitorios', '1'],
+        ['Baños', '2'],
+        ['Estacionamientos', '0'],
+        ['Bodegas', '0'],
+        ['Gastos comunes', '173.000 CLP'],
+        ['Número de piso de la unidad', '11'],
+        ['Orientación', 'Surponiente'],
+        ['Admite mascotas', 'Sí'],
+      ],
+    });
+    // MOCK000051: the most pictures, and a text with the signs of markup.
+    expect(pages[50]?.picture_ids).toHaveLength(30);
+    expect(pages[50]?.specs).toContainEqual(['Orientación', '<b>Norte</b> & oriente']);
+    // MOCK000060: a name the page states without a text. MOCK000002: the fewest pictures.
+    expect(pages[59]?.specs).toContainEqual(['Orientación', '']);
+    expect(pages[1]?.picture_ids).toHaveLength(3);
+    // MOCK000015 has no cover on its card, and its page has pictures all the same.
+    expect(rows[14]?.cover_id).toBeNull();
+    expect(pages[14]?.picture_ids).toHaveLength(19);
   });
 });

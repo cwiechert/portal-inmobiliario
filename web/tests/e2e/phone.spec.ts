@@ -9,6 +9,7 @@ import {
   markerPoint,
   openApp,
   type Page,
+  pictureId,
   query,
   rowIds,
   rows,
@@ -53,9 +54,12 @@ const SCROLLER = 'xpath=ancestor::*[contains(@class, "overflow-y-auto")][1]';
 /**
  * A finger put down at `from` and moved to `to` before it lifts, in one move to `via` first
  * when that is given. Playwright's touch screen only taps, so the touches go to the browser
- * directly; it scrolls and reports the pointer as it does for a real finger.
+ * directly; it scrolls and reports the pointer as it does for a real finger. With `rest` the
+ * finger stays that many ms where it arrived before it lifts: lifted while it moves, it throws
+ * what it scrolls, and in this emulated phone a strip that was thrown often stops between two
+ * of the places it should stop at (one of plain CSS does too, with none of the app's code).
  */
-async function drag(page: Page, from: Point, to: Point, via?: Point) {
+async function drag(page: Page, from: Point, to: Point, via?: Point, rest = 0) {
   const client = await page.context().newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at: Point | null) =>
     client.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
@@ -70,6 +74,9 @@ async function drag(page: Page, from: Point, to: Point, via?: Point) {
       x: Math.round(start.x + ((to.x - start.x) * step) / steps),
       y: Math.round(start.y + ((to.y - start.y) * step) / steps),
     });
+  }
+  if (rest > 0) {
+    await page.waitForTimeout(rest);
   }
   await touch('touchEnd', null);
   await client.detach();
@@ -171,6 +178,8 @@ test('a tap on a marker shows its card, and the card opens the listing over the 
     'block',
   );
   await expect(card(page)).toContainText('1 bd · 2 ba · 46 m² · $24.196/m²');
+  await expect(card(page).locator('img')).toBeVisible();
+  expect(await pictureId(card(page).locator('img'))).toBe('000061-MLC00000000061_122026');
   // Nothing is open yet: the marker is only marked.
   await expect(details(page)).toHaveCount(0);
   await expect.poll(() => highlighted(page)).toEqual([`hover:${SINGLE_KEY}`]);
@@ -479,6 +488,68 @@ test('a link to a listing opens it over the whole screen, and sign out works aft
   await expect(mapRegion(page).getByRole('button', { name: 'See the list' })).toBeFocused();
   await page.getByRole('button', { name: 'Sign out' }).tap();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("a swipe moves a listing's pictures one at a time, and their two buttons are the size of a finger", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  // MOCK000061 has nine pictures.
+  await openApp(page, '/?id=MOCK000061');
+  const strip = details(page).getByRole('group', { name: 'Pictures' });
+  const counter = details(page).getByText(/^\d+ \/ \d+$/);
+  const previous = details(page).getByRole('button', { name: 'Previous picture' });
+  const next = details(page).getByRole('button', { name: 'Next picture' });
+  /** Where the strip is, counted in pictures from 0: a whole number once it rests on one. */
+  const restsOn = () => strip.evaluate((box) => box.scrollLeft / box.clientWidth);
+  await expect(counter).toHaveText('1 / 9');
+
+  for (const button of [previous, next]) {
+    const box = await button.boundingBox();
+    expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(44);
+  }
+  // They are tapped before any swipe: the first tap after a moving finger makes no click here.
+  await next.tap();
+  await expect(counter).toHaveText('2 / 9');
+  await expect.poll(restsOn).toBe(1);
+  await previous.tap();
+  await expect(counter).toHaveText('1 / 9');
+  await expect.poll(restsOn).toBe(0);
+
+  // A finger across the picture and lifted where it stopped: `by` px to the left, or to the
+  // right when that is negative.
+  const at = await centreOfBox(strip);
+  const swipe = (by: number) =>
+    drag(page, { x: at.x + by / 2, y: at.y }, { x: at.x - by / 2, y: at.y }, undefined, 200);
+
+  // More than half of the picture's 356 px: the next one. The count follows the strip.
+  await swipe(220);
+  await expect(counter).toHaveText('2 / 9');
+  await expect.poll(restsOn).toBe(1);
+  // Nearly all of it: still one picture.
+  await swipe(320);
+  await expect(counter).toHaveText('3 / 9');
+  await expect.poll(restsOn).toBe(2);
+  // Never more than the picture in sight and its two neighbours.
+  await expect(strip.locator('img')).toHaveCount(3);
+  // And back, to the right.
+  await swipe(-220);
+  await expect(counter).toHaveText('2 / 9');
+  await expect.poll(restsOn).toBe(1);
+  // A finger that does not get halfway leaves the picture where it was.
+  await swipe(100);
+  await expect.poll(restsOn).toBe(1);
+  await expect(counter).toHaveText('2 / 9');
+
+  // The strip scrolls sideways only: a finger that goes up on the picture scrolls the panel.
+  const scroller = strip.locator(SCROLLER);
+  await drag(page, at, { x: at.x, y: at.y - 150 }, undefined, 200);
+  await expect.poll(() => scroller.evaluate((box) => box.scrollTop)).toBeGreaterThan(100);
+  expect(await restsOn()).toBe(1);
+  // It all happened inside the panel, which still covers the screen: the page did not scroll.
+  expect(await coversScreen(page, details(page))).toBe(true);
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
   expect(errors).toEqual([]);
 });
 

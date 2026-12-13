@@ -88,7 +88,7 @@ function One({ listing }: { listing: ListingRow }) {
   const facts = factsLine(listing);
   return (
     <>
-      <CoverImage path={listing.cover_path} alt="" className="h-[60px] w-20" />
+      <CoverImage id={listing.cover_id} className="h-[60px] w-20" />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-md font-semibold tracking-tight">
           <PriceText listing={listing} layout="stacked" />

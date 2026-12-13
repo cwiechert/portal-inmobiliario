@@ -2,6 +2,7 @@
 // what it may read or write is decided by the grants and policies in sql/migrations/.
 import {
   LISTING_COLUMNS,
+  LISTING_PAGE_COLUMNS,
   RATES_COLUMNS,
   SEARCH_AREA_COLUMNS,
   USER_STATE_COLUMNS,
@@ -12,13 +13,21 @@ import {
   type SupabaseSession,
   supabase,
 } from '@/lib/supabase';
-import { type Api, ApiError, type Session, type SignedUrl } from './types';
+import { type Api, ApiError, PICTURE_ID_PATTERN, type Session } from './types';
 
-const PICTURES_BUCKET = 'property-pictures';
-/** The storage server signs at most 1,000 paths per request; stay well below it. */
-const SIGN_CHUNK = 500;
+/** The view of every kind of listing (migration 010). */
+const LISTINGS_VIEW = 'all_listings_v';
+/**
+ * The kind of listing this version of the app shows. Every request for listings names it, the
+ * one by id too: the database will hold houses and sales before a version of the app can show
+ * them, and this one must stay right if it is ever put back in production by then.
+ */
+const SHOWN_KIND = { operation: 'rent', property_type: 'apartment' } as const;
 /** Ids travel in the address of the request: few enough per request to keep it short. */
 const IDS_CHUNK = 200;
+
+/** The portal's picture server. The browser asks it for the pictures; this code never does. */
+const PICTURE_SERVER = 'https://http2.mlstatic.com';
 
 /** Postgres "insufficient privilege": a missing grant or a policy that does not match. */
 const INSUFFICIENT_PRIVILEGE = '42501';
@@ -115,8 +124,10 @@ export const supabaseApi: Api = {
 
   async fetchActiveListingsPage(afterId, limit) {
     let query = supabase
-      .from('listings_v')
+      .from(LISTINGS_VIEW)
       .select(LISTING_COLUMNS, afterId === null ? { count: 'exact' } : undefined)
+      .eq('operation', SHOWN_KIND.operation)
+      .eq('property_type', SHOWN_KIND.property_type)
       .is('delisted_at', null);
     if (afterId !== null) {
       query = query.gt('id', afterId);
@@ -136,8 +147,10 @@ export const supabaseApi: Api = {
     const found = await Promise.all(
       chunks.map(async (chunk) => {
         const { data, error, status } = await supabase
-          .from('listings_v')
+          .from(LISTINGS_VIEW)
           .select(LISTING_COLUMNS)
+          .eq('operation', SHOWN_KIND.operation)
+          .eq('property_type', SHOWN_KIND.property_type)
           .in('id', chunk);
         if (error) {
           throw fromDataError(error, status);
@@ -146,6 +159,20 @@ export const supabaseApi: Api = {
       }),
     );
     return found.flat();
+  },
+
+  async fetchListingPage(id) {
+    // One row by its key, and of it the three columns the app shows: the table also holds how
+    // the reading of each page went, which is the pipeline's.
+    const { data, error, status } = await supabase
+      .from('property_pages')
+      .select(LISTING_PAGE_COLUMNS)
+      .eq('property_id', id)
+      .maybeSingle();
+    if (error) {
+      throw fromDataError(error, status);
+    }
+    return data;
   },
 
   async fetchUserStatePage(afterId, limit) {
@@ -184,31 +211,12 @@ export const supabaseApi: Api = {
     }
   },
 
-  async signCoverUrls(paths, expiresInSeconds) {
-    const chunks: string[][] = [];
-    for (let start = 0; start < paths.length; start += SIGN_CHUNK) {
-      chunks.push(paths.slice(start, start + SIGN_CHUNK));
+  pictureUrl(id, size) {
+    if (!PICTURE_ID_PATTERN.test(id)) {
+      return null;
     }
-    // Every chunk is asked for at the same time: one after another, they were most of the
-    // wait for the covers of a first visit. A chunk that fails makes the whole call fail.
-    const signed = await Promise.all(
-      chunks.map(async (chunk): Promise<SignedUrl[]> => {
-        const { data, error } = await supabase.storage
-          .from(PICTURES_BUCKET)
-          .createSignedUrls(chunk, expiresInSeconds);
-        if (error) {
-          // storage-js sets no status when no HTTP answer arrived: that is a network failure.
-          const status = 'status' in error && typeof error.status === 'number' ? error.status : 0;
-          throw fromDataError(error, status);
-        }
-        // The answer keeps the order of the request; a path that failed has its own error.
-        return chunk.map((path, index) => {
-          const item = data[index];
-          return { path, url: item && !item.error ? item.signedUrl : null };
-        });
-      }),
-    );
-    // In the order of `paths`, whichever chunk was answered first.
-    return signed.flat();
+    return size === 'small'
+      ? `${PICTURE_SERVER}/D_NQ_NP_${id}-V.webp`
+      : `${PICTURE_SERVER}/D_NQ_NP_2X_${id}-O.webp`;
   },
 };

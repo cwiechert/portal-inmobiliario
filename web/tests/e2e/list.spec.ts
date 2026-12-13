@@ -2,6 +2,7 @@ import {
   collectErrors,
   expect,
   openApp,
+  pictureId,
   rowIds,
   rows,
   sidePanel,
@@ -92,7 +93,9 @@ test('a row and its panel show the rent plus the common expenses, or say there a
   await expect(panel).toContainText('$1.377.024 per month');
   await expect(panel).toContainText('Rent $1.244.024 + common expenses $133.000');
   await expect(panel).toContainText('Published at UF 30,00 \u00b7 UF of 04-12-2026: $41.467,45');
-  await expect(panel.locator('dl')).toContainText('$21.516/m\u00b2');
+  // The facts are the first list of the panel; the second is what the listing's page states.
+  const facts = panel.locator('dl').first();
+  await expect(facts).toContainText('$21.516/m\u00b2');
   await page.keyboard.press('Escape');
 
   await row('MOCK000348').click();
@@ -100,7 +103,7 @@ test('a row and its panel show the rent plus the common expenses, or say there a
   await expect(panel).toContainText('$3.470.000 per month');
   await expect(panel).toContainText('No common expenses stated: the price is the rent alone.');
   await expect(panel).not.toContainText('+ common expenses');
-  await expect(panel.locator('dl')).toContainText('$22.680/m\u00b2');
+  await expect(facts).toContainText('$22.680/m\u00b2');
   await page.keyboard.press('Escape');
 
   // A rent in UF without common expenses: both lines, one after the other.
@@ -122,13 +125,44 @@ test('a page past the end shows the last page', async ({ page }) => {
 test('every row shows its cover picture', async ({ page }) => {
   await openApp(page);
 
-  // Covers are signed in one batch after the listings load; a row downloads its own when it
-  // comes near the screen.
+  // The browser loads a row's picture when the row comes near the screen, and does not say
+  // which page it is for. The address comes from the Api: in mock mode it holds a drawing, so
+  // no server is asked for a picture, 320 px wide as the portal's small pictures are.
   const cover = rows(page).first().locator('img');
   await expect(cover).toBeVisible();
-  await expect
-    .poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth))
-    .toBeGreaterThan(0);
+  await expect(cover).toHaveAttribute('src', /^data:image\/svg\+xml,/);
+  await expect(cover).toHaveAttribute('loading', 'lazy');
+  await expect(cover).toHaveAttribute('referrerpolicy', 'no-referrer');
+  await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(320);
+
+  // Each listing has a picture of its own (about five in a hundred have none).
+  const addresses = await rows(page)
+    .locator('img')
+    .evaluateAll((covers) => covers.map((img) => img.getAttribute('src')));
+  expect(addresses.length).toBeGreaterThan(80);
+  expect(new Set(addresses).size).toBe(addresses.length);
+});
+
+test("a row's picture is its listing's cover, and a crossed-out one where there is none to show", async ({
+  page,
+}) => {
+  await openApp(page, '/?p=3');
+  const row = sidePanel(page).locator('[data-row="MOCK000061"]');
+  expect(await pictureId(row.locator('img'))).toBe('000061-MLC00000000061_122026');
+  const height = async () => (await row.boundingBox())?.height;
+  expect(await height()).toBe(81);
+
+  // A mock picture always loads: the browser's report of one that did not is made here.
+  await row.locator('img').evaluate((img) => img.dispatchEvent(new Event('error')));
+  await expect(row.locator('img')).toHaveCount(0);
+  await expect(row.locator('svg.lucide-image-off')).toBeVisible();
+  expect(await height()).toBe(81);
+
+  // A listing without a cover asks for nothing.
+  await page.goto('/?p=7');
+  const withoutCover = sidePanel(page).locator('[data-row="MOCK000015"]');
+  await expect(withoutCover.locator('svg.lucide-image-off')).toHaveCount(1);
+  await expect(withoutCover.locator('img')).toHaveCount(0);
 });
 
 test('the keyboard walks the rows, opens a listing and comes back to its row', async ({ page }) => {
