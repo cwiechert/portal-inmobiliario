@@ -12,6 +12,7 @@ import requests
 from sqlalchemy import Engine, func, select
 from sqlalchemy.dialects.postgresql import insert
 
+from portal_inmobiliario.clock import now_in_chile
 from portal_inmobiliario.database import create_missing_tables, exchange_rates, get_engine
 
 logger = logging.getLogger(__name__)
@@ -59,7 +60,7 @@ def sync_exchange_rates(engine: Engine) -> int:
     (network, an unexpected payload, the database) is logged and the next one still runs.
     """
     stored = 0
-    fetched_at = datetime.now()
+    fetched_at = now_in_chile()
     with requests.Session() as session:
         for currency, indicator in INDICATORS.items():
             try:
@@ -114,7 +115,7 @@ def check_rates_fresh(
     max_age_days: int = STALE_AFTER_DAYS,
 ) -> None:
     """Raise if the newest value of any currency is missing or older than `max_age_days`."""
-    today = today or date.today()
+    today = today or now_in_chile().date()
     with engine.connect() as conn:
         newest = dict(conn.execute(
             select(exchange_rates.c.currency, func.max(exchange_rates.c.rate_date))

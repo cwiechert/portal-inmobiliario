@@ -4,12 +4,12 @@ Run it before rolling back migration 002, or any time a copy of the personal mar
 An existing backup is never replaced: a second export on the same day gets the time in its name.
 """
 import logging
-from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 from sqlalchemy import text
 
+from portal_inmobiliario.clock import now_in_chile
 from portal_inmobiliario.database import get_engine
 from portal_inmobiliario.paths import BACKUP_DIR
 
@@ -23,7 +23,7 @@ def export_user_state() -> Path:
             text('select * from public.user_listing_state order by user_id, property_id'), conn
         )
     BACKUP_DIR.mkdir(exist_ok=True)
-    now = datetime.now()
+    now = now_in_chile()
     path = BACKUP_DIR / f'user_listing_state_{now:%Y%m%d}.csv'
     if path.exists():
         path = BACKUP_DIR / f'user_listing_state_{now:%Y%m%d_%H%M%S}.csv'

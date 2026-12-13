@@ -2,8 +2,9 @@
 
 The portal (Mercado Libre) answers plain HTTP clients and data-centre addresses, GitHub's among
 them, with a verification page instead of data. So its requests go out with the TLS and HTTP/2
-fingerprint of a real browser (curl_cffi) and, when PORTAL_PROXY_URL is set, through that proxy.
-Some answers are still the verification page, so every URL gets several attempts.
+fingerprint of a real browser (curl_cffi) and, in the daily job on GitHub, through the proxy in
+PORTAL_PROXY_URL. Some answers are still the verification page, so every URL gets several
+attempts.
 """
 import logging
 import os
@@ -24,6 +25,10 @@ logger = logging.getLogger(__name__)
 # secret: it lives in .env or in the GitHub secret of the same name, never in the code or in a
 # log. Without it the requests go out directly, which works from a home connection.
 PROXY_VARIABLE = 'PORTAL_PROXY_URL'
+# The proxy is paid for by what goes through it, and it is the daily job's: its address is
+# taken only on GitHub, which sets GITHUB_ACTIONS to "true" in every run, or where this
+# variable is 1. Anywhere else the requests go out directly, also with the address in .env.
+PROXY_SWITCH = 'PORTAL_USE_PROXY'
 MAX_ATTEMPTS = 5
 RETRY_PAUSE = 1             # seconds before the second attempt; each later one waits 1 s more
 REQUEST_TIMEOUT = (10, 30)  # seconds to connect (through the proxy), then to get the answer
@@ -53,14 +58,18 @@ class PortalClient:
     def __init__(self, browser: str = 'chrome'):
         load_dotenv(ENV_FILE)
         self._browser = browser
-        self._proxy = os.getenv(PROXY_VARIABLE, '').strip() or None
+        use_proxy = os.getenv('GITHUB_ACTIONS') == 'true' or os.getenv(PROXY_SWITCH) == '1'
+        self._proxy = (os.getenv(PROXY_VARIABLE, '').strip() or None) if use_proxy else None
         self._secrets = _secrets(self._proxy)
         self._session = self._open()
         self._answers = self._attempts = 0
-        logger.info(
-            'Portal requests as %s, %s', browser,
-            'through the proxy' if self._proxy else f'directly ({PROXY_VARIABLE} is not set)',
-        )
+        if self._proxy:
+            route = 'through the proxy'
+        elif use_proxy:
+            route = f'directly ({PROXY_VARIABLE} is not set)'
+        else:
+            route = f'directly (the proxy is used only on GitHub, or with {PROXY_SWITCH}=1)'
+        logger.info('Portal requests as %s, %s', browser, route)
 
     def __enter__(self) -> 'PortalClient':
         return self
@@ -73,6 +82,11 @@ class PortalClient:
         logger.info(
             'Portal (%s): %d answers in %d attempts', self._browser, self._answers, self._attempts
         )
+
+    @property
+    def attempts(self) -> int:
+        """The requests sent so far: every attempt, whatever came of it."""
+        return self._attempts
 
     def get[T](
         self,
@@ -130,7 +144,11 @@ class PortalClient:
             raise ValueError(f'{error}: {describe(response)}') from None
 
     def _open(self) -> curl_requests.Session:
-        return curl_requests.Session(impersonate=self._browser, proxy=self._proxy, headers=HEADERS)
+        # Without trust_env=False curl would take a proxy from HTTPS_PROXY or ALL_PROXY where
+        # this client says it goes out directly, and name that address in its errors.
+        return curl_requests.Session(
+            impersonate=self._browser, proxy=self._proxy, trust_env=False, headers=HEADERS,
+        )
 
     def _scrub(self, message: str) -> str:
         """Take the proxy's address out of an error text: curl names it in some of its errors."""

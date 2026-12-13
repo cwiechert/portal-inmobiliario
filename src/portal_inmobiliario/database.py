@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 from sqlalchemy import (
     Boolean, CheckConstraint, Column, Connection, Date, DateTime, Engine, Float, ForeignKey,
     Integer, MetaData, Numeric, Table, Text, create_engine, exists, func, literal_column, select,
-    update,
+    text, update,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
 
@@ -47,6 +47,15 @@ properties = Table(
     # them, junk included; NULL while the page was not read or states none. listings_v
     # decides which ones count.
     Column('common_expenses_clp', Integer),
+    # The kind: the search a listing came from. Declared without a default, so a writer that
+    # does not name it fails instead of storing a sale as a rent; migration 010 gives the
+    # existing table one, and 011 takes it away.
+    Column('operation', Text, nullable=False),      # 'rent' | 'sale'
+    Column('property_type', Text, nullable=False),  # 'apartment' | 'house'
+    Column('cover_id', Text),  # the cover's id on the portal's picture server, from the search card
+    CheckConstraint("operation in ('rent', 'sale')", name='property_data_operation_check'),
+    CheckConstraint("property_type in ('apartment', 'house')",
+                    name='property_data_property_type_check'),
 )
 
 # Columns written straight from the search results (and therefore overwritten on update).
@@ -55,6 +64,8 @@ DATA_COLUMNS = [
     if c.name not in (
         'inserted_at', 'updated_at', 'last_seen_at', 'delisted_at', 'published_date_approx',
         'location_id', 'common_expenses_clp',
+        # Not content: the kind says where a listing was found, and the cover changes by itself.
+        'operation', 'property_type', 'cover_id',
     )
 ]
 
@@ -78,6 +89,32 @@ property_pictures = Table(
     Column('content_type', Text, nullable=False),
     Column('size_bytes', Integer, nullable=False),
     Column('downloaded_at', DateTime, nullable=False),
+)
+
+# The kinds (an operation and a type) that are loaded: at most four rows. A listing first seen
+# on its kind's first day has no known listing date.
+listing_kinds = Table(
+    'listing_kinds', metadata,
+    Column('operation', Text, primary_key=True),
+    Column('property_type', Text, primary_key=True),
+    Column('first_day', Date, nullable=False),  # the date of the kind's first sync
+)
+
+# One row per listing whose own page was asked for: what the page gave, when, and how it went.
+property_pages = Table(
+    'property_pages', metadata,
+    Column('property_id', Text, ForeignKey('property_data.id', ondelete='CASCADE'),
+           primary_key=True),
+    # Chile time: when the page was last read; for a page never read, when it was last asked for.
+    Column('checked_at', DateTime, nullable=False),
+    Column('status', Text, nullable=False),  # 'read' | 'gone' | 'failed'
+    # Runs in a row that ended 'gone' or 'failed'.
+    Column('attempts', Integer, nullable=False, server_default=text('0')),
+    # The gallery in page order, as ids on the portal's picture server; never emptied again.
+    Column('picture_ids', ARRAY(Text), nullable=False, server_default=text("'{}'")),
+    Column('cover_at_read', Text),  # property_data.cover_id when the page was read
+    Column('specs', JSONB),         # the page's specifications in page order: [[name, text], ...]
+    CheckConstraint("status in ('read', 'gone', 'failed')", name='property_pages_status_check'),
 )
 
 # Daily value in CLP of one unit of each non-CLP listing currency.

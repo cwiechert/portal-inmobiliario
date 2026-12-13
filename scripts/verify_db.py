@@ -1,20 +1,24 @@
 """Check that the database exposes to the browser exactly what the web app needs, and no more.
 
-    python scripts/verify_db.py                  read-only checks (V1 to V7)
+    python scripts/verify_db.py                  read-only: the checks V1 to V7, how long the
+                                                 app's first request takes, and a report per
+                                                 kind (listed, pages read, newest writes)
     python scripts/verify_db.py --write-checks   also V8: per-user writes inside a transaction
                                                  that is always rolled back (needs the real
                                                  user to exist)
 
-Prints PASS, FAIL or SKIP per check and exits with 1 if any check fails.
+Prints PASS, FAIL or SKIP per check and INFO for the report, and exits with 1 if any check fails.
 """
 import argparse
 import json
 import logging
 import os
 import sys
+import time
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import datetime
 
 import requests
 from dotenv import dotenv_values, load_dotenv
@@ -30,11 +34,13 @@ TABLES = {
     'property_data', 'property_history', 'property_pictures',
     'exchange_rates', 'schema_migrations', 'user_listing_state',
     'geo_locations',  # not read by the web app yet: RLS on, nothing granted
-    'search_runs',
+    'search_runs', 'listing_kinds', 'property_pages',
 }
-VIEWS = {'current_rates_v', 'listings_v', 'price_history_v'}
+# listings_v is for the web app bundles deployed before all_listings_v: the rent apartments.
+VIEWS = {'current_rates_v', 'listings_v', 'all_listings_v', 'price_history_v'}
 READ_ONLY_TABLES = {
     'property_data', 'property_history', 'property_pictures', 'exchange_rates', 'search_runs',
+    'listing_kinds', 'property_pages',
 }
 USER_STATE_TABLE = 'user_listing_state'
 PRIVILEGES = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']
@@ -42,16 +48,26 @@ BUCKET = 'property-pictures'
 PERMISSION_DENIED = '42501'
 REQUEST_TIMEOUT = 15
 TEST_USER_ID = '00000000-0000-0000-0000-000000000001'  # does not exist; only used as a JWT subject
+MODES = ('rent', 'sale')         # the app loads one operation at a time
+PAGE_SIZE = 1000                 # rows the API returns per request
+API_STATEMENT_TIMEOUT = '8s'     # where the API cuts a signed-in user's request
+FIRST_REQUEST_LIMIT = 2.0        # seconds a mode's first request may take
 
 Check = tuple[str, str]  # (status, detail)
 
 
 @contextmanager
-def read_only(engine: Engine) -> Iterator[Connection]:
-    """A transaction that cannot write and is always rolled back."""
+def read_only(engine: Engine, one_snapshot: bool = False) -> Iterator[Connection]:
+    """A transaction that cannot write and is always rolled back.
+
+    With `one_snapshot` every statement of it sees the database as its first one did, so two
+    readings can be compared while a run is writing.
+    """
     with engine.connect() as conn:
         transaction = conn.begin()
         conn.execute(text('set transaction read only'))
+        if one_snapshot:
+            conn.execute(text('set transaction isolation level repeatable read'))
         try:
             yield conn
         finally:
@@ -197,25 +213,49 @@ def check_default_privileges(engine: Engine) -> Check:
 
 
 def check_data(engine: Engine) -> Check:
-    """V5: the views return every row, with a CLP price, a consistent listing age and total."""
+    """V5: the views return the rows they should, with a CLP price, a consistent age and total."""
     with read_only(engine) as conn:
-        base_rows, view_rows, missing_clp, bad_age_rows, bad_totals, history_ok = conn.execute(text("""
+        (base_rows, view_rows, legacy_rows, legacy_differs, kinds_without_row, missing_clp,
+         bad_age_rows, bad_totals, history_ok) = conn.execute(text("""
             select (select count(*) from public.property_data),
+                   (select count(*) from public.all_listings_v),
                    (select count(*) from public.listings_v),
-                   (select count(*) from public.listings_v where price_clp is null),
-                   (select count(*) from public.listings_v
+                   -- Migration 010. listings_v holds the rent apartments, each once, and no
+                   -- other listing: the ids that are in one of the two and not in the other.
+                   (select count(*) from (
+                      (select id from public.listings_v
+                       except all
+                       select id from public.property_data
+                        where operation = 'rent' and property_type = 'apartment')
+                      union all
+                      (select id from public.property_data
+                        where operation = 'rent' and property_type = 'apartment'
+                       except all
+                       select id from public.listings_v)) one_side_only),
+                   -- Every stored kind has its row in listing_kinds. Without it the listings
+                   -- of that kind have no first day in all_listings_v, and the reader of pages
+                   -- never asks for theirs.
+                   (select count(*) from (select distinct operation, property_type
+                                            from public.property_data) stored
+                     where not exists (select 1 from public.listing_kinds k
+                                        where k.operation = stored.operation
+                                          and k.property_type = stored.property_type)),
+                   (select count(*) from public.all_listings_v where price_clp is null),
+                   (select count(*) from public.all_listings_v
                      where (listed_date_source = 'unknown') <> (days_on_market is null)
                         or days_on_market < 0),
-                   -- Migration 008. The stored fee counts from 0.02 to 0.50 of the rent, the
-                   -- total is the rent plus the fee that counts, and the total per m2 is
-                   -- worked out from the rent before it is rounded, as the view does. While
-                   -- no fee is stored the first two prove little: run this again after
-                   -- `python -m portal_inmobiliario.listing_details --common-expenses`.
-                   (select count(*) from public.listings_v v
+                   -- Migrations 008 and 010. The stored fee of a rent counts from 0.02 to 0.50
+                   -- of the rent, and no fee counts for a sale. The total is the price plus
+                   -- the fee that counts, so a sale's total is its price, and the total per m2
+                   -- is worked out from the price before it is rounded, as the view does.
+                   -- While no fee is stored the first two prove little: run this again after
+                   -- `python -m portal_inmobiliario.listing_details --without-fee --max-pages N`.
+                   (select count(*) from public.all_listings_v v
                      join public.property_data p on p.id = v.id
                      cross join public.current_rates_v r
                      where v.common_expenses_clp is distinct from
-                             (case when p.common_expenses_clp
+                             (case when p.operation = 'rent'
+                                    and p.common_expenses_clp
                                         between 0.02 * v.price_clp and 0.50 * v.price_clp
                                    then p.common_expenses_clp end)
                         or v.total_clp is distinct from
@@ -230,7 +270,8 @@ def check_data(engine: Engine) -> Check:
                      = (select count(*) from public.property_history)
         """)).one()
         sources = conn.execute(text("""
-            select listed_date_source, count(*) from public.listings_v where is_active group by 1
+            select listed_date_source, count(*) from public.all_listings_v
+            where is_active group by 1
         """)).all()
         rates = conn.execute(text("""
             select uf_clp, usd_clp, today_cl - uf_date, today_cl - usd_date, tracking_start_date
@@ -239,7 +280,13 @@ def check_data(engine: Engine) -> Check:
 
     problems = []
     if base_rows != view_rows:
-        problems.append(f'listings_v has {view_rows} rows, property_data has {base_rows}')
+        problems.append(f'all_listings_v has {view_rows} rows, property_data has {base_rows}')
+    if legacy_differs:
+        problems.append(
+            f'listings_v and the rent apartments of property_data differ in {legacy_differs} ids'
+        )
+    if kinds_without_row:
+        problems.append(f'{kinds_without_row} stored kinds without a row in listing_kinds')
     if missing_clp:
         problems.append(f'{missing_clp} listings without a CLP price')
     if bad_age_rows:
@@ -258,44 +305,80 @@ def check_data(engine: Engine) -> Check:
             )
         elif uf_age > 7 or usd_age > 7:
             problems.append(f'stale rates: UF {uf_age} days old, USD {usd_age} days old')
-    detail = f'{view_rows} listings; listing date source {dict(map(tuple, sources))}'
+    detail = (
+        f'{view_rows} listings, {legacy_rows} of them in listings_v; '
+        f'listing date source {dict(map(tuple, sources))}'
+    )
     return ('FAIL', '; '.join(problems)) if problems else ('PASS', detail)
 
 
 def check_roles(engine: Engine) -> Check:
     """V6: what each kind of session actually sees, simulated inside rolled-back transactions."""
     problems = []
+    listing_views = ('all_listings_v', 'listings_v')
+    joined_tables = ('listing_kinds', 'property_pages')
+    # all_listings_v runs with the reader's rights. Without the policies of listing_kinds and
+    # property_pages a signed-in user would get every row, with these columns empty; the two
+    # counts of rows see it also while no listing has such a column filled (a table without a
+    # row counts the same for both: the one of pages says something from its first page on).
+    joined_figures = text("""
+        select count(cover_id) as covers, count(page_read_at) as pages_read,
+               count(*) filter (where listed_date_source <> 'unknown') as dated,
+               (select count(*) from public.listing_kinds) as kinds,
+               (select count(*) from public.property_pages) as pages
+        from public.all_listings_v
+    """)
 
-    with read_only(engine) as conn:
+    for view in listing_views:
+        with read_only(engine) as conn:
+            conn.execute(text('set local role anon'))
+            try:
+                conn.execute(text(f'select count(*) from public.{view}'))
+                problems.append(f'anon can read {view}')
+            except DBAPIError as e:
+                if not is_permission_denied(e):
+                    raise
+
+    # The owner's readings and the signed-in user's come from one snapshot: a page or a sync
+    # committed between the two would read as rows that only one of them sees.
+    with read_only(engine, one_snapshot=True) as conn:
         expected_listings = conn.execute(text('select count(*) from public.property_data')).scalar_one()
+        expected_rent_apartments = conn.execute(text("""
+            select count(*) from public.property_data
+            where operation = 'rent' and property_type = 'apartment'
+        """)).scalar_one()
         expected_history = conn.execute(text('select count(*) from public.property_history')).scalar_one()
+        expected_figures = dict(conn.execute(joined_figures).mappings().one())
 
-    with read_only(engine) as conn:
-        conn.execute(text('set local role anon'))
-        try:
-            conn.execute(text('select count(*) from public.listings_v'))
-            problems.append('anon can read listings_v')
-        except DBAPIError as e:
-            if not is_permission_denied(e):
-                raise
-
-    with read_only(engine) as conn:
         conn.execute(text('set local role authenticated'))
         set_claims(conn, sub=TEST_USER_ID)
-        listings = conn.execute(text('select count(*) from public.listings_v')).scalar_one()
+        listings = conn.execute(text('select count(*) from public.all_listings_v')).scalar_one()
+        rent_apartments = conn.execute(text('select count(*) from public.listings_v')).scalar_one()
         history = conn.execute(text('select count(*) from public.price_history_v')).scalar_one()
         other_users = conn.execute(text('select count(*) from public.user_listing_state')).scalar_one()
+        figures = dict(conn.execute(joined_figures).mappings().one())
         if listings != expected_listings or history != expected_history:
             problems.append(f'a signed-in user sees {listings} listings and {history} history rows')
+        if rent_apartments != expected_rent_apartments:
+            problems.append(
+                f'a signed-in user sees {rent_apartments} rows in listings_v, '
+                f'not the {expected_rent_apartments} rent apartments'
+            )
+        if figures != expected_figures:
+            problems.append(
+                f'a signed-in user reads {figures} from all_listings_v and the two tables it '
+                f'joins, the owner {expected_figures}'
+            )
         if other_users:
             problems.append(f'a signed-in user sees {other_users} rows of other users')
 
     with read_only(engine) as conn:
         conn.execute(text('set local role authenticated'))
         set_claims(conn, sub=TEST_USER_ID, is_anonymous=True)
-        visible = conn.execute(text('select count(*) from public.listings_v')).scalar_one()
-        if visible:
-            problems.append(f'an anonymous session sees {visible} listings')
+        for relation in listing_views + joined_tables:
+            visible = conn.execute(text(f'select count(*) from public.{relation}')).scalar_one()
+            if visible:
+                problems.append(f'an anonymous session sees {visible} rows of {relation}')
 
     return ('FAIL', '; '.join(problems)) if problems else ('PASS', 'anon, signed-in and anonymous sessions')
 
@@ -321,7 +404,7 @@ def check_api() -> Check:
         if body.get('external', {}).get('anonymous_users') is not False:
             problems.append('anonymous sign-ins are enabled')
 
-    for relation in ('listings_v', 'property_data'):
+    for relation in ('all_listings_v', 'listings_v', 'property_data'):
         response = requests.get(
             f'{url}/rest/v1/{relation}', params={'select': 'id', 'limit': 1},
             headers=headers, timeout=REQUEST_TIMEOUT,
@@ -333,6 +416,95 @@ def check_api() -> Check:
         if response.status_code not in (401, 403) or code != PERMISSION_DENIED:
             problems.append(f'{relation} without login returned HTTP {response.status_code} ({code})')
     return ('FAIL', '; '.join(problems)) if problems else ('PASS', 'sign-ups closed; no anonymous reads')
+
+
+def check_first_request(engine: Engine) -> Check:
+    """How long each mode's first request takes for a signed-in user: a page and the count."""
+    # What the API runs for it: the first page by id, as JSON, and the exact count, in one
+    # statement. Only two numbers and the size of the JSON travel back.
+    request = text("""
+        with page as (
+            select * from public.all_listings_v
+            where delisted_at is null and operation = :mode
+            order by id limit :page_size
+        )
+        select (select count(*) from public.all_listings_v
+                 where delisted_at is null and operation = :mode) as listed,
+               count(*) as in_page,
+               length(coalesce(json_agg(page), '[]')::text) as json_size
+        from page
+    """)
+    timings, problems = [], []
+    for mode in MODES:
+        with read_only(engine) as conn:
+            conn.execute(text('set local role authenticated'))
+            set_claims(conn, sub=TEST_USER_ID)
+            conn.execute(text(f"set local statement_timeout = '{API_STATEMENT_TIMEOUT}'"))
+            began = time.perf_counter()
+            listed, in_page, json_size = conn.execute(
+                request, {'mode': mode, 'page_size': PAGE_SIZE}
+            ).one()
+            seconds = time.perf_counter() - began
+        timings.append(
+            f'{mode} {in_page} of {listed} listed, {json_size / 1000:.0f} kB, {seconds * 1000:.0f} ms'
+        )
+        if seconds > FIRST_REQUEST_LIMIT:
+            problems.append(f'{mode} took {seconds:.1f} s, over the {FIRST_REQUEST_LIMIT:g} s allowed')
+    detail = '; '.join(timings) + ' (as a signed-in user, measured from this computer)'
+    return ('FAIL', '; '.join(problems + [detail])) if problems else ('PASS', detail)
+
+
+def report_kinds(engine: Engine) -> Check:
+    """Per kind: what is listed, the sync's newest write, and how far the pages are read."""
+
+    def when(moment: datetime | None) -> str:
+        return f'{moment:%Y-%m-%d %H:%M:%S}' if moment else 'none'
+
+    with read_only(engine) as conn:
+        # "waiting" is the queue of the page reader with its first load included
+        # (listing_details.py): never asked, failed and due again after three days, or gone
+        # and seen by a sync since. After three runs in a row a page is left alone.
+        kinds = conn.execute(text("""
+            select operation, property_type,
+                   count(*) filter (where listed) as listed,
+                   max(last_seen_at) as newest_last_seen_at,
+                   count(*) filter (where listed and status = 'read') as pages_read,
+                   count(*) filter (where listed and status = 'gone') as gone,
+                   count(*) filter (where listed and status = 'failed') as failed,
+                   count(*) filter (where listed and (
+                       status is null
+                       or (status = 'failed' and attempts < 3
+                           and checked_at < now_cl - interval '3 days')
+                       or (status = 'gone' and attempts < 3 and last_seen_at > checked_at)
+                   )) as waiting,
+                   count(*) filter (where listed and status in ('failed', 'gone')
+                                          and attempts >= 3) as left_alone
+            from (
+                select p.operation, p.property_type, p.last_seen_at,
+                       p.delisted_at is null as listed,
+                       g.status, g.attempts, g.checked_at, r.now_cl
+                from public.property_data p
+                cross join public.current_rates_v r
+                left join public.property_pages g on g.property_id = p.id
+            ) pages
+            group by operation, property_type
+            order by operation, property_type
+        """)).mappings().all()
+        now_cl, newest_page = conn.execute(text("""
+            select (select now_cl from public.current_rates_v),
+                   (select max(checked_at) from public.property_pages)
+        """)).one()
+
+    # The two times say whether a run is writing: read them before a migration.
+    lines = [f'at {when(now_cl)}, newest property_pages.checked_at {when(newest_page)}']
+    lines += [
+        f'{kind["operation"]}-{kind["property_type"]}: {kind["listed"]} listed, '
+        f'newest last_seen_at {when(kind["newest_last_seen_at"])}; pages of the listed: '
+        f'{kind["pages_read"]} read, {kind["gone"]} gone, {kind["failed"]} failed, '
+        f'{kind["waiting"]} waiting, {kind["left_alone"]} left alone'
+        for kind in kinds
+    ]
+    return 'INFO', '\n     '.join(lines)
 
 
 def check_writes(engine: Engine) -> Check:
@@ -424,9 +596,11 @@ def main() -> None:
         ('V5 data', lambda: check_data(engine)),
         ('V6 roles', lambda: check_roles(engine)),
         ('V7 API', check_api),
+        ('First request', lambda: check_first_request(engine)),
     ]
     if args.write_checks:
         checks.append(('V8 writes', lambda: check_writes(engine)))
+    checks.append(('Kinds', lambda: report_kinds(engine)))
 
     results = [run(name, check) for name, check in checks]
     if not all(results):

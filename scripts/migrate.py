@@ -10,12 +10,12 @@ fetch_data.py or listing_details.py.
 """
 import argparse
 import logging
-from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 
 from sqlalchemy import Engine, inspect, select
 
+from portal_inmobiliario.clock import now_in_chile
 from portal_inmobiliario.database import create_missing_tables, get_engine, schema_migrations
 from portal_inmobiliario.paths import MIGRATIONS_DIR
 
@@ -80,7 +80,7 @@ def apply_pending(engine: Engine) -> int:
                 version=_version(path),
                 filename=path.name,
                 checksum=checksum(sql),
-                applied_at=datetime.now(),
+                applied_at=now_in_chile(),
             ))
     logger.info('%d migration(s) applied', len(pending))
     return len(pending)

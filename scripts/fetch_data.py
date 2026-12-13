@@ -1,7 +1,7 @@
 """Scrape the current listings and sync them into the database."""
 import logging
-from datetime import datetime
 
+from portal_inmobiliario.clock import now_in_chile
 from portal_inmobiliario.database import (
     create_missing_tables, get_engine, record_search_run, sync_properties,
 )
@@ -26,7 +26,7 @@ def main() -> None:
         level=logging.INFO,
         format='%(asctime)s %(levelname)s %(name)s: %(message)s',
     )
-    run_at = datetime.now()
+    run_at = now_in_chile()
     engine = get_engine()
     create_missing_tables(engine)
 

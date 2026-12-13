@@ -1,5 +1,6 @@
 """Fetch rental listings from Portal Inmobiliario and turn them into clean rows."""
 import html
+import json
 import logging
 import re
 import time
@@ -11,6 +12,7 @@ import numpy as np
 import pandas as pd
 from curl_cffi.requests import Response
 
+from portal_inmobiliario.clock import now_in_chile
 from portal_inmobiliario.portal_client import PortalClient, PortalError
 
 logger = logging.getLogger(__name__)
@@ -39,8 +41,20 @@ MOBILE_BROWSER = 'safari_ios'
 # The listing's own gallery, as embedded JSON: "pictures":[{"id":"776757-MLC81360217425_122024",...
 # Matching every picture id in the page instead would also pick up the logo some projects show
 # over the gallery (it comes first in the page) and the pictures of other listings.
-GALLERY_PATTERN = re.compile(r'"pictures":\[(.*?)\]', re.DOTALL)
-GALLERY_ID_PATTERN = re.compile(r'"id":"(\d{5,7}-MLC\d+_\d{6})"')
+GALLERY_START = re.compile(r'"pictures":(?=\[)')
+# The letters after the dash are not always the portal's own "MLC" (one cover in 640 is "MLA"),
+# and a gallery read without such a picture would be stored short: a read page is not asked
+# again.
+PICTURE_ID_PATTERN = re.compile(r'\d{5,7}-ML[A-Z]\d+_\d{6}')
+# A specification, as embedded JSON: {"id":"Superficie total","text":"425 m²"}.
+SPEC_PATTERN = re.compile(r'\{"id":"([^"{}]{2,40})","text":"([^"{}]{0,60})"\}')
+# A guard against a page that is not what it should be, far above what one states: 44 and 45 on
+# the two apartments for rent that were counted, 4 on a project's page. What a read page
+# stated after them would be lost, since it is not asked again.
+MAX_SPECS = 100
+# What a jsonb value does not take: the character 0 and half a surrogate pair. JSON can write
+# both, and one of them among a page's specs would have the database refuse its whole row.
+REFUSED_BY_JSONB = re.compile(r'[\x00\ud800-\udfff]')
 PUBLISHED_PATTERN = re.compile(
     r'Publicado (?:(hoy|ayer|esta semana)'
     r'|hace (\d+|una?) (horas?|d[ií]as?|semanas?|mes(?:es)?|a[ñn]os?))'
@@ -267,9 +281,10 @@ def parse_attributes(attributes: list[str]) -> dict:
 
 @dataclass
 class ListingPage:
-    picture_ids: list[str]          # gallery order, cover first
-    published_date: date | None     # approximate; None if the page doesn't show it
+    picture_ids: list[str]           # gallery order, cover first
+    published_date: date | None      # approximate; None if the page doesn't show it
     common_expenses_clp: int | None  # monthly building fees in pesos; None if it states none
+    specs: list[list[str]]           # [name, text] pairs in page order: ["Dormitorios", "3"]
 
 
 def fetch_listing_page(portal: PortalClient, listing_id: str, listing_url: str) -> ListingPage:
@@ -280,14 +295,15 @@ def fetch_listing_page(portal: PortalClient, listing_id: str, listing_url: str) 
     def read(response: Response) -> ListingPage:
         page = response.text
         # Its own page names the listing some ninety times as "MLC123", without the dash it
-        # has in the address. An answer with neither that nor a gallery is another page: the
-        # verification one.
-        if listing_id not in page and GALLERY_PATTERN.search(page) is None:
-            raise ValueError('not the page of a listing')
+        # has in the address. An answer that does not is another page, also when it has a
+        # gallery: the verification one, or the search that a listing that ended leads to.
+        if listing_id not in page:
+            raise ValueError('not the page of the listing')
         return ListingPage(
             picture_ids=parse_picture_ids(page),
-            published_date=parse_published_date(page, date.today()),
+            published_date=parse_published_date(page, now_in_chile().date()),
             common_expenses_clp=parse_common_expenses(page),
+            specs=parse_specs(page),
         )
 
     if not listing_url:
@@ -298,17 +314,48 @@ def fetch_listing_page(portal: PortalClient, listing_id: str, listing_url: str) 
 
 
 def parse_picture_ids(page: str) -> list[str]:
-    """The ids of the listing's gallery pictures, cover first; empty if the page has no gallery."""
-    match = GALLERY_PATTERN.search(page)
-    if match is None:
+    """The ids of the listing's gallery pictures, cover first; empty if the page has no gallery.
+
+    The gallery is read as the JSON it is, because its pictures repeat the listing's title and
+    some titles hold a "]". Raises ValueError when it cannot be read so.
+    """
+    start = GALLERY_START.search(page)
+    if start is None:
         return []
-    return list(dict.fromkeys(GALLERY_ID_PATTERN.findall(match.group(1))))
+    try:
+        pictures, _ = json.JSONDecoder().raw_decode(page, start.end())
+    except ValueError:
+        raise ValueError('a gallery that is not JSON') from None
+    ids = [str(picture.get('id')) for picture in pictures if isinstance(picture, dict)]
+    return list(dict.fromkeys(filter(PICTURE_ID_PATTERN.fullmatch, ids)))
+
+
+def parse_specs(page: str) -> list[list[str]]:
+    """The specifications a listing's page states, as [name, text] pairs in page order.
+
+    [['Superficie total', '425 m²'], ['Dormitorios', '4'], ['Amoblado', 'No'], ...]: areas,
+    rooms, the yes and no of each amenity. A name the page states more than once is taken
+    with its first text, and no more than MAX_SPECS names are kept. Empty if it states none.
+    """
+    specs: dict[str, str] = {}
+    for match in SPEC_PATTERN.finditer(page):
+        try:
+            name, text = (json.loads(f'"{part}"') for part in match.groups())
+        except ValueError:
+            continue  # not two JSON strings, so not a pair of the page's data
+        if REFUSED_BY_JSONB.search(name + text):
+            continue
+        specs.setdefault(name, text)
+        if len(specs) == MAX_SPECS:
+            break
+    return [[name, text] for name, text in specs.items()]
 
 
 def parse_published_date(page: str, today: date) -> date | None:
     """Turn "Publicado hace 3 meses" (and similar) into an approximate date.
 
-    Months count as 30 days and years as 365; "esta semana" is taken as 3 days ago.
+    Months count as 30 days and years as 365; "esta semana" is taken as 3 days ago. None if
+    the page states no date, or one that no calendar reaches.
     """
     match = PUBLISHED_PATTERN.search(page)
     if not match:
@@ -319,7 +366,10 @@ def parse_published_date(page: str, today: date) -> date | None:
     else:
         n = 1 if amount in ('un', 'una') else int(amount)
         days_ago = n * DAYS_PER_UNIT[unit[:3]]
-    return today - timedelta(days=days_ago)
+    try:
+        return today - timedelta(days=days_ago)
+    except OverflowError:
+        return None
 
 
 def parse_common_expenses(page: str) -> int | None:
