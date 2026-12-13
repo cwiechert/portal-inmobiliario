@@ -931,49 +931,6 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual(tally.house_fees, [(480000, 2500000.0, 'CLP')])
 
 
-class DailyStepTest(unittest.TestCase):
-    def test_what_it_stores_of_a_listing_without_a_picture(self):
-        engine = FakeEngine([('MLC1', 'https://portalinmobiliario.com/MLC-1-x-_JM', 0)])
-        portal = mock.MagicMock()
-        portal.__enter__.return_value = portal
-        picture = SimpleNamespace(
-            content=b'RIFF', headers={'content-type': 'image/webp'}, raise_for_status=lambda: None
-        )
-        with (
-            mock.patch.object(listing_details, 'PortalClient', return_value=portal),
-            mock.patch.object(listing_details, 'fetch_listing_page',
-                              return_value=a_page(3, date(2026, 11, 11), 285000)) as fetch,
-            mock.patch.object(listing_details, 'SupabaseStorage') as storage,
-            mock.patch.object(listing_details.requests.Session, 'get',
-                              return_value=picture) as get,
-            mock.patch.object(listing_details.time, 'sleep'),
-            self.assertLogs(listing_details.logger, 'INFO') as logs,
-        ):
-            listing_details.download_listing_details(engine)
-        fetch.assert_called_once_with(portal, 'MLC1', 'https://portalinmobiliario.com/MLC-1-x-_JM')
-        self.assertEqual(
-            get.call_args.args,
-            ('https://http2.mlstatic.com/D_NQ_NP_2X_884330-MLC119564294180_112026-F.webp',),
-        )
-        storage.return_value.upload.assert_called_once_with('MLC1/00.webp', b'RIFF', 'image/webp')
-        pending, *written = [sql(statement) for statement in engine.statements]
-        self.assertIn('WHERE property_data.delisted_at IS NULL AND coalesce(anon_1.n, ', pending)
-        self.assertEqual(
-            [re.match(r'(INSERT INTO|UPDATE) (\w+)( SET \w+)?', text).group() for text in written],
-            ['UPDATE property_data SET common_expenses_clp', 'INSERT INTO property_pictures',
-             'UPDATE property_data SET published_date_approx'],
-        )
-        (row,) = engine.rows
-        self.assertEqual(
-            [row[name] for name in ('property_id', 'position', 'source_id', 'storage_path')],
-            ['MLC1', 0, '884330-MLC119564294180_112026', 'MLC1/00.webp'],
-        )
-        self.assertEqual(
-            logs.records[-1].getMessage(),
-            'Listing details done: 1 pictures saved, 0 listings failed',
-        )
-
-
 class OutcomeTest(unittest.TestCase):
     def outcome(self, tally, *results: list, kinds=(RENT_APARTMENT,)) -> tuple[list[str], int]:
         """The lines `_log_outcome` writes, and how many statements it sent."""

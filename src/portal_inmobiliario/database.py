@@ -1,19 +1,22 @@
 """Database schema and the sync that keeps it in line with the latest scrape."""
 import logging
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 
 import pandas as pd
 from dotenv import load_dotenv
 from sqlalchemy import (
-    Boolean, CheckConstraint, Column, Connection, Date, DateTime, Engine, Float, ForeignKey,
-    Integer, MetaData, Numeric, Table, Text, create_engine, exists, func, literal_column, select,
-    text, update,
+    BindParameter, Boolean, CheckConstraint, Column, ColumnElement, Connection, Date, DateTime,
+    Engine, Float, ForeignKey, Integer, MetaData, Numeric, Table, Text, all_, and_, any_, cast,
+    create_engine, exists, func, literal, literal_column, select, text, update,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
 
+from portal_inmobiliario.kinds import KINDS, Kind, loaded_kinds
 from portal_inmobiliario.paths import ENV_FILE
+from portal_inmobiliario.scraper import Found
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +47,7 @@ properties = Table(
     Column('location_id', Text, ForeignKey('geo_locations.block_id', ondelete='SET NULL'),
            index=True),
     # Monthly building fees ("gastos comunes") in pesos, exactly as the listing page states
-    # them, junk included; NULL while the page was not read or states none. listings_v
+    # them, junk included; NULL while the page was not read or states none. all_listings_v
     # decides which ones count.
     Column('common_expenses_clp', Integer),
     # The kind: the search a listing came from. Declared without a default, so a writer that
@@ -57,6 +60,15 @@ properties = Table(
     CheckConstraint("property_type in ('apartment', 'house')",
                     name='property_data_property_type_check'),
 )
+
+# A sync that saw fewer than this share of the listed listings that one of the last two of its
+# kind saw ends none: the search, not the portal, is what lost them. Not of all the listed ones:
+# those that such a sync leaves are among them, so after a few the share could never be reached
+# again. And not of the last sync alone: it may be the one that lost them.
+MIN_SEEN_SHARE = 0.9
+# The listings of one search that may be stored under another kind: this many, or this share of
+# them when that is more. Above it the portal answered another search.
+ALLOWED_OF_ANOTHER_KIND = (5, 0.01)
 
 # Columns written straight from the search results (and therefore overwritten on update).
 DATA_COLUMNS = [
@@ -151,7 +163,7 @@ geo_locations = Table(
 )
 
 
-# One row per pipeline run: when it ran and the rectangle it searched. The web app draws the
+# One row per run that synced a kind: when it ran and the rectangle it searched. The web app draws the
 # latest one on its map, so the outline always matches what the scraper really covered.
 search_runs = Table(
     'search_runs', metadata,
@@ -166,11 +178,18 @@ search_runs = Table(
 
 @dataclass
 class SyncResult:
+    """What the sync of one kind did."""
     inserted: list[str] = field(default_factory=list)
     updated: list[str] = field(default_factory=list)
     unchanged: int = 0
     delisted: list[str] = field(default_factory=list)
     reappeared: list[str] = field(default_factory=list)
+    seen: set[str] = field(default_factory=set)  # the listings of this kind in the search
+    # Listings stored under another kind that came as a card of this one, with the stored kind.
+    of_another_kind: dict[str, Kind] = field(default_factory=dict)
+    covers_changed: int = 0
+    # Why no listing was ended: the search missed too many. Empty when the sync was complete.
+    incomplete: str = ''
 
 
 def get_engine() -> Engine:
@@ -187,87 +206,241 @@ def create_missing_tables(engine: Engine) -> None:
 
 
 def sync_properties(
-    conn: Connection,
-    listings: pd.DataFrame,
-    run_at: datetime,
-    min_seen_ratio: float = 0.5,
+    conn: Connection, listings: pd.DataFrame, found: Found, run_at: datetime, kind: Kind
 ) -> SyncResult:
-    """Upsert the scraped listings and track which ones appeared or disappeared.
+    """Bring the stored listings of a kind in line with what its search gave.
 
     - New listings are inserted.
-    - Existing listings whose hash changed are updated (`updated_at = run_at`).
-    - Every scraped listing gets `last_seen_at = run_at`; if it had been delisted,
-      `delisted_at` is cleared.
-    - Active listings missing from the scrape get `delisted_at = run_at`, unless the
-      scrape returned fewer than `min_seen_ratio` of them (likely a partial failure).
+    - Stored listings whose hash changed are updated (`updated_at = run_at`).
+    - Every listing seen gets `last_seen_at = run_at`, and `delisted_at` is cleared if it had
+      been delisted. `found` also holds the ids that came inside a group of results: they were
+      seen, and nothing else of them is written.
+    - Listed listings of the kind that were not seen get `delisted_at = run_at`, unless the
+      search missed too many: `incomplete` then says why none was.
 
-    Runs on the caller's connection so the caller controls the transaction.
+    No row of another kind is read or written, but for the few that this search gave under this
+    kind: they are left to `move_kinds`. Runs on the caller's connection, so the caller
+    controls the transaction: an exception must undo all of it.
     """
-    result = SyncResult()
     if listings.empty:
-        logger.warning('No listings to sync; nothing will be marked as delisted.')
-        return result
+        raise RuntimeError('the search gave no listing')
 
-    df = listings.reindex(columns=DATA_COLUMNS)  # missing columns become NULL
-    records = df.astype(object).where(df.notna(), None).to_dict('records')
-    for record in records:
-        record['inserted_at'] = run_at
-    ids = [record['id'] for record in records]
+    result = SyncResult(seen=found.seen_ids)
+    stored = {
+        row.id: row for row in conn.execute(
+            select(properties.c.id, properties.c.operation, properties.c.property_type,
+                   properties.c.cover_id)
+            .where(properties.c.id == any_(_ids(result.seen)))
+        )
+    }
+    others = {
+        row.id: Kind(row.operation, row.property_type) for row in stored.values()
+        if Kind(row.operation, row.property_type) != kind
+    }
+    least, share = ALLOWED_OF_ANOTHER_KIND
+    if len(others) > max(least, share * len(result.seen)):
+        raise RuntimeError(
+            f'{len(others)} of {len(result.seen)} listings are stored under another kind: the '
+            'portal answered another search'
+        )
+    result.of_another_kind = {
+        listing_id: others[listing_id] for listing_id in listings['id'] if listing_id in others
+    }
+    result.seen -= others.keys()
+    listings = listings[~listings['id'].isin(others.keys())]
+
+    if kind not in loaded_kinds(conn):
+        _check_first_search(conn, found)
 
     # Make sure current versions are in the history before the upsert overwrites them.
     record_history(conn)
 
-    active_count = conn.execute(
-        select(func.count()).select_from(properties).where(properties.c.delisted_at.is_(None))
+    of_kind = _of_kind(kind)
+    listed = and_(of_kind, properties.c.delisted_at.is_(None))
+    last_syncs = (
+        select(properties.c.last_seen_at).where(listed).distinct()
+        .order_by(properties.c.last_seen_at.desc()).limit(2).subquery()
+    )
+    seen_before = conn.execute(
+        select(func.count()).where(listed, properties.c.last_seen_at.in_(select(last_syncs)))
     ).scalar_one()
 
-    stmt = insert(properties)
-    stmt = stmt.on_conflict_do_update(
-        index_elements=[properties.c.id],
-        set_={
-            **{c: stmt.excluded[c] for c in DATA_COLUMNS if c != 'id'},
-            'updated_at': run_at,
-        },
-        where=properties.c.hash.is_distinct_from(stmt.excluded.hash),
-    ).returning(properties.c.id, literal_column('xmax = 0').label('is_insert'))
-
-    for listing_id, is_insert in conn.execute(stmt, records):
-        (result.inserted if is_insert else result.updated).append(listing_id)
+    records = _records(listings)
+    if records:
+        stmt = insert(properties)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[properties.c.id],
+            set_={
+                **{c: stmt.excluded[c] for c in DATA_COLUMNS if c != 'id'},
+                'updated_at': run_at,
+            },
+            where=properties.c.hash.is_distinct_from(stmt.excluded.hash),
+        ).returning(properties.c.id, literal_column('xmax = 0').label('is_insert'))
+        for listing_id, is_insert in conn.execute(
+            stmt, [record | {'inserted_at': run_at} for record in records]
+        ):
+            (result.inserted if is_insert else result.updated).append(listing_id)
     result.unchanged = len(records) - len(result.inserted) - len(result.updated)
 
+    seen = properties.c.id == any_(_ids(result.seen))
     result.reappeared = list(conn.execute(
         update(properties)
-        .where(properties.c.id.in_(ids), properties.c.delisted_at.is_not(None))
+        .where(of_kind, seen, properties.c.delisted_at.is_not(None))
         .values(delisted_at=None)
         .returning(properties.c.id)
     ).scalars())
+    conn.execute(update(properties).where(of_kind, seen).values(last_seen_at=run_at))
 
-    conn.execute(
-        update(properties).where(properties.c.id.in_(ids)).values(last_seen_at=run_at)
-    )
+    # The cover is not content, so the upsert does not write it on a listing that is stored. A
+    # card without one leaves the stored one.
+    covers = {
+        record['id']: record['cover_id'] for record in records
+        if record['cover_id'] and record['id'] in stored
+        and record['cover_id'] != stored[record['id']].cover_id
+    }
+    result.covers_changed = sum(stored[listing_id].cover_id is not None for listing_id in covers)
+    if covers:
+        card = (
+            func.unnest(_ids(covers), _ids(covers.values()))
+            .table_valued('id', 'cover_id').render_derived()
+        )
+        conn.execute(
+            update(properties).where(properties.c.id == card.c.id)
+            .values(cover_id=card.c.cover_id)
+        )
 
-    if active_count and len(ids) < min_seen_ratio * active_count:
-        logger.warning(
-            'Scrape returned %d listings but %d are active; skipping delisting.',
-            len(ids), active_count,
+    if found.short:
+        result.incomplete = (
+            f'the search gave {len(found.seen_ids)} listings where the portal declares '
+            f'{found.declared}'
+        )
+    elif len(result.seen) < MIN_SEEN_SHARE * seen_before:
+        result.incomplete = (
+            f'the search gave {len(result.seen)} listings and the last ones {seen_before}'
         )
     else:
         result.delisted = list(conn.execute(
             update(properties)
-            .where(properties.c.delisted_at.is_(None), properties.c.id.not_in(ids))
+            .where(of_kind, properties.c.delisted_at.is_(None),
+                   properties.c.id != all_(_ids(result.seen)))
             .values(delisted_at=run_at)
             .returning(properties.c.id)
         ).scalars())
 
+    conn.execute(
+        insert(listing_kinds)
+        .values(operation=kind.operation, property_type=kind.property_type,
+                first_day=run_at.date())
+        .on_conflict_do_nothing()
+    )
     versions = record_history(conn)
 
     logger.info(
-        'Sync done: %d inserted, %d updated, %d unchanged, %d delisted, %d reappeared, '
-        '%d versions recorded',
-        len(result.inserted), len(result.updated), result.unchanged,
-        len(result.delisted), len(result.reappeared), versions,
+        '%s: %d declared, %d seen (%d only wrapped, %d of them not stored), %d search pages; '
+        '%d inserted, %d updated, %d unchanged, %d ended, %d reappeared, %d of another kind; '
+        '%d covers changed, %d versions recorded',
+        kind.slug, found.declared, len(found.seen_ids), len(found.wrapped_ids),
+        len(found.wrapped_ids - stored.keys()), found.pages,
+        len(result.inserted), len(result.updated), result.unchanged, len(result.delisted),
+        len(result.reappeared), len(others), result.covers_changed, versions,
     )
+    if result.incomplete:
+        logger.error('%s: no listing was ended, because %s', kind.slug, result.incomplete)
     return result
+
+
+def _check_first_search(conn: Connection, found: Found) -> None:
+    """Raise when the first search of a kind must not be stored.
+
+    What it misses would be found on a later day and look new. And while the kind has a
+    default in the table, a pipeline from before the kinds could still write: it would end
+    every listing of the kinds it does not know.
+    """
+    if found.short:
+        raise RuntimeError(
+            f'a first search has to be whole, and this one gave {len(found.seen_ids)} listings '
+            f'where the portal declares {found.declared}'
+        )
+    has_default = conn.execute(text(
+        "select column_default is not null from information_schema.columns where "
+        "table_schema = 'public' and table_name = 'property_data' and column_name = 'operation'"
+    )).scalar_one()
+    if has_default:
+        raise RuntimeError('migration 011 has to be applied before another kind is stored')
+
+
+def move_kinds(
+    conn: Connection, synced: dict[Kind, SyncResult], run_at: datetime
+) -> list[str]:
+    """Give the listings that changed kind their new one, once every kind of a run is synced.
+
+    A listing changes when its card came in the search of another kind and the search of its
+    own, in the same run, was complete and did not give it. No version is written: the kind is
+    not content. Its price and the rest come with the next sync of its new kind, so until then a
+    rent that is now a sale is stored as a sale at its rent. Returns the ids.
+    """
+    moved = []
+    for kind, result in synced.items():
+        for listing_id, stored_kind in result.of_another_kind.items():
+            own = synced.get(stored_kind)
+            if own is None or own.incomplete or listing_id in own.seen:
+                continue
+            conn.execute(
+                update(properties).where(properties.c.id == listing_id)
+                .values(operation=kind.operation, property_type=kind.property_type,
+                        delisted_at=None, last_seen_at=run_at)
+            )
+            logger.warning('%s changed from %s to %s', listing_id, stored_kind.slug, kind.slug)
+            moved.append(listing_id)
+    return moved
+
+
+def changed_content(conn: Connection, listings: pd.DataFrame) -> dict[str, list[str]]:
+    """The stored listings whose hash differs from the scraped one, with the columns that do.
+
+    A listing with no column is one whose content is equal and whose hash is computed in
+    another way.
+    """
+    scraped = {record['id']: record for record in _records(listings)}
+    rows = conn.execute(
+        select(*[properties.c[name] for name in DATA_COLUMNS])
+        .where(properties.c.id == any_(_ids(scraped)))
+    ).mappings()
+    return {
+        row['id']: [
+            name for name in DATA_COLUMNS
+            if name != 'hash' and row[name] != scraped[row['id']][name]
+        ]
+        for row in rows if row['hash'] != scraped[row['id']]['hash']
+    }
+
+
+def searched_kinds(conn: Connection, day: date) -> list[Kind]:
+    """The kinds that were searched on `day`."""
+    rows = conn.execute(
+        select(properties.c.operation, properties.c.property_type)
+        .group_by(properties.c.operation, properties.c.property_type)
+        .having(cast(func.max(properties.c.last_seen_at), Date) == day)
+    )
+    searched = {tuple(row) for row in rows}
+    return [kind for kind in KINDS if (kind.operation, kind.property_type) in searched]
+
+
+def _records(listings: pd.DataFrame) -> list[dict]:
+    """The rows of the scraped listings as the database takes them: a missing value is None."""
+    df = listings.reindex(columns=[*DATA_COLUMNS, 'operation', 'property_type', 'cover_id'])
+    return df.astype(object).where(df.notna(), None).to_dict('records')
+
+
+def _of_kind(kind: Kind) -> ColumnElement[bool]:
+    return and_(
+        properties.c.operation == kind.operation, properties.c.property_type == kind.property_type
+    )
+
+
+def _ids(values: Iterable[str]) -> BindParameter:
+    """Texts as one array value: a search of sales gives more than ten thousand."""
+    return literal(list(values), ARRAY(Text))
 
 
 def record_search_run(

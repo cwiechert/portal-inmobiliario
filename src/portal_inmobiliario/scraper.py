@@ -1,10 +1,10 @@
-"""Fetch rental listings from Portal Inmobiliario and turn them into clean rows."""
+"""Search the listings of Portal Inmobiliario, read their pages, and turn both into clean rows."""
 import html
 import json
 import logging
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from hashlib import sha256
 
@@ -13,18 +13,27 @@ import pandas as pd
 from curl_cffi.requests import Response
 
 from portal_inmobiliario.clock import now_in_chile
+from portal_inmobiliario.kinds import Kind
 from portal_inmobiliario.portal_client import PortalClient, PortalError
 
 logger = logging.getLogger(__name__)
 
-API_URL = 'https://www.portalinmobiliario.com/api/arriendo/departamento/'
 PAGE_SIZE = 100
-# The API returns 404 past offset ~2100, so larger searches are split by area.
-MAX_RESULTS_PER_SEARCH = 2000
-# A search page that cannot be read stops the whole run: going on without it would mark its
-# listings as delisted. So it gets more attempts than the default.
+# The API reaches the first 2,000 results of a search and answers 404 past them, so an area with
+# more than this is split. The limit stays under the API's, so that no page touches it.
+SPLIT_ABOVE = 1900
+# A search page that cannot be read ends the search of its kind: going on without it would mark
+# its listings as delisted. So it gets more attempts than the default.
 SEARCH_ATTEMPTS = 12
+# The requests a run may send for its searches, every attempt counted: about twice what the four
+# kinds take.
+MAX_SEARCH_REQUESTS = 500
 FURNISHED_FILTER = '_FURNISHED_242085'
+# How many listings a search may come short of the figures the portal declares, which move from
+# one page to the next, and how many of its cards may lie outside the rectangle (one on its
+# border, rounded): this many, or this share of them when that is more.
+ALLOWED_SHORT = (5, 0.03)
+ALLOWED_OUTSIDE = (5, 0.01)
 # In degrees, about a metre: an area this small that still has too many results is not
 # split again (the portal is not applying the area, and halving it would never end).
 MIN_AREA_SIDE = 1e-5
@@ -96,102 +105,243 @@ Range = tuple[float, float]
 # each run, and the web app draws the latest one on its map.
 SEARCH_LAT_RANGE: Range = (-33.4309416, -33.3622813)
 SEARCH_LON_RANGE: Range = (-70.6045435, -70.4960356)
+# What it searches there, for every kind: from 900,000 pesos with no upper limit (the 0), and one
+# bedroom or more.
+SEARCH_FILTERS = '_DisplayType_M_PriceRange_900000CLP-0CLP_BEDROOMS_1-*'
 
 
-def fetch_listings(
-    min_price: int = 0,
-    max_price: int = 0,
-    min_bedrooms: int = 1,
-    max_bedrooms: int | str = '*',
-    furnished_only: bool = False,
-    lat_range: Range = SEARCH_LAT_RANGE,
-    lon_range: Range = SEARCH_LON_RANGE,
-) -> pd.DataFrame:
-    """Download every listing matching the filters, with a boolean `furnished` column.
+class SearchLimitError(RuntimeError):
+    """The searches of a run passed MAX_SEARCH_REQUESTS."""
 
-    Listing cards don't say whether the apartment is furnished, so unless
-    `furnished_only` is set, a second search with the portal's furnished filter
-    is used to flag them.
+
+@dataclass
+class Found:
+    """What the search of one kind gave."""
+    # One row per listing that came as a card of its own, with the boolean `furnished` (None
+    # for a sale: the portal's filter does not hold there).
+    cards: pd.DataFrame
+    # The listings that came only inside a group of results: they are published, and nothing
+    # else is known of them, because a card in a group is not the one its listing has.
+    wrapped_ids: set[str]
+    declared: int  # the results the portal said there are
+    pages: int     # the search pages read
+    # An area that was split gave fewer listings than it declared, however few for the search.
+    hole: bool = False
+
+    @property
+    def seen_ids(self) -> set[str]:
+        return set(_ids(self.cards)) | self.wrapped_ids
+
+    @property
+    def short(self) -> bool:
+        return self.hole or _is_short(len(self.seen_ids), self.declared)
+
+
+@dataclass
+class _Results:
+    """The results of an area, or of several added up."""
+    first: dict[str, dict] = field(default_factory=dict)  # the cards of a first page, by id
+    cards: dict[str, dict] = field(default_factory=dict)  # those of the pages after it
+    wrapped: set[str] = field(default_factory=set)
+    declared: int = 0
+    pages: int = 0
+    hole: bool = False
+
+    @property
+    def ids(self) -> set[str]:
+        return self.first.keys() | self.cards.keys() | self.wrapped
+
+    @property
+    def short(self) -> bool:
+        return self.hole or _is_short(len(self.ids), self.declared)
+
+    def add(self, area: '_Results') -> None:
+        self.first |= area.first
+        self.cards |= area.cards
+        self.wrapped |= area.wrapped
+        self.declared += area.declared
+        self.pages += area.pages
+        self.hole |= area.hole
+
+
+def search_kind(
+    portal: PortalClient, kind: Kind, filters: str, lat_range: Range, lon_range: Range,
+    log_totals: bool = False,
+) -> Found:
+    """Download every listing of a kind that matches the filters.
+
+    A card does not say whether its listing is furnished, so for a rent a second search, with
+    the portal's furnished filter, tells which ones are. One that comes short or empty raises:
+    its missing listings would be stored as unfurnished.
     """
-    filters = (
-        f'_DisplayType_M_PriceRange_{min_price}CLP-{max_price}CLP'
-        f'_BEDROOMS_{min_bedrooms}-{max_bedrooms}'
+    results = _search(portal, kind.api_url, filters, lat_range, lon_range, log_totals)
+    furnished = None
+    if kind.furnished_search:
+        furnished = _search(
+            portal, kind.api_url, filters + FURNISHED_FILTER, lat_range, lon_range, log_totals
+        )
+        if not furnished.ids or furnished.short:
+            raise RuntimeError(
+                f'The furnished search came short: {len(furnished.ids)} listings where the '
+                f'portal declares {furnished.declared}'
+            )
+
+    # A card of a first page counts only where no other page gave its listing.
+    plain = results.first | results.cards
+    if not plain:
+        raise RuntimeError('The search gave no listing')
+    cards = pd.DataFrame(list(plain.values()), columns=['metadata', 'components', 'pictures'])
+    cards['furnished'] = [listing_id in furnished.ids if furnished else None for listing_id in plain]
+    return Found(
+        cards=cards,
+        wrapped_ids=results.wrapped - plain.keys(),
+        declared=results.declared,
+        pages=results.pages + (furnished.pages if furnished else 0),
+        hole=results.hole,
     )
-    with PortalClient() as portal:
-        if furnished_only:
-            listings = _search(portal, filters + FURNISHED_FILTER, lat_range, lon_range)
-            listings['furnished'] = True
+
+
+def _is_short(seen: int, declared: int) -> bool:
+    return seen < declared - _allowed(ALLOWED_SHORT, declared)
+
+
+def _allowed(allowance: tuple[int, float], total: int) -> float:
+    least, share = allowance
+    return max(least, share * total)
+
+
+def _search(
+    portal: PortalClient, api_url: str, filters: str, lat: Range, lon: Range, log_totals: bool,
+) -> _Results:
+    """Read every result of an area, in two halves when it holds too many."""
+    address = f'{filters}_item*location_lat:{lat[0]}*{lat[1]},lon:{lon[0]}*{lon[1]}'
+    area, whole = _read_area(portal, api_url, address, log_totals)
+    if whole:
+        logger.info(
+            'Area lat %.6f to %.6f, lon %.6f to %.6f: %d declared, %d listings; only on its '
+            'first page: %d plain, %d wrapped',
+            *lat, *lon, area.declared, len(area.ids), len(area.first.keys() - area.cards.keys()),
+            len(area.wrapped - area.first.keys() - area.cards.keys()),
+        )
+        return area
+    if max(abs(lat[1] - lat[0]), abs(lon[1] - lon[0])) < MIN_AREA_SIDE:
+        raise RuntimeError(
+            f'{area.declared} results in an area about a metre wide: '
+            'the portal is not applying the area of the search'
+        )
+    logger.info('%d results in the area, splitting it', area.declared)
+    found = _Results(pages=area.pages)
+    for half_lat, half_lon in _split(lat, lon):
+        found.add(_search(portal, api_url, filters, half_lat, half_lon, log_totals))
+    # A half that wrongly answers with no result takes as much from what the halves declare as
+    # from what they give, and only the figure of their area tells. It is judged here, at each
+    # split: a small area could be lost within what the whole search may miss.
+    found.declared = max(found.declared, area.declared)
+    if _is_short(len(found.ids), area.declared):
+        logger.warning('The halves of an area of %d gave %d', area.declared, len(found.ids))
+        found.hole = True
+    return found
+
+
+def _read_area(
+    portal: PortalClient, api_url: str, filters: str, log_totals: bool
+) -> tuple[_Results, bool]:
+    """The results of one area, and whether it was read whole; False when it holds too many.
+
+    The first page, the one without a start, puts some results inside groups and leaves others
+    out, so the area is read again from its second result on: those pages hold every result as
+    a card of its own. Only the first result of the area is on no page with a start.
+
+    The figure a page declares moves from one page to the next (1,907 and 2,009 in one run). So
+    the largest one seen says how far to read and whether the area has to be split, and a full
+    page is followed by the next whatever the figure. A page past the last result comes back
+    empty, not as an error.
+    """
+    area = _Results()
+    start = None
+    while True:
+        data = _get_page(portal, api_url, filters, start)
+        area.pages += 1
+        total = _total(data)
+        area.declared = max(area.declared, total)
+        cards, wrapped = _cards(data)
+        area.wrapped |= wrapped
+        if start is None:
+            area.first = cards
         else:
-            listings = _search(portal, filters, lat_range, lon_range)
-            furnished = _search(portal, filters + FURNISHED_FILTER, lat_range, lon_range)
-            listings['furnished'] = _ids(listings).isin(_ids(furnished))
+            area.cards |= cards
+        if log_totals:
+            logger.info(
+                'From result %d: %d declared, %d plain, %d wrapped', start or 1, total,
+                len(cards), len(wrapped),
+            )
 
-    logger.info('Fetched %d listings (%d furnished)', len(listings), listings['furnished'].sum())
-    return listings
-
-
-def _search(portal: PortalClient, filters: str, lat_range: Range, lon_range: Range) -> pd.DataFrame:
-    """Fetch every result of a search, splitting the area in half while it's too large."""
-    results = []
-    pending = [(lat_range, lon_range)]
-    while pending:
-        lat, lon = pending.pop()
-        area_filters = f'{filters}_item*location_lat:{lat[0]}*{lat[1]},lon:{lon[0]}*{lon[1]}'
-
-        # The first page often declares fewer results than the later ones, which are right (it
-        # said 1,922 where there were 2,008, and 194 where there were 206). So the largest
-        # figure seen says how far to read, and whether the area has to be split after all;
-        # and a full page is followed by the next whatever the figure, or 103 results declared
-        # as 99 would end at 100. A page past the last result comes back empty, not as an error.
-        cards, total, start = [], 1, 1
-        while start <= total <= MAX_RESULTS_PER_SEARCH:
-            data = _get_page(portal, area_filters, start)
-            total = max(total, data['melidata_track']['event_data']['total'])
-            if len(data['results']) >= PAGE_SIZE:
-                total = max(total, min(start + PAGE_SIZE, MAX_RESULTS_PER_SEARCH))
-            cards += _cards(data)
-            start += PAGE_SIZE
-        if total > MAX_RESULTS_PER_SEARCH:
-            if max(abs(lat[1] - lat[0]), abs(lon[1] - lon[0])) < MIN_AREA_SIDE:
-                raise RuntimeError(
-                    f'{total} results in an area about a metre wide: '
-                    'the portal is not applying the area of the search'
-                )
-            logger.info('%d results in area, splitting it', total)
-            pending += _split(lat, lon)
-            continue
-
-        results += cards
-        logger.info('Fetched %d listings so far', len(results))
-
-    if not results:
-        return pd.DataFrame(columns=['metadata', 'components'])
-    df = pd.DataFrame(results)
-    # Listings on the border between two areas can show up twice.
-    return df[~_ids(df).duplicated()].reset_index(drop=True)
+        start = 2 if start is None else start + PAGE_SIZE
+        full = len(data['results']) >= PAGE_SIZE
+        if area.declared > SPLIT_ABOVE or (full and start > SPLIT_ABOVE):
+            return area, False
+        if start > area.declared and not full:
+            return area, True
 
 
-def _get_page(portal: PortalClient, filters: str, start: int) -> dict:
-    page = '' if start == 1 else f'_Desde_{start}'
+def _get_page(portal: PortalClient, api_url: str, filters: str, start: int | None) -> dict:
+    page = '' if start is None else f'_Desde_{start}'
+    # Before the request, not after it: an address that fails raises an error of its own.
+    if portal.attempts >= MAX_SEARCH_REQUESTS:
+        raise SearchLimitError(
+            f'{portal.attempts} requests for the searches of this run, of the '
+            f'{MAX_SEARCH_REQUESTS} allowed'
+        )
     time.sleep(1)  # be polite to the API
     return portal.get(
-        API_URL + page + filters, _read_search, headers=SEARCH_HEADERS, attempts=SEARCH_ATTEMPTS
+        api_url + page + filters, lambda response: _read_search(response, start),
+        headers=SEARCH_HEADERS, attempts=SEARCH_ATTEMPTS,
     )
 
 
-def _read_search(response: Response) -> dict:
-    """The search results in an answer of the API; ValueError when it holds something else."""
+def _read_search(response: Response, start: int | None) -> dict:
+    """The search results in an answer of the API; ValueError when it holds something else.
+
+    Also when it holds fewer results than its own total leaves from `start` on: listings would
+    be missing from the search, and few enough to pass for the ones it may miss. A first page
+    (no start) does leave results out.
+    """
     try:
         data = response.json()
     except ValueError:
         raise ValueError('not JSON') from None
     if not isinstance(data, dict) or 'results' not in data:
         raise ValueError('JSON without search results')
+    try:
+        total = _total(data)
+    except (KeyError, TypeError):
+        raise ValueError('search results without their total') from None
+    if start is not None:
+        expected = min(PAGE_SIZE, total - start + 1)
+        if len(data['results']) < expected - _allowed(ALLOWED_SHORT, total):
+            raise ValueError(f'{len(data["results"])} results of the {expected} due')
     return data
 
 
-def _cards(data: dict) -> list[dict]:
-    return [item['polycard'] for item in data['results'] if 'polycard' in item]
+def _total(data: dict) -> int:
+    """How many results a search page says its search has."""
+    return data['melidata_track']['event_data']['total']
+
+
+def _cards(data: dict) -> tuple[dict[str, dict], set[str]]:
+    """The cards of a search page by listing id, and the ids of those inside a group of results.
+
+    A card in a group differs from the one its listing has by itself, in the title and the
+    address among others: its listing is published, and that is all it says.
+    """
+    plain, wrapped = {}, set()
+    for result in data['results']:
+        if 'polycard' in result:
+            plain[result['polycard']['metadata']['id']] = result['polycard']
+        for inner in result.get('items') or []:
+            if 'polycard' in inner:
+                wrapped.add(inner['polycard']['metadata']['id'])
+    return plain, wrapped
 
 
 def _ids(df: pd.DataFrame) -> pd.Series:
@@ -207,13 +357,17 @@ def _split(lat: Range, lon: Range) -> list[tuple[Range, Range]]:
     return [(lat, (lon[0], mid)), (lat, (mid, lon[1]))]
 
 
-def clean_listings(raw: pd.DataFrame) -> pd.DataFrame:
-    """Flatten the API payload into one row per listing, plus a content hash."""
+def clean_listings(raw: pd.DataFrame, kind: Kind) -> pd.DataFrame:
+    """Flatten the cards of a search into one row per listing, plus a content hash.
+
+    The kind and the cover come after the hash: neither is content.
+    """
     df = pd.DataFrame(index=raw.index)
 
     metadata = raw['metadata']
     df['id'] = metadata.str['id']
-    df['furnished'] = raw['furnished'].astype(bool)
+    # None for a sale: as a bool it would say that none is furnished.
+    df['furnished'] = raw['furnished'].astype(bool if kind.furnished_search else object)
     df['url'] = 'https://' + metadata.str['url']
     df['lat'] = metadata.str['latitude'].astype('float64')
     df['lon'] = metadata.str['longitude'].astype('float64')
@@ -245,7 +399,27 @@ def clean_listings(raw: pd.DataFrame) -> pd.DataFrame:
 
     df = df[CONTENT_COLUMNS].drop_duplicates('id', keep='last')
     df['hash'] = df.apply(lambda row: _hash('|'.join(map(str, row))), axis=1)
+    df['operation'] = kind.operation
+    df['property_type'] = kind.property_type
+    df['cover_id'] = raw['pictures'].map(_cover_id)
     return df
+
+
+def _cover_id(pictures: object) -> str | None:
+    """The id of a card's first picture; None when it has none the app could ask for."""
+    try:
+        picture_id = str(pictures['pictures'][0]['id'])
+    except (TypeError, KeyError, IndexError):
+        return None
+    return picture_id if PICTURE_ID_PATTERN.fullmatch(picture_id) else None
+
+
+def check_rectangle(listings: pd.DataFrame, lat_range: Range, lon_range: Range) -> None:
+    """Raise when too many listings lie outside the searched area: the portal did not apply it."""
+    inside = listings['lat'].between(*lat_range) & listings['lon'].between(*lon_range)
+    outside = int((~inside).sum())
+    if outside > _allowed(ALLOWED_OUTSIDE, len(listings)):
+        raise RuntimeError(f'{outside} of {len(listings)} listings lie outside the searched area')
 
 
 def parse_attributes(attributes: list[str]) -> dict:
@@ -255,12 +429,13 @@ def parse_attributes(attributes: list[str]) -> dict:
         {'bedrooms': 2, 'bathrooms': 2, 'useful_area_m2': 70.0, 'total_area_m2': None}
 
     Unrecognized attributes are kept only in the raw `attributes` column.
-    For ranges ("1 a 2 dormitorios") the first number is used.
+    For ranges ("1 a 2 dormitorios") the first number is used, and a studio has no bedroom
+    ("Estudio a 2 dormitorios", on the card of a project).
     """
     parsed = {'bedrooms': None, 'bathrooms': None, 'useful_area_m2': None, 'total_area_m2': None}
     for attribute in attributes:
         text = attribute.lower()
-        if 'monoambiente' in text:
+        if 'monoambiente' in text or text.startswith('estudio'):
             parsed['bedrooms'] = 0
             continue
 
@@ -377,7 +552,7 @@ def parse_common_expenses(page: str) -> int | None:
 
     The specification says it when the page has one, and the line under the price otherwise.
     The figure is returned as stated, also when it cannot be right ("100 CLP"): the view
-    listings_v decides which ones count. None when the page states none, when it states one
+    all_listings_v decides which ones count. None when the page states none, when it states one
     in another currency, and when the figure does not fit the column.
     """
     stated = FEE_SPECIFICATION_PATTERN.search(page)
@@ -390,10 +565,6 @@ def parse_common_expenses(page: str) -> int | None:
         return None
     pesos = int(amount.group(1).replace('.', ''))
     return pesos if pesos <= MAX_INTEGER else None
-
-
-def picture_url(picture_id: str) -> str:
-    return f'https://http2.mlstatic.com/D_NQ_NP_2X_{picture_id}-F.webp'
 
 
 def _to_number(match: re.Match) -> float:

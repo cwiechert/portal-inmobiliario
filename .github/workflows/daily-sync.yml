@@ -3,11 +3,15 @@ name: Daily sync
 # Portal Inmobiliario answers GitHub's servers with a verification page instead of listings.
 # The job gets past it with a proxy, whose address is the repository secret PORTAL_PROXY_URL
 # (http://user:password@host:port), and with several attempts per URL: see
-# src/portal_inmobiliario/portal_client.py. Without the secret the requests go out directly
-# and the run fails at the first search page.
+# src/portal_inmobiliario/portal_client.py. Without the secret the requests go out directly,
+# every kind of listing fails at its first search page and the run ends red.
 on:
   schedule:
     - cron: "7 9 * * *"
+    # A net for the mornings on which the first does not start: a scheduled run leaves out the
+    # kinds already searched that day, and ends at once when none is left. A run started by hand
+    # ("Run workflow", or "Re-run" of one that failed) searches them all.
+    - cron: "7 12 * * *"
   workflow_dispatch:
 
 concurrency:

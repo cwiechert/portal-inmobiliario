@@ -3,9 +3,10 @@
     python scripts/verify_db.py                  read-only: the checks V1 to V7, how long the
                                                  app's first request takes, and a report per
                                                  kind (listed, pages read, newest writes)
-    python scripts/verify_db.py --write-checks   also V8: per-user writes inside a transaction
-                                                 that is always rolled back (needs the real
-                                                 user to exist)
+    python scripts/verify_db.py --write-checks   also V8, per-user writes (needs the real user
+                                                 to exist), and V9, the insert of a pipeline
+                                                 that names no kind; each inside a transaction
+                                                 that is always rolled back
 
 Prints PASS, FAIL or SKIP per check and INFO for the report, and exits with 1 if any check fails.
 """
@@ -22,10 +23,10 @@ from datetime import datetime
 
 import requests
 from dotenv import dotenv_values, load_dotenv
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Connection, Engine, insert, text
 from sqlalchemy.exc import DBAPIError
 
-from portal_inmobiliario.database import get_engine
+from portal_inmobiliario.database import DATA_COLUMNS, get_engine, properties
 from portal_inmobiliario.paths import ENV_FILE, WEB_ENV_FILE
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,7 @@ USER_STATE_TABLE = 'user_listing_state'
 PRIVILEGES = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']
 BUCKET = 'property-pictures'
 PERMISSION_DENIED = '42501'
+NOT_NULL_VIOLATION = '23502'
 REQUEST_TIMEOUT = 15
 TEST_USER_ID = '00000000-0000-0000-0000-000000000001'  # does not exist; only used as a JWT subject
 MODES = ('rent', 'sale')         # the app loads one operation at a time
@@ -568,6 +570,42 @@ def check_writes(engine: Engine) -> Check:
             transaction.rollback()
 
 
+def check_insert_without_a_kind(engine: Engine) -> Check:
+    """V9: whether a pipeline that names no kind can still insert. Rolled back.
+
+    The one from before the kinds can while the two columns have a default, and cannot once
+    migration 011 takes it away: it knows one kind, and would end every listing of the others.
+    """
+    listing = dict.fromkeys([*DATA_COLUMNS, 'inserted_at']) | {
+        'id': f'TEST-{uuid.uuid4()}', 'title': 'x', 'price': 1, 'currency': 'CLP', 'url': 'x',
+        'hash': 'x', 'inserted_at': datetime(2026, 1, 1),
+    }
+    with engine.connect() as conn:
+        transaction = conn.begin()
+        try:
+            defaults = conn.execute(text("""
+                select count(column_default) from information_schema.columns
+                where table_schema = 'public' and table_name = 'property_data'
+                  and column_name in ('operation', 'property_type')
+            """)).scalar_one()
+            try:
+                conn.execute(insert(properties).values(listing))
+                refused = False
+            except DBAPIError as e:
+                if getattr(e.orig, 'pgcode', None) != NOT_NULL_VIOLATION:
+                    raise
+                refused = True
+        finally:
+            transaction.rollback()
+
+    if (defaults, refused) == (2, False):
+        return 'PASS', 'the kind has a default (before migration 011): such an insert works'
+    if (defaults, refused) == (0, True):
+        return 'PASS', 'the kind has no default (after migration 011): such an insert is refused'
+    return 'FAIL', f'{defaults} of the 2 columns have a default, and the insert was ' + (
+        'refused' if refused else 'accepted')
+
+
 def run(name: str, check: Callable[[], Check]) -> bool:
     """Run one check, log its result, and return False only if it failed."""
     try:
@@ -599,7 +637,10 @@ def main() -> None:
         ('First request', lambda: check_first_request(engine)),
     ]
     if args.write_checks:
-        checks.append(('V8 writes', lambda: check_writes(engine)))
+        checks += [
+            ('V8 writes', lambda: check_writes(engine)),
+            ('V9 insert without a kind', lambda: check_insert_without_a_kind(engine)),
+        ]
     checks.append(('Kinds', lambda: report_kinds(engine)))
 
     results = [run(name, check) for name, check in checks]
