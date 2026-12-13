@@ -83,7 +83,7 @@ Words used below:
 - **Bundle**: what Vercel serves. "Pre-A" is today's (with milestones 12 and 13), then A (13.1),
   B (13.3), C (13.5).
 - **Job**: the scheduled GitHub workflow "Daily sync" (code of `main`, through the proxy,
-  120 minutes at most). No scheduled run has started so far (section 2.12).
+  120 minutes at most). Scheduled runs start 15 to 17 hours late (section 2.12).
 
 Measured on 2026-12-07 (probes in the scratchpad; every figure below comes from here). The
 counts of the database are of that morning, before the day's sync at 10:42, which left 2,411
@@ -947,7 +947,23 @@ from the PC and by `verify_db.py --write-checks`.
 
 ### 2.12 The schedule
 
-No scheduled run of the workflow has started. On 2026-12-07 the Actions page listed five runs
+**As seen on 2026-12-13** (the owner's Actions page, 13 runs): the schedule does start, 15 to 17
+hours late. Four runs carry its event, each set for 09:07 UTC (06:07 in Chile): they started on
+2026-12-09 at 21:00, 12-10 at 23:32, 12-11 at 23:23 and 12-12 at 22:06, Chile's time. All ended
+green, so there is one search a day and the morning has the listings of the night before. GitHub
+documents delays but gives no figure; others report 8 to 14 hours on new repositories, and that
+another minute changed nothing (its community discussion 201738, without an answer of its staff).
+So decision 10 is (a), and (b) only if the owner wants a fixed hour.
+
+What it means for the net of 13.2: as late as the first, the second (12:07 UTC) starts between
+about 00:00 and 02:30 of the next day, which counts as that day's search, and the first then
+finds it done. One search a day either way, but one that moves over midnight can leave 46 hours
+between two searches. The rule should look at the hours since the last search (eight) and not at
+the date: to change with the next push of the pipeline.
+
+The rest of this section is what was known on 2026-12-07.
+
+No scheduled run of the workflow had started. On 2026-12-07 the Actions page listed five runs
 of "Daily sync": the last three say "Manually run" (2026-12-05 at 13:25, 2026-12-06 at 09:37
 and 2026-12-07 at 10:42, the owner's), and the two before them fall in hours in which no
 schedule was due (the first one, set on 2026-12-04, was taken out three hours later, before
@@ -1045,7 +1061,7 @@ Rules for every step:
 **Step 0. Entry.** Milestones 12 and 13 are on `main` with the job's new hour (pushed on
 2026-12-07), `python scripts/migrate.py --status` shows 001 to 009 applied, `python
 scripts/verify_db.py` passes, and the job ended green on three mornings, however each was
-started (2.12: by hand it is started from `main`; no scheduled run has started, and whether
+started (2.12: by hand it is started from `main`; no scheduled run had started by then, and whether
 one does is decision 10, which is settled alongside and holds up no step). Three readings are
 taken there, each the
 baseline of a later step: the job's "reappeared" count (how often today's search misses a
@@ -1779,7 +1795,7 @@ Vercel serves the bundle only; no picture passes through it.
 | 17 | A row of 81 px grows on Windows, where a scrollbar leaves 228 px | The checks of 5.7 at that width | A shorter text |
 | 18 | A content security policy added later blocks the pictures | None is set today (`web/vercel.json`); the rule goes into the conventions | `img-src` names `http2.mlstatic.com` |
 | 19 | Through the proxy a page needs so many attempts that a normal morning reaches the stops of 2.8 | Step 0: the attempts per answer in three of the job's logs | The two constants of 2.8 are set from those logs before step 5 |
-| 20 | The scheduled job does not start (none has by 2026-12-07: five runs, none of them the schedule's, 2.12) | The mornings from 2026-12-08: `search_runs` has a row near 06:10 that the owner did not start, and the Actions page shows the event `schedule` | A start from outside GitHub (2.12, decision 10). Until it is settled the owner starts the run by hand, and no step waits for it |
+| 20 | The scheduled job starts 15 to 17 hours late, or not at all (seen to start on four days by 2026-12-13, 2.12) | The mornings from 2026-12-08: `search_runs` has a row near 06:10 that the owner did not start, and the Actions page shows the event `schedule` | A start from outside GitHub (2.12, decision 10). On a day without a run the owner starts it by hand, and no step waits for it |
 
 **What step 11 measures** (read-only, with the sales loaded): the percentiles 0.5, 1, 50, 99
 and 99.5 of `price_uf` and `price_uf_per_m2` per type (the outlier limits of 5.4) and of
@@ -1830,7 +1846,8 @@ came only wrapped; covers changed per day.
    (a) Keep all; decide with a month of figures. (b) A rule now: 30 days after a listing ended
    its row of `property_pages` is deleted, unless it carries a mark. Default: (a): at 100 MB
    of 500 nothing presses, and (b) deletes on a guess of the turnover.
-10. **The schedule that does not start** (2.12). (a) Three mornings at the new hour are
+10. **The schedule** (2.12: by 2026-12-13 it starts every night, 15 to 17 hours late, which leaves
+    (a) in force). As it was put on 2026-12-07: (a) Three mornings at the new hour are
     watched, the first on 2026-12-08 (five runs by 2026-12-07, none started by the
     schedule: 2.12). If none starts: (b) the start from outside GitHub, a `pg_cron`
     job in Supabase with a token for this repository's Actions, specified and approved on
