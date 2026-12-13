@@ -34,10 +34,11 @@ per-user table. Tables written by Python (`exchange_rates`, `schema_migrations`,
 | `008_common_expenses.sql` | `property_data.common_expenses_clp`, the building fees as the listing's page states them; `listings_v` again, with `common_expenses_clp` (only a fee from 2% to 50% of the rent), `total_clp` and `total_clp_per_m2` at the end |
 | `009_drop_postgis.sql` | Removes the PostGIS extension, which nothing used and which sat in schema `public`, open to the browser roles |
 | `010_kinds_and_pages.sql` | `property_data.operation` and `property_type` (a listing's kind; they default to `rent` and `apartment` until 011) and `cover_id` (the cover on the portal's picture server); signed-in users may read `listing_kinds` and `property_pages`; `listings_v` again, with the rent apartments only, proved equal to the view it replaces; `all_listings_v`, every kind, proved equal to it in the 39 columns they share |
+| `011_kinds_required.sql` | `operation` and `property_type` lose their default, so a pipeline from before the kinds cannot write any more; fills `cover_id` where only the stored picture tells the cover |
 
 ## Rollback
 
-Roll back in reverse order (010, 009, 008, 007, 006, 005, 004, 003, 002, 001) with the statements
+Roll back in reverse order (011, 010, 009, 008, 007, 006, 005, 004, 003, 002, 001) with the statements
 in the comment at the end of each file. After each one:
 
 ```sql
@@ -50,6 +51,8 @@ favorites and notes.
 Rolling back 008 loses the stored building fees, and the code that writes or reads them has to
 go first: the pipeline's, and the count of the 008 rule in `scripts/verify_db.py` (see the
 comment at the end of the file).
+
+Rolling back 011 is possible only while every stored listing is a rent of an apartment.
 
 Rolling back 010 loses the pages read (they can be read again), and what reads `all_listings_v`
 has to go first: the deployed web app back on the deployment before it, the Python that came

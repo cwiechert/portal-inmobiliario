@@ -7,7 +7,7 @@ plus a private web app to explore them on a map.
 
 ```
 ├── src/portal_inmobiliario/   Python code that is imported
-│   ├── scraper.py             search the portal and clean the listings
+│   ├── scraper.py             search the portal, one kind of listing at a time, and clean it
 │   ├── portal_client.py       requests to the portal: browser fingerprint, proxy, retries
 │   ├── kinds.py               the four kinds of listing: rent or sale, apartment or house
 │   ├── database.py            tables, connection, sync and price history
@@ -18,7 +18,7 @@ plus a private web app to explore them on a map.
 │   ├── awake.py               keeps the PC from going to sleep during a long command
 │   └── paths.py               folders of this repository used by the code
 ├── scripts/                   Python commands that are run
-│   ├── fetch_data.py          the full sync: scrape, rates, zoning blocks, pictures
+│   ├── fetch_data.py          the daily run: searches, sync, rates, zoning blocks, pages
 │   ├── import_geo_data.py     load the zoning blocks in data/geo/
 │   ├── migrate.py             apply the SQL migrations
 │   ├── verify_db.py           check what the browser roles can reach
@@ -47,11 +47,12 @@ pip install -r requirements.txt
 This installs the pinned dependencies and the project itself in editable mode, so
 `import portal_inmobiliario` works from scripts and notebooks and code changes need no reinstall.
 
-Then create a `.env` file in the repository root (it is ignored by git) with three values:
-`DATABASE_URL` (the Supabase session pooler connection string), `SUPABASE_URL` and
-`SUPABASE_SECRET_KEY`. In GitHub Actions the same three names are repository secrets.
+Then create a `.env` file in the repository root (it is ignored by git) with one value:
+`DATABASE_URL` (the Supabase session pooler connection string). In GitHub Actions the same name
+is a repository secret; `SUPABASE_URL` and `SUPABASE_SECRET_KEY`, which the pipeline used while
+it stored pictures, stay among the secrets until milestone 13.6.
 
-A fourth one, `PORTAL_PROXY_URL` (`http://user:password@host:port`), is the proxy of the
+A second one, `PORTAL_PROXY_URL` (`http://user:password@host:port`), is the proxy of the
 requests to the portal. GitHub Actions needs it as a repository secret, and takes it in every
 run. On a PC the requests go out directly and the value is not needed: it is used only when the
 command is started with `PORTAL_USE_PROXY=1`.
@@ -78,7 +79,7 @@ Run them from any folder; paths are resolved from the repository.
 
 | Command | What it does |
 |---|---|
-| `python scripts/fetch_data.py` | Full daily run: scrape, sync, exchange rates, zoning blocks, pictures |
+| `python scripts/fetch_data.py` | Full daily run: for each kind of listing that is loaded its search and its sync, then the exchange rates, the zoning blocks and the pages of the new listings. `--kinds` names the kinds (the first search of a kind is what loads it), `--max-pages N` sets how many pages it may ask for (100; 0: none), `--dry-run` searches, says what would change and writes nothing |
 | `python scripts/migrate.py --status` | List applied and pending SQL migrations |
 | `python scripts/migrate.py` | Apply the pending SQL migrations |
 | `python scripts/verify_db.py` | Check grants, policies and views (`--write-checks` adds the write tests) |
@@ -91,7 +92,8 @@ Run them from any folder; paths are resolved from the repository.
 Do not apply migrations while a pipeline run is in progress; a reading of pages is one too.
 
 The full run is also scheduled every morning in GitHub Actions
-(`.github/workflows/daily-sync.yml`). Portal Inmobiliario answers GitHub's servers with a
+(`.github/workflows/daily-sync.yml`), with a second hour as a net: a scheduled run leaves out
+the kinds that were already searched that day. Portal Inmobiliario answers GitHub's servers with a
 verification page instead of listings, so there the requests to the portal go through the
 proxy in `PORTAL_PROXY_URL`, and every URL gets several attempts
 (`src/portal_inmobiliario/portal_client.py`). Some home or office connections get that page

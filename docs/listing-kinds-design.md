@@ -41,6 +41,21 @@ every stored time is taken in Chile's zone by `clock.py`, wherever the computer 
 the check of 2.7 that stopped a PC set to another zone (2026-12-13, when the owner's PC was four
 hours ahead of Chile and the batch of step 3 would have stored those hours).
 
+Building 13.2 (2026-12-13) and the independent check of its code changed one rule and some
+details. The rule: a sync ends listings when its search gave nine in ten of the listed ones
+**that one of the kind's last two syncs saw**, not of all the listed ones (2.5). The listings
+that a short search leaves are listed too, so with the first rule a few short days in a row put
+the share out of reach for good: replayed on the runs of 2026-12-07 to 12-12, two were enough.
+The details: a search page that contradicts its own total is asked for again, the halves of a
+split area are judged against what it declared whole, and an empty furnished search fails its
+kind (2.3); the stop on requests is checked before each address (2.3, 2.8); a scheduled run
+leaves out the searched kinds also when its command names them, and one started again from the
+Actions page does not (2.7, 2.12); an error of the zoning blocks, the pages or the check of the
+rates is logged, the next step goes on, and the last lines of the log name all that failed
+(2.7); a dry run creates no table, names at most 50 of the listings that changed, and counts
+them all by the columns that differ (2.7); the line per kind also says how many versions were
+recorded (2.9); and `test_fetch_data.py` holds what the command does when a kind fails (2.11).
+
 ## 0. What is fixed, the words, the measurements
 
 Fixed by the owner: four kinds (rent and sale × apartment and house) with the rectangle and the
@@ -582,9 +597,15 @@ the address is still never logged.
   more and ended a run later. Risk 3 names what follows if those other days are many.
 - `_get_page(portal, url, filters, start)`: the address is `kind.api_url`; `SEARCH_HEADERS`,
   the pause of 1 s and the 12 attempts stay. The run counts the requests it sent (every
-  attempt: `portal.attempts`, 2.2) and raises after an address that takes the count past
+  attempt: `portal.attempts`, 2.2) and raises before the next address once the count reaches
   `MAX_SEARCH_REQUESTS = 500`: the kind being searched fails and no later kind is searched in
-  that run; what was synced before stays.
+  that run; what was synced before stays. (Checked after the address, as first written, an
+  address that failed all its attempts passed the limit without the stop.)
+- A page with a start is refused, and asked for again, when it holds fewer results than its own
+  total leaves from that start on, by more than the allowance of a short search (5, or 3% of
+  that total). It was never observed, but for the sales such a hole stays under the 3% of the
+  whole search: about a hundred published listings would be ended without a word. The first
+  page is not judged: it does leave results out.
 - `_search` keeps its rules (the largest total seen says how far to read, a full page is
   followed by the next, the metre-wide stop) with one limit moved: an area is split when its
   largest total passes `SPLIT_ABOVE = 1900`, or when its page at `_Desde_1802` comes full.
@@ -602,16 +623,20 @@ the address is still never logged.
   comes wrapped. Ids that came only wrapped and are not stored are counted in the log: at
   most one per area is expected.
 - The furnished search (`FURNISHED_FILTER`) runs for rents only, is read the same way and is
-  judged complete or short by the same rule, on its own totals. A listing is furnished when
-  its id was seen there, plain or wrapped. Today's paging loses results of this search too (5
-  of its results 2 to 101, section 0), which today's code would store as unfurnished on a run
-  that met such a first page (no stored version shows it so far). Short, it fails the kind
-  before anything is written: a short one would turn furnished listings into unfurnished
-  ones, and `furnished` is in the hash. For sales the portal's furnished filter does not hold
-  (482 declared and 108 cards on the first page; 52 declared and 60 cards), so there is none
-  and `furnished` is `NULL`.
+  judged complete or short by the same rule, on its own totals; one that gives nothing is
+  short. A listing is furnished when its id was seen there, plain or wrapped. Today's paging
+  loses results of this search too (5 of its results 2 to 101, section 0), which today's code
+  would store as unfurnished on a run that met such a first page (no stored version shows it so
+  far). Short, it fails the kind before anything is written: a short one would turn furnished
+  listings into unfurnished ones, and `furnished` is in the hash. For sales the portal's
+  furnished filter does not hold (482 declared and 108 cards on the first page; 52 declared and
+  60 cards), so there is none and `furnished` is `NULL`.
 - Complete or short. `seen` = distinct ids, plain and wrapped. `declared` = the sum over the
-  areas of the largest total each declared. The search is **short** when `seen < declared −
+  areas of the largest total each declared, and for an area that was split at least the total
+  it declared whole: a half that wrongly answers 0 takes as much from the sum as from `seen`.
+  For the same reason the search is short too when the halves of any split give fewer listings
+  than their area declared, by the same allowance: an area of 300 sales would fit in the 3% of
+  the whole search. The search is **short** when `seen < declared −
   max(5, 3% of declared)`. A total is not a steady figure (the first page of the rent
   apartments said 1,907 where the next said 2,009, 5% apart; section 0), which is why the rule
   takes each area's largest and can only say "about": the whole search of rent apartments
@@ -670,9 +695,13 @@ the address is still never logged.
    `cover_id = coalesce(<the card's>, cover_id)`.
 8. Ended: `delisted_at = run_at` where `operation` and `property_type` are the kind's,
    `delisted_at is null` and the id was not seen. Skipped when the search is short, or when
-   `seen < 0.9 ×` the listed rows of the kind, counted before the upsert as today
-   (`database.py:183-185`; today the limit is 0.5 of the whole table). Skipped means:
-   everything above is saved, nothing is ended, the run ends with exit 1.
+   `seen < 0.9 ×` the listed rows of the kind that one of its last two syncs saw (those with
+   one of the two newest `last_seen_at`, counted before the upsert; until 13.2 the limit is 0.5
+   of the listed rows of the whole table). Skipped means: everything above is saved, nothing is
+   ended, the run ends with exit 1. After a sync that ended its listings every listed row is of
+   the last one. After one that did not, the one before it still counts, so two bad searches in
+   a row do not make each other good. A search that is whole again after short ones ends what
+   they left, and a real fall of more than 10% waits two runs, which end with exit 1.
 9. `insert into listing_kinds (…, first_day = run_at::date) on conflict do nothing`.
 10. `record_history(conn)`, unchanged.
 
@@ -682,8 +711,9 @@ and a kind that fails (an exception rolls its transaction back) ends nothing.
 `move_kinds(conn, …)`, after every kind of the run (decision 4): a stored listing that came as a
 plain card of kind K, while the search of its stored kind ran in this run, was complete and did
 not see it, gets K's `operation` and `property_type`, `delisted_at = null` and
-`last_seen_at = run_at`. No version is written (the kind is not content). It is logged as a
-warning with both kinds, and the run ends with exit 1 that day.
+`last_seen_at = run_at`. No version is written (the kind is not content), and its price and the
+rest come with the next sync of K: a rent that became a sale is stored for that day as a sale at
+its rent. It is logged as a warning with both kinds, and the run ends with exit 1 that day.
 
 `record_search_run` is called once per run, in a transaction of its own, when at least one kind
 was synced. `search_runs` is unchanged: the rectangle is the same for the four.
@@ -805,22 +835,26 @@ work);
    to check: `clock.py` gives Chile's time wherever the computer is, no other module asks the
    computer for its own, and `test_clock.py` holds that.)
 3. Kinds: the argument, else `loaded_kinds`. A run started by a schedule
-   (`GITHUB_EVENT_NAME == 'schedule'`) leaves out the kinds already searched that day and ends
-   with exit 0 when none is left (2.12). One `PortalClient` for the searches.
+   (`GITHUB_EVENT_NAME == 'schedule'`, and `GITHUB_RUN_ATTEMPT` 1: "Re-run" keeps the event and
+   raises the attempt) leaves out the kinds already searched that day, the named ones too, and
+   ends with exit 0 when none is left (2.12). One `PortalClient` for the searches.
 4. For each kind: `search_kind`, `clean_listings`, `sync_properties` in a transaction. An
    exception is logged with the kind and the next kind goes on; the kind counts as failed. A
    short kind counts as failed too.
 5. `move_kinds`, `record_search_run`.
 6. Exchange rates and `assign_locations`, as today.
-7. `read_listing_pages(engine, kinds, max_pages, backlog=False, deadline=run start + 90
-   minutes)`. `max_pages` is `MAX_PAGES_PER_RUN` when the argument was not given (tested with
-   `is None`: 0 is a value) and `--max-pages 0` skips the step.
-8. `check_rates_fresh`, as today; then exit 1 if a kind failed or a listing changed kind.
+7. `read_listing_pages(engine, kinds, max_pages, backlog=False, deadline=run start + 90 minutes)`.
+   `max_pages` is `MAX_PAGES_PER_RUN` when the argument was not given, and `--max-pages 0`
+   skips the step.
+8. `check_rates_fresh`, as today. An error of it, of `assign_locations` or of the pages step (a
+   block) is logged and the next step goes on; then exit 1 if a kind or a step failed, or a
+   listing changed kind, all named in the last lines of the log.
 
-`--dry-run` does steps 1 to 4 with `log_totals`, and in step 4: first it lists, read-only, the
-stored ids whose hash differs from the scraped one with the columns that differ; then it runs
-the real statements of `sync_properties` and rolls the transaction back, logging the counts.
-It writes nothing and reads no page.
+`--dry-run` does steps 1 to 4 (it creates no table) with `log_totals`, and in step 4: first it
+lists, read-only, the stored ids whose hash differs from the scraped one with the columns that
+differ (50 of them by name, and all of them counted by those columns); then it runs the real
+statements of `sync_properties` and rolls the transaction back, logging the counts. It writes
+nothing and reads no page.
 
 `main()` runs inside `keep_awake()` (section 4), and so does the reader's command, so a PC
 left alone does not go to sleep in the middle of a search or a batch.
@@ -854,9 +888,10 @@ addresses, so a run may pass it by the attempts of one: 12 for a search page, 5 
 
 `logging`, never `print`. One line per kind after its sync: `rent-apartment: 2,009 declared,
 2,003 seen (0 only wrapped, 0 of them not stored), 33 search pages; 28 inserted, 12 updated,
-1,963 unchanged, 25 ended, 2 reappeared, 0 of another kind; 14 covers changed`, after one line
-per area read (2.3). The last line of the pages step (2.6). `PortalClient` already logs
-answers and attempts per browser; the MB are read on the proxy's dashboard.
+1,963 unchanged, 25 ended, 2 reappeared, 0 of another kind; 14 covers changed,
+40 versions recorded`, after one line per area read (2.3). The last line of the pages step (2.6).
+`PortalClient` already logs answers and attempts per browser; the MB are read on the proxy's
+dashboard.
 
 ### 2.10 Commands
 
@@ -894,8 +929,11 @@ name, 100 names), the gallery pattern. `test_database.py`: `DATA_COLUMNS` equal 
 names, and the statements of a whole sync, with the hash of one card pinned (13.1 already,
 because a wrong one writes a version of every listing). `test_clock.py` (13.1): Chile's time in
 summer and in winter, and no other module that
-asks the computer for its own. The statements of the sync have no test database: they are
-checked by the dry run, by the real run from the PC and by `verify_db.py --write-checks`.
+asks the computer for its own. `test_fetch_data.py`: a kind that fails and the ones after it,
+the stop on requests, a scheduled run that leaves out what was searched that day, a dry run that
+commits nothing, the exit codes. The statements of the sync have no test database: they are
+checked by `EXPLAIN` on the real schema while they are written, by the dry run, by the real run
+from the PC and by `verify_db.py --write-checks`.
 
 ### 2.12 The schedule
 
@@ -931,8 +969,8 @@ schedule is settled alongside (decision 10). What was done, and what is named:
   one, `7 12 * * *`. A run started by a schedule leaves out the kinds already searched that
   day (`max(last_seen_at)::date` of the kind is the run's date) and ends at once when none is
   left; so the second does nothing on a normal day and everything on a day the first never
-  started. A run started by hand always does what it is told. After a first run that started
-  and left kinds unsearched, the second searches those and reads pages again, with counters
+  started. A run started by hand always does what it is told, and so does one started again
+  from the Actions page. After a first run that started and left kinds unsearched, the second searches those and reads pages again, with counters
   of its own: the stops of 2.8 are a run's, not a day's (6.1). Unsearched are a kind whose
   search or sync raised (nothing of it was written, and the first run went on with the next
   kinds, 2.7) and, after the stop at `MAX_SEARCH_REQUESTS`, the kind it stopped on and every
