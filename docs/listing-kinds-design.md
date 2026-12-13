@@ -1009,7 +1009,8 @@ the dashboard is theirs to read.
 
 ### Milestone 13.1
 
-**Step 1. Migration 010** (database; from the working tree of the branch).
+**Step 1. Migration 010** (database; from the working tree of the branch). Applied on
+2026-12-13, and `verify_db.py` passed right after it.
 - After it: the job (old code) inserts with the two defaults and keeps storing covers; the app
   (pre-A) reads `listings_v`, proved equal.
 - Undo: the rollback block of 010. Until step 5 (from then the pipeline writes the columns);
