@@ -205,7 +205,7 @@ class FailuresTest(RunCase):
 
 
 class ScheduleTest(RunCase):
-    """The workflow has a second hour, for the mornings on which the first does not start."""
+    """The workflow has a second hour, for the days on which the first does not start."""
 
     def start(
         self, event: str, searched: list[Kind], named: list[Kind] | None = None, attempt: int = 1
@@ -215,9 +215,9 @@ class ScheduleTest(RunCase):
         fetch_data.searched_kinds.return_value = searched
         return self.run_it(named)
 
-    def test_a_scheduled_run_leaves_out_what_was_searched_that_day(self):
+    def test_a_scheduled_run_leaves_out_what_was_searched_in_the_hours_before(self):
         self.assertEqual(self.start('schedule', [RENT_APARTMENT]), 0)
-        fetch_data.searched_kinds.assert_called_once_with(self.conn, RUN_AT.date())
+        fetch_data.searched_kinds.assert_called_once_with(self.conn, RUN_AT - timedelta(hours=8))
         self.assertNotIn('sync rent-apartment', self.did)
         self.assertIn('sync rent-house', self.did)
 

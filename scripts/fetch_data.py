@@ -38,6 +38,9 @@ logger = logging.getLogger(__name__)
 MAX_PAGES_PER_RUN = 100
 # How long after its start a run goes on reading pages: the job on GitHub is cut at 120 minutes.
 PAGES_UNTIL = timedelta(minutes=90)
+# A scheduled run leaves out a kind searched this shortly before it. Hours and not the date:
+# GitHub starts the job up to 17 hours late, and the workflow's second hour falls past midnight.
+SEARCHED_LATELY = timedelta(hours=8)
 MAX_CHANGES_LISTED = 50  # the changed listings a dry run names one by one
 
 
@@ -81,7 +84,7 @@ def run(named: list[Kind] | None, max_pages: int, dry_run: bool) -> int:
 
     kinds = _kinds_to_search(engine, named, run_at)
     if not kinds:
-        logger.info('Every kind of this run was searched today already: nothing to do')
+        logger.info('Every kind of this run was searched a few hours ago: nothing to do')
         return 0
     synced, failed = _search_and_sync(engine, kinds, run_at, dry_run)
     if dry_run:
@@ -122,8 +125,8 @@ def _kinds_to_search(
 ) -> list[Kind]:
     """The kinds of this run: the named ones, or else the loaded ones.
 
-    A run that a schedule started leaves out those already searched that day: the workflow has
-    a second hour, for the mornings on which the first does not start. One that is started
+    A run that a schedule started leaves out those searched in the hours before it: the workflow
+    has a second hour, for the days on which the first does not start. One that is started
     again from the Actions page ("Re-run") is still a scheduled one for GitHub, but somebody
     asked for it: it does everything.
     """
@@ -133,7 +136,7 @@ def _kinds_to_search(
             raise SystemExit('No kind is loaded yet: name the ones to search with --kinds')
         by_schedule = os.getenv('GITHUB_EVENT_NAME') == 'schedule'
         if by_schedule and os.getenv('GITHUB_RUN_ATTEMPT', '1') == '1':
-            done = searched_kinds(conn, run_at.date())
+            done = searched_kinds(conn, run_at - SEARCHED_LATELY)
             kinds = [kind for kind in kinds if kind not in done]
     return kinds
 

@@ -91,9 +91,9 @@ Run them from any folder; paths are resolved from the repository.
 
 Do not apply migrations while a pipeline run is in progress; a reading of pages is one too.
 
-The full run is also scheduled every morning in GitHub Actions
+The full run is also scheduled once a day in GitHub Actions
 (`.github/workflows/daily-sync.yml`), with a second hour as a net: a scheduled run leaves out
-the kinds that were already searched that day. Portal Inmobiliario answers GitHub's servers with a
+the kinds that were searched in the eight hours before it. Portal Inmobiliario answers GitHub's servers with a
 verification page instead of listings, so there the requests to the portal go through the
 proxy in `PORTAL_PROXY_URL`, and every URL gets several attempts
 (`src/portal_inmobiliario/portal_client.py`). Some home or office connections get that page

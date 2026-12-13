@@ -3,13 +3,13 @@ import logging
 import os
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import datetime
 
 import pandas as pd
 from dotenv import load_dotenv
 from sqlalchemy import (
     BindParameter, Boolean, CheckConstraint, Column, ColumnElement, Connection, Date, DateTime,
-    Engine, Float, ForeignKey, Integer, MetaData, Numeric, Table, Text, all_, and_, any_, cast,
+    Engine, Float, ForeignKey, Integer, MetaData, Numeric, Table, Text, all_, and_, any_,
     create_engine, exists, func, literal, literal_column, select, text, update,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
@@ -415,12 +415,12 @@ def changed_content(conn: Connection, listings: pd.DataFrame) -> dict[str, list[
     }
 
 
-def searched_kinds(conn: Connection, day: date) -> list[Kind]:
-    """The kinds that were searched on `day`."""
+def searched_kinds(conn: Connection, since: datetime) -> list[Kind]:
+    """The kinds that were searched at `since` or later."""
     rows = conn.execute(
         select(properties.c.operation, properties.c.property_type)
         .group_by(properties.c.operation, properties.c.property_type)
-        .having(cast(func.max(properties.c.last_seen_at), Date) == day)
+        .having(func.max(properties.c.last_seen_at) >= since)
     )
     searched = {tuple(row) for row in rows}
     return [kind for kind in KINDS if (kind.operation, kind.property_type) in searched]

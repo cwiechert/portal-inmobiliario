@@ -419,13 +419,13 @@ class ChangedContentTest(unittest.TestCase):
 
 
 class SearchedKindsTest(unittest.TestCase):
-    def test_the_kinds_of_a_day_in_the_order_of_a_run(self):
+    def test_the_kinds_searched_since_then_in_the_order_of_a_run(self):
         conn = FakeConnection()
         conn.answers = (('SELECT property_data.operation', [('sale', 'house'), ('rent', 'house')]),)
-        self.assertEqual(searched_kinds(conn, date(2026, 12, 13)), [RENT_HOUSE, SALE_HOUSE])
+        self.assertEqual(searched_kinds(conn, datetime(2026, 12, 13, 14, 30)), [RENT_HOUSE, SALE_HOUSE])
         self.assertTrue(conn.sent[0].endswith(
             'GROUP BY property_data.operation, property_data.property_type HAVING '
-            "CAST(max(property_data.last_seen_at) AS DATE) = '2026-12-13'"
+            "max(property_data.last_seen_at) >= '2026-12-13 14:30:00'"
         ))
 
 

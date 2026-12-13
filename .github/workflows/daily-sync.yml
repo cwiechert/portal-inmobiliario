@@ -7,9 +7,10 @@ name: Daily sync
 # every kind of listing fails at its first search page and the run ends red.
 on:
   schedule:
+    # 06:07 in Chile's summer time. GitHub starts it late: 15 to 17 hours in December 2026.
     - cron: "7 9 * * *"
-    # A net for the mornings on which the first does not start: a scheduled run leaves out the
-    # kinds already searched that day, and ends at once when none is left. A run started by hand
+    # A net for the days on which the first does not start: a scheduled run leaves out the kinds
+    # searched in the eight hours before it, and ends at once when none is left. A run started by hand
     # ("Run workflow", or "Re-run" of one that failed) searches them all.
     - cron: "7 12 * * *"
   workflow_dispatch:
