@@ -1,8 +1,9 @@
 # SQL migrations
 
 Objects the web app needs and the pipeline does not write: grants, RLS policies, views and the
-per-user table. Tables written by Python (`exchange_rates`, `schema_migrations`, `geo_locations`
-and the three `property_*` tables) are defined in `src/portal_inmobiliario/database.py`, not here.
+per-user table. Tables written by Python (`exchange_rates`, `schema_migrations`, `geo_locations`,
+`search_runs`, `listing_kinds` and the four `property_*` tables) are defined in
+`src/portal_inmobiliario/database.py`, not here.
 
 ## Rules
 
@@ -10,10 +11,14 @@ and the three `property_*` tables) are defined in `src/portal_inmobiliario/datab
   one. `python scripts/migrate.py --status` warns when an applied file changed.
 - Apply with `python scripts/migrate.py`, then check with `python scripts/verify_db.py`.
 - Do not run `scripts/migrate.py` while a pipeline run is in progress: the "Daily sync" workflow
-  (scheduled or started by hand) or a local `python scripts/fetch_data.py`. DDL waits at most
+  (scheduled or started by hand), a local `python scripts/fetch_data.py`, or a reading of pages
+  (`python -m portal_inmobiliario.listing_details`). DDL waits at most
   half a second for a lock and then fails cleanly, so run it again later. That timeout protects
   the migration; the rule is what protects the pipeline run.
-- A view change is a new migration with `drop view`, `create view` and the grants from 004 again.
+- A view change is a new migration that creates the view under another name, compares it with
+  the one in use (`except all` both ways on the columns they share; a difference raises, and the
+  file is rolled back), and only then `drop view`, `alter view ... rename to` and the grants from
+  004 again. 010 is the example.
 
 ## Files
 
@@ -28,11 +33,12 @@ and the three `property_*` tables) are defined in `src/portal_inmobiliario/datab
 | `007_search_runs.sql` | Signed-in users may read `search_runs`, the rectangle each pipeline run searched |
 | `008_common_expenses.sql` | `property_data.common_expenses_clp`, the building fees as the listing's page states them; `listings_v` again, with `common_expenses_clp` (only a fee from 2% to 50% of the rent), `total_clp` and `total_clp_per_m2` at the end |
 | `009_drop_postgis.sql` | Removes the PostGIS extension, which nothing used and which sat in schema `public`, open to the browser roles |
+| `010_kinds_and_pages.sql` | `property_data.operation` and `property_type` (a listing's kind; they default to `rent` and `apartment` until 011) and `cover_id` (the cover on the portal's picture server); signed-in users may read `listing_kinds` and `property_pages`; `listings_v` again, with the rent apartments only, proved equal to the view it replaces; `all_listings_v`, every kind, proved equal to it in the 39 columns they share |
 
 ## Rollback
 
-Roll back in reverse order (009, 008, 007, 006, 005, 004, 003, 002, 001) with the statements in the
-comment at the end of each file. After each one:
+Roll back in reverse order (010, 009, 008, 007, 006, 005, 004, 003, 002, 001) with the statements
+in the comment at the end of each file. After each one:
 
 ```sql
 delete from public.schema_migrations where version = 'NNN';
@@ -44,6 +50,11 @@ favorites and notes.
 Rolling back 008 loses the stored building fees, and the code that writes or reads them has to
 go first: the pipeline's, and the count of the 008 rule in `scripts/verify_db.py` (see the
 comment at the end of the file).
+
+Rolling back 010 loses the pages read (they can be read again), and what reads `all_listings_v`
+has to go first: the deployed web app back on the deployment before it, the Python that came
+with it reverted, and `scripts/verify_db.py` as it was before the file. It is possible only
+until the pipeline writes the three columns (see the comment at the end of the file).
 
 Dropping `exchange_rates` takes three steps, in this order:
 

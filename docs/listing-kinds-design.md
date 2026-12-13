@@ -30,6 +30,17 @@ goes (5.1, 5.7); and a change of mode no longer ends a zone being drawn (5.2). T
 changes bundle C (13.5) alone. It was read against the code by the assistant and by no
 further independent check: step 12 asks for one before C is written.
 
+The build of 13.1 and the reviews of its code (2026-12-07 and 2026-12-13) changed this text
+where they found it short or wrong, each change confirmed against the code or a measurement:
+the second proof of 010 also asks for the row of each stored kind (1.3); what 012's proof has
+to compare besides (1.5); what `verify_db.py` counts, and on which snapshot (1.6); a proxy of
+the system is never taken (2.2); how a gallery is read, and which page is a listing's (2.4);
+the cap of a page's specifications, 100 where it was 60, and what becomes of a block (2.6); how
+steps 1 to 3 are run (section 3); the size of a row of `property_pages` (6.3); and the clock:
+every stored time is taken in Chile's zone by `clock.py`, wherever the computer is, in place of
+the check of 2.7 that stopped a PC set to another zone (2026-12-13, when the owner's PC was four
+hours ahead of Chile and the batch of step 3 would have stored those hours).
+
 ## 0. What is fixed, the words, the measurements
 
 Fixed by the owner: four kinds (rent and sale × apartment and house) with the rectangle and the
@@ -74,7 +85,8 @@ rows, 1,999 of them listed: they move every day, and each step reads its own.
 | Ids shared between two searches | none in 640 cards; all 640 inside the rectangle, all with a cover id |
 | A page | 124 to 222 KB gzip (188 KB used for sums, above the 157 KB the three weighed pages average); 2.34 s a page direct from the PC (2,001 pages in 78 minutes, 2,000 answers in 2,031 attempts) |
 | The job on GitHub, through the proxy (its three runs there since the proxy, all started by hand: 2026-12-05, 06 and 07; one kind) | The workflow's own steps (checkout, Python, `pip install`): 27 to 40 s, a run's duration on the Actions page less the time from the script's start to its last stored picture. From the script's start to the first page (about 30 search pages, the sync, the rates, the zoning blocks): 90, 85 and 228 s; on the last no rate of either currency was stored (102 s if the source answers none of three attempts of 15 s for each), and only the log tells the rest apart. A page with its cover's download and upload: 2.46, 2.65 and 2.82 s (6, 25 and 65 listings; no gap over 10 s) |
-| Galleries | 11 to 41 pictures; no publication date on four pages of projects |
+| Galleries | 9 to 41 pictures (the 9 on a project's page, read by the build of 13.1); no publication date on four pages of projects |
+| Specifications a page states | 44 and 45 names on the two rent apartments counted by the build of 13.1, 4 on a project's page; the longest name 29 characters, the longest text 19. Every pair the pattern of 2.6 found on those pages is a specification. No page of a house or of a sale was counted |
 | Picture server (`http2.mlstatic.com`) | `D_NQ_NP_<id>-V.webp` 320 px wide, 3.5 to 26 KB; `D_NQ_NP_2X_<id>-O.webp` up to 1000 px wide, 50 to 154 KB; covers of 12 ended listings still answer. In a browser, from a page of another site and without a referrer, six pictures of six loaded (status 200, `access-control-allow-origin: *`, no `cross-origin-resource-policy`). A picture that does not exist is redirected (302) to the portal's own "not available" drawing, a square GIF of the size asked for (320 px, 4,922 B; 1000 px, 18,538 B) |
 | New rent apartments a day | 25 to 78. Turnover of sales: not known |
 | Database | 31 MB; a listing about 980 B, a history version about 540 B, a row of the view about 1,030 B of JSON |
@@ -307,7 +319,9 @@ cross join lateral (
 
 -- 6. Proof: for the rows that exist, the 39 columns the two views share are equal (the 40 of
 --    listings_v without cover_path), and a cover is missing in one exactly where it is missing
---    in the other. Any difference raises, and the file is rolled back.
+--    in the other. Any difference raises, and the file is rolled back. So does a stored listing
+--    whose kind has no row in listing_kinds: no stored listing is dated by its first day yet,
+--    so the comparison alone would pass without the row of step 2.
 do $$
 declare
   shared text;
@@ -326,6 +340,11 @@ begin
      or exists (select 1 from public.listings_v l join public.all_listings_v a using (id)
                  where (l.cover_path is null) <> (a.cover_id is null))
   then raise exception 'a row or a cover is in one view only'; end if;
+  if exists (select 1 from public.property_data p
+              where not exists (select 1 from public.listing_kinds k
+                                 where k.operation = p.operation
+                                   and k.property_type = p.property_type))
+  then raise exception 'a stored listing has no row in listing_kinds'; end if;
 end $$;
 
 revoke all on table public.all_listings_v from public, anon, authenticated;
@@ -339,6 +358,24 @@ of `listing_kinds`, an empty `property_pages`), gives the 44 columns. Its 39 sha
 equal `listings_v` for all 2,346 rows (`except all` both ways), a cover is missing in one
 exactly where it is missing in the other, 4 rows are projects, and the first 1,000 listed rows
 take 41 ms where the view of 008 takes 66 ms.
+
+The file itself was read the same way once it was written (2,411 rows that afternoon): the
+server's parser takes each of its 22 statements, the statement of `listings_v_next` is 008's
+character for character with the one line added, and both proofs end without raising. Each
+raises on a wrong variant: a row left out, every row stored as a sale, a first day before
+every listing, a cover on every row, no row in `listing_kinds`, a row of another kind. The
+last condition of the second proof is there for those two: no stored listing is dated by its
+first day yet (2,390 have a published date, 21 none), so the comparison alone passes without
+the row of step 2, and the reader of 2.6 would then find no kind to read.
+
+How long the file holds the tables: it takes `property_data` exclusively at its first
+statement and `listings_v` at the drop, about 0.4 s later, and its two proofs take about 1.2 s
+on the server (their queries were timed; the rest follows from the lock rules and was not
+reproduced, which would take the DDL). A request of the app for `listings_v` that arrives in
+that 0.4 s holds the view and waits for the table, and `migrate.py` then gives up at its lock
+timeout of 500 ms (`migrate.py:27`), below the server's deadlock timeout of 1 s. Nothing of
+the file is applied and the request is answered by the old view; the same command is run
+again. Step 1 is run with the app closed for that reason.
 
 "Rolled back" covers the file only. `migrate.py` makes the two tables before the file and
 outside its transaction (`migrate.py:67`), so after a failed 010 they stay: empty and closed
@@ -398,7 +435,12 @@ of another kind exists): `set default` on both.
 
 `012_stored_pictures_unread.sql`: `all_listings_v` again with `p.cover_id` and without the
 join to `property_pictures` (new name; the proof is the `do` block of 010's step 4 with the
-two names of this view, so on all 44 columns; drop, rename, grants); `drop view
+two names of this view, so on all 44 columns, and two comparisons more, because its statement
+is new text where 010's was 008's own: `except all` goes by position and by value, so it does
+not see a column renamed, one of another type with the same figures, or a numeric of another
+scale, which is another text for the app. So 012's block also compares the columns of the two
+views in the catalog, name and `format_type` by position, and the rows as
+`to_json(row)::text`; drop, rename, grants); `drop view
 public.listings_v`; `drop policy "authenticated can sign property pictures" on
 storage.objects` (made by 005); revoke `authenticated`'s grant on `property_pictures` and drop
 its two policies (made by 004). From 012 on a bundle from before A cannot load (a reload
@@ -429,15 +471,27 @@ and it is dropped again by hand.
   - **With 010.** `TABLES` and `READ_ONLY_TABLES` get `listing_kinds` and `property_pages`,
     and `VIEWS` gets `all_listings_v` (`:29-38`). V5 reads `all_listings_v` where it reads
     `listings_v` (`:204-233`): its rows are those of `property_data` (`:241`), the fee rule
-    holds for rents and `total_clp = price_clp` for sales, and `listings_v` has exactly the
-    rent apartments; its comment names `--without-fee`. V6, as a signed-in user
+    holds for rents and `total_clp = price_clp` for sales, `listings_v` has exactly the
+    rent apartments, and every stored kind has its row in `listing_kinds` (the sync of 2.5
+    writes it in the transaction of the kind's first listings, so this holds at every
+    commit); its comment names `--without-fee`. V6, as a signed-in user
     (`:285-289`): the rows of
     `all_listings_v` are those of `property_data`, and the rows of `listings_v` are its rent
     apartments; both views are refused to `anon` (`:276`) and empty for an anonymous session
     (`:296`). New in V6: a signed-in user gets the owner's figures for `count(cover_id)`,
     `count(page_read_at)` and the rows whose `listed_date_source` is not `unknown`. The view
     is `security_invoker`, so a policy missing on `listing_kinds` or `property_pages` leaves
-    the number of rows equal and those columns empty, which a count of rows does not see. V7
+    the number of rows equal and those columns empty, which a count of rows does not see.
+    The rows of the two tables themselves are counted the same way, because on the day of
+    step 1 no listing has such a column filled by them (no page is read, no date is a first
+    day), and an anonymous session must see none of their rows. `listing_kinds` has its row
+    from step 1 on; `property_pages` has none until step 3, and a table without a row counts
+    the same for everybody, so its policy is proved only from its first page on: step 3 runs
+    the script between its 20 pages and the rest. The owner's readings and the
+    signed-in user's are made in one transaction on one snapshot (`repeatable read`): in two
+    transactions, 4.7 s apart as first written, every page a batch commits in between reads
+    as a row that only one of the two sees, and the script is what the owner runs during a
+    batch. V7
     asks REST for both views (`:324`). A timing as `authenticated` of the first request of
     each mode with its count (`statement_timeout '8s'`). It prints,
     per kind: listed, newest `last_seen_at`, pages read, gone, failed, waiting, left alone;
@@ -488,12 +542,15 @@ first search, and the first search of a kind is only ever started by naming it, 
 
 `PortalClient.__init__` takes `PORTAL_PROXY_URL` only when `GITHUB_ACTIONS == 'true'` (GitHub
 sets it in every run) or `PORTAL_USE_PROXY == '1'`. Anywhere else the requests go out directly,
-whatever `.env` holds, and the log line says so. This replaces the rule "start a local command
+also with the address in `.env`, and the log line says so (the switch is read once `.env` is
+loaded, so it is not written there). This replaces the rule "start a local command
 with `PORTAL_PROXY_URL=`", which depends on the shell (in PowerShell an empty value removes the
 variable and `.env` supplies the proxy again). One thing is added: a read-only
 property `attempts`, the count the client already keeps and logs (`:59, :94`), which the two
-stops on requests read (2.3, 2.6). Nothing else changes in the file; the address is still
-never logged.
+stops on requests read (2.3, 2.6). And the session is opened with `trust_env=False`: curl
+reads `HTTPS_PROXY` and `ALL_PROXY` by itself, so on a PC that has one of them the requests
+would go through that proxy while the log says "directly". Nothing else changes in the file;
+the address is still never logged.
 
 ### 2.3 `scraper.py`: the search (13.2)
 
@@ -583,10 +640,16 @@ never logged.
 - A house: its card gives "362 m² útiles" (`useful_area_m2`); "… totales" goes to
   `total_area_m2` as today. Nothing else is parsed for a house: its land is shown from the
   page's specifications, as stated (section 5.3).
-- `GALLERY_ID_PATTERN` takes `ML[A-Z]` where it takes `MLC` (one cover of 640 is `MLA`). This
-  one line goes with push A (13.1), before the first gallery is read: a page read with
-  today's pattern would be stored as read without its other pictures, and a read page is not
-  asked again. `Api.pictureUrl` of bundle A takes the same pattern.
+- The gallery of a page, three changes that go with push A (13.1), before the first gallery is
+  read: a page read without them would be stored as read and short, and a read page is not
+  asked again. The id of a picture (`PICTURE_ID_PATTERN`) takes `ML[A-Z]` where it takes `MLC`
+  (one cover of 640 is `MLA`); `Api.pictureUrl` of bundle A takes the same pattern. The
+  gallery is read as the JSON it is and no longer up to its first `]`: each picture repeats the
+  listing's title, and three of the listed titles of 2026-12-13 hold a bracket ("[id: W20862]"),
+  which left one picture of their galleries. A gallery that is not JSON is refused, so the
+  client tries again and a portal that changed its format stops the run. And a page is the
+  listing's only when it holds the listing's id: until now a gallery was enough, and the search
+  that a listing that ended leads to could give it the pictures of another one.
 
 ### 2.5 `database.py`: the sync (13.2)
 
@@ -627,10 +690,16 @@ was synced. `search_runs` is unchanged: the rectangle is the same for the four.
 
 ### 2.6 `listing_details.py`: the pages (reader in 13.1, the old step out in 13.2)
 
-No picture is downloaded or uploaded. `fetch_listing_page` also returns `specs`:
+No picture is downloaded or uploaded. `fetch_listing_page` (in `scraper.py`, with the
+patterns, as today) also returns `specs`:
 `parse_specs(page)` takes every `\{"id":"([^"{}]{2,40})","text":"([^"{}]{0,60})"\}` of the
-page, name and text each decoded as a JSON string, the first of each name, at most 60 names (a
-page has 24 to 38; a project's page 3 or 4).
+page, name and text each decoded as a JSON string, the first of each name, at most 100 names
+(`MAX_SPECS`). A page states 44 or 45 (section 0; a project's page 4), and no page of a house
+or of a sale was counted: the cap is a guard against a page that is not what it should be,
+set far above them because a read page is not asked again, and the reader logs a warning for
+a page that reaches it. A pair that `jsonb` would refuse (the character 0, half a surrogate
+pair, which JSON can write) is left out: stored, it would have the database refuse the row
+of its page, and that page would be first in the queue of every later run.
 
 `read_listing_pages(engine, kinds, max_pages, backlog=False, without_fee=False, pause=1.0,
 deadline=None)`:
@@ -656,7 +725,7 @@ deadline=None)`:
   ```
 
   Never asked first, rents before sales, newest first; failed ones last and again after three
-  days; after three failed runs a page is left alone and `verify_db.py` lists it. A page
+  days; after three failed runs a page is left alone and `verify_db.py` counts it. A page
   answered 404 is `gone`; it is asked again only if a later sync still finds the listing, three
   times at most. Without `backlog` the listings first seen on their kind's first day are left
   out: they are the PC's, so the job never reads the first load through the proxy.
@@ -672,16 +741,23 @@ deadline=None)`:
 - **Stops**: `max_pages` asked; `deadline` reached; the requests of the step (every attempt:
   `portal.attempts`, 2.2) passing `MAX_REQUESTS_PER_PAGE = 3` times `max_pages`, checked after
   each page; ten failures in a row or ten `gone` in a row, which
-  raise with the count of pages read before and the error that repeated ("not the page of a
+  raise with the count of pages read before and the error that repeated ("not the page of the
   listing", or a status), so the owner knows whether it is a block. A block is not ten bad
-  pages: the rows of the ten that ended the run are put back as they were before it (deleted
+  pages: the rows of ten failures are put back as they were before the run (deleted
   if they were new), so they are asked again and none counts towards a page's three failures.
+  The rows of ten `gone` stay: put back, the same ten would come first in the next run and end
+  it too, and so every run after it; as they are, they wait for a sync that still finds their
+  listings. A run in which every page failed, from two to nine of them, ends with an error as
+  well (a small batch would otherwise end well with nothing read); its rows stay `failed`.
 - **Its last line**: `Pages: 100 asked, 97 read (9 of projects), 2 gone, 1 failed; galleries
   11 to 41 pictures; 71 with a date, 64 with a fee; 3 waiting, 12 of the first load waiting,
   4 left alone`. For houses it also logs the fees as a share of the rent (how many under 2%).
 - **Covers that changed**: counted per kind (`p.cover_id is distinct from g.cover_at_read`
   among read pages) and logged; no page is read again for it in this delivery (decision 6). The
-  app shows the new cover first and the stored gallery after it.
+  app shows the new cover first and the stored gallery after it. A page read while its
+  listing has no `cover_id` (one the old code inserted between step 1 and step 5) stores
+  `cover_at_read` null, and is counted here from the day 13.2 writes its cover although
+  nothing changed: an overcount of those days' listings, in a logged figure only.
 
 `--without-fee` (13.1, by hand, from the PC) is today's `--common-expenses` under the reader:
 the same function with another queue (`without_fee=True`), inside `--max-pages`:
@@ -703,13 +779,17 @@ The read pages of listed rents with no stored fee, the one read longest ago firs
 a kind's first day are among them (most rents are such rows): the command is the PC's. Each
 is written as any read page, so a fee or a picture added since comes with it, and one that
 fails is left as it was (above), `checked_at` included: it stays first in this queue and is
-asked once more by each later command. Without the command no read page would ever be asked
-again.
+asked once more by each later command. For that reason ten pages gone in a row do not end a run
+of this queue: the same ten would end every later one, until a sync ends their listings.
+Without the command no read page would ever be asked again.
 
 The reader's command: `python -m portal_inmobiliario.listing_details --max-pages N [--kinds K
 [K ...]] [--backlog | --without-fee] [--pause S]`. `--max-pages` has no default, so the
 command does not start without a number; the kinds are the loaded ones unless named; the
-pause is 1 s.
+pause is 1 s. A kind that is named and not loaded ends the command before any request: its
+queue would be empty, and "0 waiting" would read as a load that is complete. `--max-pages 0`
+asks the portal nothing and writes nothing: it logs where the pages stand, and is the first
+command of step 3.
 
 Removed: `refresh_common_expenses` and `--common-expenses` in 13.1 (`--without-fee` does their
 work);
@@ -720,9 +800,10 @@ work);
 
 `python scripts/fetch_data.py [--kinds K [K ...]] [--max-pages N] [--dry-run]`
 
-1. `run_at = datetime.now()`; the engine; `create_missing_tables`.
-2. Clock check: `run_at` within an hour of `now_cl` of `current_rates_v`, or stop (a PC set
-   to another time zone would write wrong dates, and the first day of a kind is one of them).
+1. `run_at = now_in_chile()`; the engine; `create_missing_tables`.
+2. (Was a clock check that stopped a PC set to another time zone. Since 13.1 there is nothing
+   to check: `clock.py` gives Chile's time wherever the computer is, no other module asks the
+   computer for its own, and `test_clock.py` holds that.)
 3. Kinds: the argument, else `loaded_kinds`. A run started by a schedule
    (`GITHUB_EVENT_NAME == 'schedule'`) leaves out the kinds already searched that day and ends
    with exit 0 when none is left (2.12). One `PortalClient` for the searches.
@@ -809,9 +890,12 @@ one result); the split at a total above
 gave; `furnished` for an id that came only wrapped in the furnished search; short or
 complete from totals. `test_kinds.py`: `parse_kinds`
 with spaces, with commas and with an unknown word. `test_pages.py`: `parse_specs` (first of a
-name, 60 names), the gallery pattern. `test_database.py`: `DATA_COLUMNS` equal to today's 14
-names. The statements of the sync have no test database: they are checked by the dry run, by
-the real run from the PC and by `verify_db.py --write-checks`.
+name, 100 names), the gallery pattern. `test_database.py`: `DATA_COLUMNS` equal to today's 14
+names, and the statements of a whole sync, with the hash of one card pinned (13.1 already,
+because a wrong one writes a version of every listing). `test_clock.py` (13.1): Chile's time in
+summer and in winter, and no other module that
+asks the computer for its own. The statements of the sync have no test database: they are
+checked by the dry run, by the real run from the PC and by `verify_db.py --write-checks`.
 
 ### 2.12 The schedule
 
@@ -884,14 +968,19 @@ Rules for every step:
 - A migration that adds a column goes before the code that writes or reads it; a table leaves
   `database.py` before it is dropped.
 - `migrate.py` and a local sync are never started while the job runs (the Actions page shows
-  it; `verify_db.py` prints the newest writes).
+  it; from 010 on `verify_db.py` prints the newest writes).
 - A push of Python only is made from a branch cut from `main` that holds only its commits, so
   it carries no unfinished web work and Vercel builds nothing (`web/vercel.json` builds only
   when `web/` changed). Documentation goes in commits of its own: amendment 22 and the six
-  rows of section 9 in `docs/web-app-design.md`; in `README.md` the commands, the proxy rule
-  of 2.2, how the search is paged (2.3), the pitfalls "Covers" and "Filters", and the rule
-  that pipeline code from before step 5 is never run again once step 7 is done;
-  `sql/README.md`.
+  rows of section 9 in `docs/web-app-design.md`; in `README.md` the commands,
+  the proxy rule of 2.2 and the new files; in the conventions also how the search is paged (2.3),
+  the pitfalls "Covers" and "Filters", and the rule that pipeline code from before step 5 is
+  never run again once step 7 is done; `sql/README.md`. Each is changed with the push that
+  makes it true.
+- `main` moves without the branch: the owner edits the workflow on GitHub (two commits after
+  `8c2cfae`, up to `8d73ce3` on 2026-12-13, on `daily-sync.yml` alone). So before each push the
+  branch takes in `origin/main` by a merge, with the owner's file as it is there, and a push is
+  never forced.
 - A migration file reaches `main` with the code of its step, and `verify_db.py` in the state
   that matches it (1.6): 010 with push A (it is applied before, from the working tree, step
   1); 011 with the push of step 5 (applied at step 6: its write-check passes before and
@@ -928,15 +1017,27 @@ the dashboard is theirs to read.
   undo has an order: first Vercel is put back on the deployment from before A and the Python
   of push A is reverted, and only then the block runs, because it drops `all_listings_v`,
   which bundle A reads.
+- Before it: the app is closed in every tab, and no run is writing (the Actions page shows
+  none in progress, and none was started on the PC). `verify_db.py` does not answer that this
+  once: the one of this tree expects 010, and until it is applied it fails and prints no newest
+  writes. From the day `database.py` declares the two tables until this step is
+  done, no other command of the pipeline is run from this checkout: `scripts/fetch_data.py`,
+  `python -m portal_inmobiliario.exchange_rates` and `scripts/import_geo_data.py` each begin
+  with `create_missing_tables`, which would make the two tables ahead of the step. They would
+  be empty and closed and the step would still work, but it is a change of the database that
+  was not asked for.
 - The owner approves and runs: `migrate.py --dry-run` (it must name 010 alone), `migrate.py`,
-  then `verify_db.py`.
+  then `verify_db.py`. If `migrate.py` ends with `lock timeout`, nothing of the file was
+  applied and the same command is run again (1.3). If V7 prints 404 (`PGRST205`) for
+  `all_listings_v` right after it, the API has not read the new schema yet, and
+  `verify_db.py` is run once more.
 
 **Step 2. Push A** (`main`, Vercel builds A). SQL: file 010. Python: the declarations of
 `database.py`, `kinds.py`, the proxy rule, the reader as a command of its own with
-`--without-fee` in the place of `--common-expenses`, `parse_specs`, the wider
-`GALLERY_ID_PATTERN` (2.4), `awake.py` (section 4), `verify_db.py` in its state with 010,
-`tests/`. The daily step is untouched. Web: pictures from the portal, the gallery and the
-specifications (5.3).
+`--without-fee` in the place of `--common-expenses`, `parse_specs`, the
+gallery of 2.4, `awake.py` (section 4), `clock.py` (2.7), `verify_db.py` in its
+state with 010, `tests/`. The daily step is untouched. Web: pictures from the portal, the
+gallery and the specifications (5.3).
 - After it: the job runs the old steps; its log must still say "through the proxy". The app
   shows every cover from the picture server (until step 5 its id is the stored cover's,
   through the view; from step 5 the card's), and the cover alone in an open listing.
@@ -946,12 +1047,27 @@ specifications (5.3).
 - The owner approves: the push.
 
 **Step 3. The 2,012 pages, from the PC** (database).
+From a connection the portal answers. It answered the owner's at the first attempt on
+2026-12-07; on 2026-12-13, with the PC in another time zone, it gave the verification page to
+17 requests of 17, and why was not found out. So the 20 pages come first, and if they end in
+"not the page of the listing" the step waits for the other connection: nothing after it in
+13.1 needs the pages, only step 5 does (at most 100 waiting), and the app shows each cover
+meanwhile.
+
+First `python -m portal_inmobiliario.listing_details --max-pages 0`: it asks the portal
+nothing and writes nothing, and it is the first time three of the reader's statements meet
+the real tables (the loaded kinds, where the pages stand, the covers that changed). Its last
+line gives two figures, the pages waiting and the ones "of the first load waiting": together
+they are the listed listings, and most are of the first load. Then
 `python -m portal_inmobiliario.listing_details --backlog --max-pages 20`, its last line read,
-then the same with `--max-pages 2100`. 2,012 × 2.34 s = 79 minutes; 2,012 × 188 KB = 378 MB of
-the home line; nothing through the proxy.
+then `python scripts/verify_db.py` (the first time V6 has a page to count, 1.6), and
+then the same command with `--max-pages 2100`. 2,012 × 2.34 s = 79 minutes; 2,012 × 188 KB = 378 MB of
+the home line; nothing through the proxy: the line "Portal requests as safari_ios, …" of each
+command's log must say `directly` (it is the second one, after the one on the PC staying
+awake).
 - After it: the app shows the whole gallery of every listing read. The job is untouched.
 - Undo: none needed.
-- The owner approves: the two commands (they write).
+- The owner approves: the three commands (the first only reads, the other two write).
 
 ### Milestone 13.2
 
@@ -1075,8 +1191,8 @@ GitHub, that adds a migration, a token and a push, approved on their own (2.12).
 
 ## 4. The first load, from the owner's PC
 
-Before it: step 6 is done; the PC's clock is on Chile time (the clock check of 2.7 stops a run
-otherwise). No prefix and no setting is needed for the direct route (2.2).
+Before it: step 6 is done. No prefix and no setting is needed for the direct route (2.2), and
+the PC may be in any time zone (`clock.py`).
 
 The owner's PC goes to sleep after about 15 minutes without use (it slept from 07:46 to 08:39
 on 2026-12-07 and paused everything that ran), and a batch runs for 78 minutes. So the two
@@ -1130,7 +1246,7 @@ in 78 minutes went through once without a block, and more than that in a day was
 - **After a block** (the command ends at ten failures in a row and names the error that
   repeated): wait some hours; go on with `--pause 4 --max-pages 500`; then another connection
   (the phone's). A page that keeps failing alone is marked `failed`, comes back after three
-  days, and after three such runs is left alone and listed by `verify_db.py`: the load ends at
+  days, and after three such runs is left alone and counted by `verify_db.py`: the load ends at
   "0 waiting", not at "0 failed". The proxy for what is left (`PORTAL_USE_PROXY=1`; all the
   sales would be 2.9 GB) only by the owner's decision at that moment.
 - **The job meanwhile**: it searches a kind from the morning after its first search, and never
@@ -1320,24 +1436,33 @@ height.
 **Pictures (A).** `Api.pictureUrl(id, size)` is the only place that builds an address: the real
 `Api` returns `https://http2.mlstatic.com/D_NQ_NP_<id>-V.webp` for `small` (rows, popup, card)
 and `…/D_NQ_NP_2X_<id>-O.webp` for `large` (the gallery), and null for an id that does not match
-the pattern; the mock returns its inline SVG, so the specs make no request. `CoverImage` is an
+the pattern; the mock returns its inline SVG, and null for such an id too, so the specs make no
+request and see a wrong id. `CoverImage` is an
 `img` with `loading="lazy"`, `referrerPolicy="no-referrer"` and today's muted box behind it.
 `data/coverUrls.tsx`, `CoverUrlsProvider`, `Api.signCoverUrls` and `clearCoverUrls`
 (`AuthProvider.tsx:66`) go; for this one release the app removes the `localStorage` keys that
 start with `pi:cover-urls:v1:` when it starts.
 
-**The gallery (A)**, `features/detail/Gallery.tsx` with `key={id}`, where the panel has its
-cover today (`DetailPanel.tsx:137-141`):
+**The gallery (A)**, `features/detail/Gallery.tsx`, where the panel has its
+cover today (`DetailPanel.tsx:137-141`), in the box the panel makes anew for each listing:
 
 - What it shows: `galleryIds(cover_id, picture_ids)` = the card's cover first, then the page's
-  ids without it. The page is asked for only when `page_read_at` is set; until it answers, and
-  for a page not read, the gallery is the cover alone, with no buttons and no counter.
+  ids without it. The page is asked for only when `page_read_at` is set, and again when that
+  changes; until it answers, and
+  for a page not read, the gallery is the cover alone, with no buttons and no counter. When the
+  request fails, the line of the buttons says "The rest of this listing could not be loaded."
+  with a `Retry`, which keeps its place and the focus while it asks.
 - A strip that scrolls sideways in a box of its own: `flex snap-x snap-mandatory
   overflow-x-auto overscroll-x-contain` (the last so a swipe on the first picture is not
   taken as Back). Every slide is a 4:3 box with the muted background from the first paint, so
-  nothing under it moves when a picture arrives. Only the slide shown and its two neighbours
+  nothing under it moves when a picture arrives; the panel keeps the room of its scrollbar from
+  the start (`scrollbar-gutter`), since one that came with the specifications would narrow the
+  slides. The picture in sight stays when the strip gets another width (a phone that is turned,
+  a window that becomes a phone's): the strip's place is counted in pixels, and left alone the
+  browser shows another one from about the eighth picture on. Only the slide shown and its two neighbours
   hold an `img` (three requests of 50 to 154 KB when a listing opens, not thirty).
-- Under the strip, always in sight: `Previous picture`, a counter `3 / 27` (`tabular-nums`, a
+- Under the strip, drawn always and not on hover (in a low window the panel is scrolled to
+  reach them, as the rest of a tall picture is): `Previous picture`, a counter `3 / 27` (`tabular-nums`, a
   polite live region), `Next picture`. At an end the button is `aria-disabled` and ignores the
   click.
 - Keyboard: the strip is in the Tab order; with the focus on it Left and Right move one
@@ -1374,7 +1499,9 @@ per m² is on that or absent. The land is text and nothing is computed from it: 
 states there is not always a land (one page read states a total of 255 m² and a built area of
 580 m²).
 
-**Specifications (A).** Under the facts of an open listing whose page was read, the page's
+**Specifications (A).** Under the facts, the button of the other listings at the location and
+the note of an open listing whose page was read (they come after the rest, some 1,400 px for 44
+of them: above the note they would push it off the screen while it is being typed), the page's
 pairs as a plain two-column list, as stated (in Spanish, like the titles), without "Gastos
 comunes", which is shown above already. They are drawn as text (React's own escaping, never
 as HTML): a page's names and texts are written by whoever published it. They are what the 11.6
@@ -1445,8 +1572,8 @@ request) and `MARKS_CSV_HEADER` gets `operation` and `property_type`.
 
 - Unit: `mode.test.ts`, `gallery.test.ts` (`galleryIds`), `loadedRows`, the type filter and the
   per-mode ranges in `filters.test.ts`, the CSV header in `marks.test.ts`.
-- `gallery.spec.ts` (A): keys, buttons, counter, at most three `img`, the focus; on the phone a
-  swipe (`drag`) and the 44 px.
+- `gallery.spec.ts` (A): keys, buttons, counter, at most three `img`, the focus, a new width, a
+  page that fails, a listing without any picture; on the phone a swipe (`drag`) and the 44 px.
 - `filters.spec.ts`, `list.spec.ts`, `table.spec.ts` (B): the type filter; the 81 px of a row
   and the 1150 px of the table on a `fees unread` row with a three-digit UF rent, also at the
   228 px a row has next to a Windows scrollbar (the column's 420 px less its border, the
@@ -1555,9 +1682,9 @@ schedule of 2.12, whose run installs Python before it finds nothing left to do.
 | Today | | 31 |
 | New listings | 15,852 × 980 B | 15.5 |
 | Their first versions | 15,852 × 540 B | 8.6 |
-| `property_pages` (about 25 ids and 30 pairs a row) | 17,864 × 2.2 KB | 39 |
-| **After the load** | | **about 95, 19%** |
-| Each month after, if 1% of the sales are new a day | 155 × 30 × 3.7 KB | 17 |
+| `property_pages` (about 25 ids and 45 pairs a row: 37 B an id and 1.6 KB of pairs, measured on the two pages of section 0, before the database compresses a row) | 17,864 × 2.6 KB | 46 |
+| **After the load** | | **about 100, 20%** |
+| Each month after, if 1% of the sales are new a day | 155 × 30 × 4.1 KB | 19 |
 
 Ended listings stay (decision 7), and every change of a listing's content adds a version of
 540 B, at a rate for sales that step 11 measures. Storage: the bucket's 2,331 covers, about
@@ -1645,9 +1772,9 @@ came only wrapped; covers changed per day.
    them. (b) From the PC, by hand, when the count is large. (c) Inside the cap, 30 a day (3.8
    to 6.6 MB). Default: (a), and the choice again with a month of that count.
 7. **Ended listings.** They are kept for good today. With sales the database may grow about
-   17 MB a month, more than half of it the galleries and specifications of ended listings.
+   19 MB a month, more than half of it the galleries and specifications of ended listings.
    (a) Keep all; decide with a month of figures. (b) A rule now: 30 days after a listing ended
-   its row of `property_pages` is deleted, unless it carries a mark. Default: (a): at 95 MB
+   its row of `property_pages` is deleted, unless it carries a mark. Default: (a): at 100 MB
    of 500 nothing presses, and (b) deletes on a guess of the turnover.
 10. **The schedule that does not start** (2.12). (a) Three mornings at the new hour are
     watched, the first on 2026-12-08 (five runs by 2026-12-07, none started by the

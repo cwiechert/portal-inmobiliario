@@ -9,10 +9,13 @@ plus a private web app to explore them on a map.
 ├── src/portal_inmobiliario/   Python code that is imported
 │   ├── scraper.py             search the portal and clean the listings
 │   ├── portal_client.py       requests to the portal: browser fingerprint, proxy, retries
+│   ├── kinds.py               the four kinds of listing: rent or sale, apartment or house
 │   ├── database.py            tables, connection, sync and price history
-│   ├── listing_details.py     cover pictures, publication date and building fees
+│   ├── listing_details.py     each listing's own page: pictures, specifications, date, fees
 │   ├── exchange_rates.py      daily UF and dollar values
 │   ├── locations.py           zoning block of each listing
+│   ├── clock.py               the time in Chile, which is the one stored
+│   ├── awake.py               keeps the PC from going to sleep during a long command
 │   └── paths.py               folders of this repository used by the code
 ├── scripts/                   Python commands that are run
 │   ├── fetch_data.py          the full sync: scrape, rates, zoning blocks, pictures
@@ -20,6 +23,7 @@ plus a private web app to explore them on a map.
 │   ├── migrate.py             apply the SQL migrations
 │   ├── verify_db.py           check what the browser roles can reach
 │   └── export_user_state.py   back up favorites and notes
+├── tests/                     unit tests of the Python code (no database, no network)
 ├── sql/migrations/            views, grants and policies for the web app (see sql/README.md)
 ├── data/geo/                  zoning blocks, one GeoJSON file per commune
 ├── docs/                      design of the web app
@@ -47,9 +51,10 @@ Then create a `.env` file in the repository root (it is ignored by git) with thr
 `DATABASE_URL` (the Supabase session pooler connection string), `SUPABASE_URL` and
 `SUPABASE_SECRET_KEY`. In GitHub Actions the same three names are repository secrets.
 
-A fourth one, `PORTAL_PROXY_URL` (`http://user:password@host:port`), sends the requests to
-the portal through a proxy. GitHub Actions needs it as a repository secret; on a home
-connection leave it out, and the requests go out directly.
+A fourth one, `PORTAL_PROXY_URL` (`http://user:password@host:port`), is the proxy of the
+requests to the portal. GitHub Actions needs it as a repository secret, and takes it in every
+run. On a PC the requests go out directly and the value is not needed: it is used only when the
+command is started with `PORTAL_USE_PROXY=1`.
 
 ### Web app
 
@@ -80,15 +85,17 @@ Run them from any folder; paths are resolved from the repository.
 | `python scripts/import_geo_data.py` | Reload the zoning blocks and reassign every listing's block |
 | `python scripts/export_user_state.py` | Save favorites and notes to `backups/` |
 | `python -m portal_inmobiliario.exchange_rates` | Refresh the UF and dollar values only |
-| `python -m portal_inmobiliario.listing_details --common-expenses` | By hand: read the building fees of the active listings that have none stored (one page each) |
+| `python -m portal_inmobiliario.listing_details --max-pages N` | Read the pages of up to N listings that wait for it: pictures, specifications, date and fees. `--backlog` adds the listings of a first load, `--without-fee` reads again the rents without a fee, `--kinds` names the kinds, `--pause S` sets the seconds between two pages |
+| `python -m unittest discover -s tests` | Unit tests of the Python code (from the repository's root) |
 
-Do not apply migrations while a pipeline run is in progress.
+Do not apply migrations while a pipeline run is in progress; a reading of pages is one too.
 
 The full run is also scheduled every morning in GitHub Actions
 (`.github/workflows/daily-sync.yml`). Portal Inmobiliario answers GitHub's servers with a
 verification page instead of listings, so there the requests to the portal go through the
 proxy in `PORTAL_PROXY_URL`, and every URL gets several attempts
-(`src/portal_inmobiliario/portal_client.py`).
+(`src/portal_inmobiliario/portal_client.py`). Some home or office connections get that page
+too: then no page can be read from them.
 
 ### Web app
 
@@ -109,3 +116,5 @@ Only one `dev` or `preview` server per mode can run at a time; Vite refuses to s
 
 - `sql/README.md`: how migrations work and how to roll one back.
 - `docs/web-app-design.md`: the reviewed design and milestones of the web app.
+- `docs/listing-kinds-design.md`: the design of milestones 13.1 to 13.6 (sales, houses, and
+  pictures loaded from the portal).
