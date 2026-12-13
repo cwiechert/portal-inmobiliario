@@ -808,8 +808,8 @@
 >     - **Pictures.** None is stored any more. The browser loads each one from the portal's
 >       picture server by its id (`Api.pictureUrl`), without a referrer, and an open listing
 >       shows its whole gallery. Signed addresses, `CoverUrlsProvider` and
->       `property_pictures` go; the stored covers are deleted four weeks after the pipeline
->       stops storing them, with the owner's yes on that day.
+>       `property_pictures` go; the stored covers were deleted on 2026-12-13, with the
+>       owner's yes.
 >     - **Pipeline (section 3).** One search and one sync per kind, each in a transaction of
 >       its own. The page reader is a command of its own, with a cap per run. The paid proxy
 >       is the GitHub job's only: the first load of the new kinds runs from the owner's PC.

@@ -67,7 +67,7 @@ picture is stored any more, the ids of a listing's gallery are kept as text and 
 loads the pictures from the portal's picture server; the paid proxy is for the GitHub job only,
 and the first load runs from the owner's PC; a price is shown in pesos in both modes, as today,
 with the published UF in the small type; the app is named `Properties`; the stored covers are
-deleted once the pictures from the portal have held for four weeks.
+deleted (done on 2026-12-13, section 8).
 
 The assistant writes code and runs read-only checks. The owner approves every push and every
 database change and runs `scripts/migrate.py`. A command of the load is started by the owner in
@@ -121,7 +121,7 @@ rows, 1,999 of them listed: they move every day, and each step reads its own.
 | `property_pages` | new table, one row per listing whose page was asked for: gallery ids, specifications, when, and how it went | empty until the batch of 13.1 |
 | `listings_v` | the text of 008 plus `where p.operation = 'rent' and p.property_type = 'apartment'`: what every bundle before A reads, so none of them can show a house or a sale. Dropped in 012 | same rows and columns, proved inside 010 |
 | `all_listings_v` | new view, 44 columns: the 40 of `listings_v` without `cover_path`, plus `operation`, `property_type`, `is_project`, `cover_id`, `page_read_at` | read by bundles A, B and C |
-| `property_pictures`, the bucket, the storage policy of 005 | not written from 13.2; removed in 13.6 (012, 013) | kept until the owner's yes |
+| `property_pictures`, the bucket, the storage policy of 005 | not written from 13.2; removed in 13.6 (012, 013) | the files were deleted on 2026-12-13 (decision 5); the rows, the empty bucket and the policy stay until 13.6 |
 | `property_history`, `search_runs`, `current_rates_v`, `price_history_v`, `user_listing_state`, `exchange_rates`, `geo_locations` | unchanged | |
 
 No index is added. `property_history` is read through its primary key `(property_id, version)`
@@ -843,7 +843,7 @@ work);
    computer for its own, and `test_clock.py` holds that.)
 3. Kinds: the argument, else `loaded_kinds`. A run started by a schedule
    (`GITHUB_EVENT_NAME == 'schedule'`, and `GITHUB_RUN_ATTEMPT` 1: "Re-run" keeps the event and
-   raises the attempt) leaves out the kinds already searched that day, the named ones too, and
+   raises the attempt) leaves out the kinds searched in the eight hours before it, the named ones too, and
    ends with exit 0 when none is left (2.12). One `PortalClient` for the searches.
 4. For each kind: `search_kind`, `clean_listings`, `sync_properties` in a transaction. An
    exception is logged with the kind and the next kind goes on; the kind counts as failed. A
@@ -955,11 +955,11 @@ documents delays but gives no figure; others report 8 to 14 hours on new reposit
 another minute changed nothing (its community discussion 201738, without an answer of its staff).
 So decision 10 is (a), and (b) only if the owner wants a fixed hour.
 
-What it means for the net of 13.2: as late as the first, the second (12:07 UTC) starts between
-about 00:00 and 02:30 of the next day, which counts as that day's search, and the first then
-finds it done. One search a day either way, but one that moves over midnight can leave 46 hours
-between two searches. The rule should look at the hours since the last search (eight) and not at
-the date: to change with the next push of the pipeline.
+What it means for the net below: as late as the first, the second (12:07 UTC) starts between
+about 00:00 and 02:30 of the next day. With the rule by date that 13.2 was pushed with, it would
+count as that day's search, the first would then find it done, and one that starts just before
+midnight would leave 46 hours between two searches. So the rule looks at the hours since the last
+search (`SEARCHED_LATELY`, eight) and not at the date.
 
 The rest of this section is what was known on 2026-12-07.
 
@@ -992,8 +992,8 @@ schedule is settled alongside (decision 10). What was done, and what is named:
   Listings are
   published during the day, so an earlier run loses nothing.
 - **A second schedule as a net** (with 13.2, where `fetch_data.py` is written again): a later
-  one, `7 12 * * *`. A run started by a schedule leaves out the kinds already searched that
-  day (`max(last_seen_at)::date` of the kind is the run's date) and ends at once when none is
+  one, `7 12 * * *`. A run started by a schedule leaves out the kinds searched in the eight
+  hours before it (`max(last_seen_at)` of the kind) and ends at once when none is
   left; so the second does nothing on a normal day and everything on a day the first never
   started. A run started by hand always does what it is told, and so does one started again
   from the Actions page. After a first run that started and left kinds unsearched, the second searches those and reads pages again, with counters
@@ -1174,6 +1174,8 @@ reads them first (no `--backlog`: they are not the first load's), with the owner
 - The owner approves: the push.
 
 **Step 6. Migration 011** (database), after one green run of the job with the new code.
+Done on 2026-12-13: the job ended green that day (1,949 seen, 6 pages of 6), 011 was applied,
+and `verify_db.py --write-checks` passed, V9 included.
 - After it: nothing visible. Old pipeline code fails at its first insert (1.4).
 - Undo: `set default` on both columns, only until step 7.
 - The owner approves and runs: `migrate.py --dry-run` (011 alone), `migrate.py`,
@@ -1234,8 +1236,8 @@ line back.
 
 ### Milestone 13.6
 
-**Step 14. Migration 012** (database; from the working tree), not before four weeks of
-pictures from the portal without trouble (decision 5). Then `verify_db.py` in its state with
+**Step 14. Migration 012** (database; from the working tree). The four weeks it was to wait were
+for the stored covers, which are gone (decision 5). Then `verify_db.py` in its state with
 012, and the push of that commit (SQL and Python only: Vercel builds nothing and the job's
 code does not change).
 - After it: bundles from before A do not load; everything else is as before.
@@ -1244,12 +1246,13 @@ code does not change).
 - The owner approves: the migration (`migrate.py --dry-run` must name 012 alone: file 013 is
   not written yet) and the push.
 
-**Step 15. The stored pictures go** (cannot be undone): a push that takes `property_pictures`
+**Step 15. The table and the empty bucket go** (cannot be undone; the files went on 2026-12-13): a
+push that takes `property_pictures`
 out of `database.py` and the two storage secrets out of the workflow if nothing else reads
 them, with file 013 and `verify_db.py` in its state with 013; then migration 013 (the dry run
 names it alone); then the
-owner empties and deletes the bucket in the dashboard.
-- The owner approves: the push, the migration, and the deletion, each on its own.
+owner deletes the empty bucket in the dashboard.
+- The owner approves: the push, the migration, and the bucket's deletion, each on its own.
 
 What the owner approves in all: 4 migrations, 6 or 7 pushes (A, the pipeline, B, C, the one
 of 012, the clean-up, perhaps the cap; the push of 12 and 13 with the job's hour was made on
@@ -1776,7 +1779,7 @@ Vercel serves the bundle only; no picture passes through it.
 
 | # | Risk | Checked first by | If the check fails |
 |---|---|---|---|
-| 1 | The picture server stops answering another site, or changes its addresses | Today it answers a browser on another site (section 0: six of six, no referrer). Bundle A runs on real data while every cover is still stored (steps 2 to 5); step 14 waits four weeks | Pictures become muted boxes and nothing else breaks. Until step 15 the stored covers are there; after it the way back is a pipeline change that stores covers again |
+| 1 | The picture server stops answering another site, or changes its addresses | Today it answers a browser on another site (section 0: six of six, no referrer). Bundle A runs on real data since 2026-12-13 | Pictures become muted boxes and nothing else breaks. No cover is stored since 2026-12-13 (decision 5): the way back is a pipeline change that stores covers again |
 | 2 | The portal blocks the home connection during the load | 20 pages of a kind before its first batch; one batch a day at first | Section 4: a pause, another connection, the proxy only by decision |
 | 3 | The search misses listings: the first page hides some at some hours (measured: of the results 2 to 101, today's paging missed 5 rent apartments and 8 sale apartments at 10:00; at 11:35 the rent search missed none and the furnished rent search 5, and the sale search was not read again), a total says "complete" when it is not, or the rule calls a whole search short | The paging of 2.3 was read whole for rent apartments (section 0: 2,003 seen of 2,009 declared). The dry run of each kind logs every page's total, `seen` against `declared`, and per area what only its first page gave, before anything is written | A rule that calls a whole search short is corrected before the first search (section 4). Listings that still end and come back the day after (the log's "reappeared" count against the baseline of step 0), the first result of an area among them (2.3): a listing is ended only once two runs in a row missed it. Only-wrapped ids above 1% of a kind: they stay seen and unwritten, and that kind's first search waits until a probe shows where their plain cards are (a request the owner allows) |
 | 4 | The new code computes another hash (2,012 false versions) | The pinned hash in `tests/`; the dry run of step 4 names every differing id; the real run from the PC | Not pushed |
@@ -1811,9 +1814,12 @@ came only wrapped; covers changed per day.
 
 - **3. A sale's price: pesos first,** as a rent's, with the published UF in the small type
   (5.3, 5.4). The filters, the order and the price per m² are in pesos in both modes.
-- **5. The 2,331 stored covers are deleted** four weeks after step 5, if the pictures from the
-  portal gave no trouble in that time (steps 14 and 15). After it there is no stored picture
-  to fall back on, so the deletion itself is asked for again when its day comes.
+- **5. The stored covers are deleted.** First put as four weeks after step 5; the owner brought it
+  forward, and the 2,855 files (293 MB) were deleted on 2026-12-13, after 224 covers of 224 asked
+  for, 160 of them of ended listings, were found on the portal's server and the live bundle was
+  seen to read none of the stored ones. There is no stored picture to fall back on.
+  `property_pictures` keeps the ids (they are the ones of `cover_id`), and goes with the
+  empty bucket in steps 14 and 15. A bundle from before A, promoted again, shows no cover.
 - **8. The app's name is `Properties`.**
 - **The proxy is the job's only** (2.2). Nothing run from the PC uses it.
 - **1. Milestones 12 and 13 went to `main` first** ("Sube los commits y haz los push
