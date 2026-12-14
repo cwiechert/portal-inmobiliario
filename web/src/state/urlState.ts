@@ -51,6 +51,7 @@ const filterParsers = {
   furn: parseAsStringLiteral(FURNISHED),
   dmin: parseAsAmount,
   dmax: parseAsAmount,
+  fresh: parseAsBoolean.withDefault(NO_FILTERS.fresh),
   mine: parseAsStringLiteral(MINE),
   outl: parseAsBoolean.withDefault(NO_FILTERS.outl),
   zone: parseAsZone,
@@ -166,11 +167,11 @@ export function useUrlState() {
   // The filters as one object that stays the same while none of them changes (opening a listing
   // must not filter two thousand rows again). nuqs keeps the arrays it parsed or was given.
   const { q, type, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax } = state;
-  const { furn, dmin, dmax, mine, outl, zone } = state;
+  const { furn, dmin, dmax, fresh, mine, outl, zone } = state;
   const filters: Filters = useMemo(
     () => ({
       ...{ q, type, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax },
-      ...{ furn, dmin, dmax, mine, outl, zone },
+      ...{ furn, dmin, dmax, fresh, mine, outl, zone },
     }),
     [
       q,
@@ -186,6 +187,7 @@ export function useUrlState() {
       furn,
       dmin,
       dmax,
+      fresh,
       mine,
       outl,
       zone,

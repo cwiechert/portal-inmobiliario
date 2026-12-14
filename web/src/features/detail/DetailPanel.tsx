@@ -1,13 +1,14 @@
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { KindTags } from '@/components/KindTags';
-import { isNew, notSeenLine } from '@/components/listingText';
+import { notSeenLine } from '@/components/listingText';
 import { MarkerDot } from '@/components/MarkerDot';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useListingPage } from '@/data/listingPage';
 import { useRates } from '@/data/rates';
 import type { ListingRow, Rates } from '@/data/schema';
+import { isNew } from '@/domain/filters';
 import { type LocationGroup, locationKey } from '@/domain/locations';
 import { displayPrice } from '@/domain/price';
 import { qualityFlags } from '@/domain/quality';
@@ -185,9 +186,7 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
             <p className="flex flex-wrap gap-1 pt-1">
               {notSeen !== null && <Badge variant="outline">{notSeen}</Badge>}
               <KindTags listing={listing} />
-              {notSeen === null && isNew(listing) && (
-                <Badge variant="fresh">{en.listing.isNew}</Badge>
-              )}
+              {isNew(listing) && <Badge variant="fresh">{en.listing.isNew}</Badge>}
               {listing.furnished === true && (
                 <Badge variant="furnished">{en.listing.furnished}</Badge>
               )}

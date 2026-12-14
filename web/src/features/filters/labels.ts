@@ -4,6 +4,7 @@ import {
   BEDS,
   type FilterGroup,
   type Filters,
+  NEW_DAYS,
   type RangeName,
 } from '@/domain/filters';
 import { en } from '@/i18n/en';
@@ -78,6 +79,7 @@ export function filterChips(filters: Filters): Chip[] {
     ppm2: () => rangeChip('ppm2', filters.ppmin, filters.ppmax),
     furn: () => en.filters.furnished[filters.furn ?? 'yes'],
     days: () => rangeChip('days', filters.dmin, filters.dmax),
+    fresh: () => chips.fresh(formatInteger(NEW_DAYS)),
     mine: () => chips.mine[filters.mine ?? 'all'],
     outl: () => chips.outliers,
     zone: () => chips.zone,

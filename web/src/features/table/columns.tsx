@@ -8,10 +8,11 @@ import {
   tableFeatures,
 } from '@tanstack/react-table';
 import { KindTags, NotSeenTag } from '@/components/KindTags';
-import { isNew, listedLine, notSeenLine } from '@/components/listingText';
+import { listedLine, notSeenLine } from '@/components/listingText';
 import { PriceText } from '@/components/PriceText';
 import { Badge } from '@/components/ui/badge';
 import type { ListingRow } from '@/data/schema';
+import { isNew } from '@/domain/filters';
 import { isOutlier } from '@/domain/quality';
 import { MarkButtons, MarkSigns } from '@/features/marks/MarkButtons';
 import { en } from '@/i18n/en';
@@ -142,7 +143,7 @@ function TitleCell({ listing }: { listing: ListingRow }) {
       <span className="truncate text-foreground-soft">{listing.title ?? listing.id}</span>
       {notSeen !== null && <NotSeenTag text={notSeen} />}
       <KindTags listing={listing} />
-      {notSeen === null && isNew(listing) && (
+      {isNew(listing) && (
         <Badge variant="fresh" className="max-[1360px]:hidden">
           {en.listing.isNew}
         </Badge>

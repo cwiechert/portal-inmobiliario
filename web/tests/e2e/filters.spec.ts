@@ -525,6 +525,65 @@ test('the days on market are a range: its fields, its slider, its chip and the a
   expect(errors).toEqual([]);
 });
 
+test('New keeps the listings with that tag, and no other', async ({ page }) => {
+  await openApp(page);
+  const fresh = bar(page).getByRole('button', { name: 'New', exact: true });
+  const tagged = rows(page).filter({ has: page.getByText('New', { exact: true }) });
+  await expect(fresh).toHaveAttribute('aria-pressed', 'false');
+  // What it means, for the mouse that rests on it and for a screen reader.
+  await expect(fresh).toHaveAccessibleDescription('Listed in the last 3 days');
+
+  await fresh.click();
+  await expect(fresh).toHaveAttribute('aria-pressed', 'true');
+  await expect(count(page)).toHaveText('177 of 1.180 active listings');
+  await expect(chips(page)).toHaveText(['New: last 3 days']);
+  await expect.poll(() => query(page)).toEqual({ fresh: 'true' });
+  await expect(tagged).toHaveCount(await rows(page).count());
+
+  // It holds next to another filter, and after a reload.
+  await bar(page).getByRole('button', { name: '2 bedrooms', exact: true }).click();
+  await expect.poll(() => query(page)).toEqual({ fresh: 'true', beds: '2' });
+  await page.reload();
+  await whenIdle(page);
+  await expect(fresh).toHaveAttribute('aria-pressed', 'true');
+  await expect(tagged).toHaveCount(await rows(page).count());
+
+  // The same button takes it away, and so does its chip.
+  await fresh.click();
+  await expect(chips(page)).toHaveText(['Bedrooms: 2']);
+  await fresh.click();
+  await bar(page).getByRole('button', { name: 'Remove the filter: New: last 3 days' }).click();
+  await expect(fresh).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => query(page)).toEqual({ beds: '2' });
+
+  // None of those it leaves out has the tag: the newest of them is five days old.
+  await page.goto('/?dmin=4');
+  await whenIdle(page);
+  await expect(rows(page).first()).toContainText('5 days ago');
+  await expect(tagged).toHaveCount(0);
+});
+
+test('every control of the bar has the same weight of letter, set or not', async ({ page }) => {
+  // Those with a text: the cross of a chip has none.
+  const weights = () =>
+    bar(page)
+      .locator('button')
+      .filter({ hasText: /./ })
+      .evaluateAll((buttons) => [
+        ...new Set(buttons.map((button) => getComputedStyle(button).fontWeight)),
+      ]);
+  await openApp(page);
+  expect(await weights()).toEqual(['400']);
+  await page.goto('/?type=house&pmax=3000000&beds=2&baths=2&furn=yes&dmax=30&fresh=true&mine=all');
+  await whenIdle(page);
+  await expect(chips(page)).toHaveCount(8);
+  expect(await weights()).toEqual(['400']);
+
+  // Nor does "Reset", inside a range, stand out from what is around it.
+  await bar(page).getByRole('button', { name: 'Price: up to $3.000.000', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Reset' })).toHaveCSS('font-weight', '400');
+});
+
 test('an address from before the range, with `age`, opens without that filter', async ({
   page,
 }) => {

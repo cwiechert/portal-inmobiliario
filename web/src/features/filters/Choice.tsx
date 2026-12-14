@@ -43,7 +43,7 @@ export function Choice(props: Props) {
         aria-label={labelledBy ? undefined : label}
         aria-labelledby={labelledBy}
         data-active={current ? true : undefined}
-        className={className ?? 'shrink-0 gap-1 pr-1.5 text-xs'}
+        className={className ?? 'shrink-0 gap-1 pr-1.5 text-xs [&_svg]:size-3.5'}
       >
         <SelectValue>{current ? (current.chosen ?? current.label) : placeholder}</SelectValue>
       </SelectTrigger>

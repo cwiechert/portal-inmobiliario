@@ -820,6 +820,21 @@
 >       pesos, with no building fees. The app is named `Properties`.
 >     - **Sequence (section 8).** Rows 13.1 to 13.6 of its table. Every push and every
 >       change of the database is asked for at its step.
+> 23. **The filters, after the owner used them (2026-12-14).** Two requests of the owner.
+>     - **One weight of letter.** The ranges were buttons (weight 500, and 600 once set) and the
+>       lists were selects (400, and 500 once set), so some names looked bold and others did not.
+>       Every control of the bar, and every choice of the phone's sheet, now has the regular
+>       weight, set or not, and so have the buttons that reset or clear a filter: one that is
+>       set is told by its colour alone (petrol edge and wash, or petrol fill for a button that
+>       stays pressed). The bar no longer moves when a filter is set by a range. The arrows of the lists have the size of the ranges' ones. In
+>       the sheet the name of a filter stays in semibold over its choices.
+>     - **New.** A button after Days on market (`fresh=true` in the address, chip "New: last 3
+>       days"; in the sheet "Show only the new ones"). It keeps the listings with the tag New,
+>       by the same function (`isNew` in `domain/filters.ts`): listed now, with a known date up
+>       to three days ago. It is a filter of its own and not a shortcut of the range of days,
+>       so it can be set next to it, and what it keeps is always what the tag says. The bar is
+>       one line from a window of 1152 px on while no list is set, and from 1221 px whatever is
+>       set (a list that is set shows its choice, which is longer than its name).
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

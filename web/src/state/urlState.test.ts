@@ -130,6 +130,7 @@ describe('filters in the URL', () => {
       furn: 'yes' as const,
       dmin: 3,
       dmax: 30,
+      fresh: true,
       mine: 'noted' as const,
       outl: true,
       zone: [
@@ -160,7 +161,14 @@ describe('filters in the URL', () => {
 
   it('leaves out whatever is not set', () => {
     expect(
-      serializeUrlState({ q: '', beds: [], outl: false, sort: 'listed_date.desc', pmin: null }),
+      serializeUrlState({
+        q: '',
+        beds: [],
+        fresh: false,
+        outl: false,
+        sort: 'listed_date.desc',
+        pmin: null,
+      }),
     ).toBe('');
   });
 

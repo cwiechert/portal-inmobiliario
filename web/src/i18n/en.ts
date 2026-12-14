@@ -122,6 +122,9 @@ export const en = {
     days: 'Days on market',
     /** A bound of that range: `1 day`, `30 days`. */
     daysCount: (days: string) => counted(days, 'day', 'days'),
+    /** The listings with the tag New, and what that means. */
+    fresh: 'New',
+    freshHint: (days: string) => `Listed in the last ${days} days`,
     any: 'Any',
     /** Which listings show, by what the user made of them (domain/marks.ts). */
     mine: {
@@ -174,6 +177,7 @@ export const en = {
         discarded: 'Discarded',
         all: 'Everything, discarded too',
       },
+      fresh: (days: string) => `New: last ${days} days`,
       outliers: 'Outliers shown',
       zone: 'Zone drawn on the map',
     },
@@ -233,6 +237,8 @@ export const en = {
     search: 'Title or listing id',
     bedrooms: 'Bedrooms',
     bathrooms: 'Bathrooms',
+    fresh: 'New listings',
+    onlyFresh: 'Show only the new ones',
     outliers: 'Outliers',
     outliersHint: 'Listings whose figures look wrong stay out of the results unless shown.',
     show: (count: string) => `Show ${counted(count, 'listing', 'listings')}`,

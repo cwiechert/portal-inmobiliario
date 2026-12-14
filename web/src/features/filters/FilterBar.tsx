@@ -2,6 +2,7 @@ import { Search, X } from 'lucide-react';
 import { type MouseEvent, useId, useMemo, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Toggle } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { ListingRow } from '@/data/schema';
 import {
@@ -12,6 +13,7 @@ import {
   countUndated,
   type FilterGroup,
   FURNISHED,
+  NEW_DAYS,
   RANGES,
   type RangeName,
   rangeChange,
@@ -45,6 +47,8 @@ type Props = {
  * The filters, in one line above the map and the results, and under it a chip for each filter
  * that is set. Every filter lives in the URL, so a copied link shows the same listings. The phone
  * layout shows the same filters in a sheet of their own (`FilterSheet`).
+ * Every control has the same weight of letter (`font-normal`), set or not: one that is set is
+ * told by its colour.
  */
 export function FilterBar({ rows, marks, total, shown }: Props) {
   const { filters, setFilters, clearFilters } = useUrlState();
@@ -132,7 +136,7 @@ export function FilterBar({ rows, marks, total, shown }: Props) {
                 key={count}
                 value={String(count)}
                 aria-label={en.filters.bedsChipLabel(formatInteger(count), count === most)}
-                className="px-2 tabular-nums"
+                className="px-2 font-normal tabular-nums"
               >
                 {en.filters.bedsChip(formatInteger(count), count === most)}
               </ToggleGroupItem>
@@ -172,6 +176,18 @@ export function FilterBar({ rows, marks, total, shown }: Props) {
           en.filters.days,
           undated > 0 ? en.filters.undated(formatInteger(undated)) : null,
         )}
+
+        {/* The title is what a screen reader says after the name, too. */}
+        <Toggle
+          variant="outline"
+          size="sm"
+          pressed={filters.fresh}
+          onPressedChange={(fresh) => setFilters({ fresh })}
+          title={en.filters.freshHint(formatInteger(NEW_DAYS))}
+          className="shrink-0 font-normal"
+        >
+          {en.filters.fresh}
+        </Toggle>
 
         <Choice
           label={en.filters.mine.label}
@@ -216,7 +232,7 @@ export function FilterBar({ rows, marks, total, shown }: Props) {
               search.current?.focus();
               clearFilters();
             }}
-            className="shrink-0"
+            className="shrink-0 font-normal"
           >
             {en.filters.clear}
           </Button>

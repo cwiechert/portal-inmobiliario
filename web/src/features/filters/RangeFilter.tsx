@@ -61,7 +61,7 @@ export function RangeFilter(props: Props) {
           size="sm"
           aria-label={bounds}
           data-active={active || undefined}
-          className="border-input data-active:border-primary data-active:bg-primary-wash data-active:font-semibold data-active:text-primary data-active:hover:bg-primary/15"
+          className="border-input font-normal data-active:border-primary data-active:bg-primary-wash data-active:text-primary data-active:hover:bg-primary/15"
         >
           {label}
           <ChevronDown
@@ -223,6 +223,7 @@ export function RangeEditor(props: EditorProps) {
           size="sm"
           aria-disabled={min === null && max === null}
           onClick={() => (min !== null || max !== null) && onChange(null, null)}
+          className="font-normal"
         >
           {en.filters.reset}
         </Button>

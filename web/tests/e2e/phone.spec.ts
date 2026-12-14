@@ -451,6 +451,21 @@ test('the filters open over the whole screen and act at once', async ({ page }) 
   ).toHaveAttribute('aria-valuetext', '90 days');
   await sheet(page).getByRole('button', { name: 'Show outliers' }).tap();
   await expect.poll(() => query(page).outl).toBe('true');
+  const fresh = sheet(page).getByRole('button', { name: 'Show only the new ones' });
+  await fresh.tap();
+  await expect(fresh).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => query(page).fresh).toBe('true');
+  // Every button of the sheet has the same weight of letter, set or not, but the one that
+  // closes it on the results. (The cross has no text.)
+  const bolder = await sheet(page)
+    .locator('button')
+    .filter({ hasText: /./ })
+    .evaluateAll((buttons) =>
+      buttons
+        .filter((button) => getComputedStyle(button).fontWeight !== '400')
+        .map((button) => button.textContent),
+    );
+  expect(bolder).toEqual([await show.textContent()]);
   await clear.tap();
   await expect(show).toHaveText('Show 1.177 listings');
   await expect.poll(() => query(page)).toEqual({});

@@ -3,10 +3,11 @@ import { handleRowKeyDown } from '@/app/listKeyboard';
 import { clearRowHoverOf, useRowHover } from '@/app/useRowHover';
 import { CoverImage } from '@/components/CoverImage';
 import { KindTags, NotSeenTag } from '@/components/KindTags';
-import { factsLine, isNew, listedLine, notSeenLine } from '@/components/listingText';
+import { factsLine, listedLine, notSeenLine } from '@/components/listingText';
 import { PriceText } from '@/components/PriceText';
 import { Badge } from '@/components/ui/badge';
 import type { ListingRow } from '@/data/schema';
+import { isNew } from '@/domain/filters';
 import { locationKey } from '@/domain/locations';
 import { isOutlier } from '@/domain/quality';
 import { MarkButtons, MarkSigns } from '@/features/marks/MarkButtons';
@@ -93,9 +94,7 @@ export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
                 <NotSeenTag text={notSeen} />
               )}
               <KindTags listing={listing} />
-              {notSeen === null && isNew(listing) && (
-                <Badge variant="fresh">{en.listing.isNew}</Badge>
-              )}
+              {isNew(listing) && <Badge variant="fresh">{en.listing.isNew}</Badge>}
               {listing.furnished === true && (
                 <Badge variant="furnished">{en.listing.furnished}</Badge>
               )}

@@ -40,15 +40,6 @@ export function listedLine(listing: Pick<ListingRow, 'days_on_market'>): string 
   return days === 1 ? en.listing.listedYesterday : en.listing.listedDaysAgo(formatInteger(days));
 }
 
-/** Listed with a known date in the last 3 days. */
-export function isNew(listing: Pick<ListingRow, 'days_on_market' | 'listed_date_source'>): boolean {
-  return (
-    listing.listed_date_source !== 'unknown' &&
-    listing.days_on_market !== null &&
-    listing.days_on_market <= 3
-  );
-}
-
 /**
  * `Not seen since 03-12-2026` for a listing the portal's search no longer returns (it shows
  * only because the user kept it); null while it is listed. The words make no claim about why.

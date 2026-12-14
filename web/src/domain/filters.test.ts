@@ -9,6 +9,7 @@ import {
   FILTER_GROUPS,
   type Filters,
   histogram,
+  isNew,
   NO_FILTERS,
   rangeDomain,
   rangeDomains,
@@ -154,6 +155,32 @@ describe('applyFilters', () => {
     expect(filtered(rows, { furn: 'yes' })).toBe('A');
     expect(filtered(rows, { furn: 'no' })).toBe('B');
     expect(filtered(rows, { furn: null })).toBe('A B N');
+  });
+
+  it('keeps the new ones: listed now, with a known date of three days ago at most', () => {
+    const published = { listed_date_source: 'published' as const };
+    const rows = [
+      row('A', { ...published, days_on_market: 0 }),
+      row('B', { listed_date_source: 'first_seen', days_on_market: 3 }),
+      row('C', { ...published, days_on_market: 4 }),
+      row('U', { listed_date_source: 'unknown', days_on_market: null }),
+      row('V', { listed_date_source: 'unknown', days_on_market: 1 }),
+      // A favourite the portal dropped the day after: it shows in its view, and is not new.
+      row('E', { ...published, days_on_market: 1, delisted_at: '2026-12-03T08:12:03' }),
+    ];
+    expect(filtered(rows, { fresh: true })).toBe('A B');
+    expect(filtered(rows, { fresh: false })).toBe('A B C U V');
+    // Next to the range of days both hold.
+    expect(filtered(rows, { fresh: true, dmin: 1 })).toBe('B');
+    const marks: Marks = new Map([
+      ['A', { status: 'favorite', note: null }],
+      ['E', { status: 'favorite', note: null }],
+    ]);
+    const favourites = { ...NO_FILTERS, mine: 'fav' as const };
+    expect(ids(applyFilters(rows, favourites, marks))).toBe('A E');
+    expect(ids(applyFilters(rows, { ...favourites, fresh: true }, marks))).toBe('A');
+    // What the tag New says is the same rule.
+    expect(ids(rows.filter(isNew))).toBe('A B');
   });
 
   describe('days on market', () => {
@@ -343,6 +370,7 @@ describe('activeGroups and clearGroup', () => {
     };
     expect(activeGroups(filters)).toEqual(['q', 'price', 'days', 'outl', 'zone']);
     expect(activeGroups({ ...NO_FILTERS, dmin: 0 })).toEqual(['days']);
+    expect(activeGroups({ ...NO_FILTERS, mine: 'fav', fresh: true })).toEqual(['fresh', 'mine']);
     expect(activeGroups({ ...NO_FILTERS, mine: 'all', outl: true })).toEqual(['mine', 'outl']);
   });
 
@@ -361,6 +389,7 @@ describe('activeGroups and clearGroup', () => {
       furn: 'yes',
       dmin: 7,
       dmax: 30,
+      fresh: true,
       mine: 'fav',
       outl: true,
       zone: [

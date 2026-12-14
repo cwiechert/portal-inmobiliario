@@ -35,6 +35,8 @@ export type Filters = {
   /** Days on the market, both ends included; a listing without a known date never matches. */
   dmin: number | null;
   dmax: number | null;
+  /** True shows only the listings with the tag New (`isNew`). */
+  fresh: boolean;
   /**
    * The view of the user's marks (domain/marks.ts). Null is the everyday one: the listings that
    * are listed and were not discarded.
@@ -60,6 +62,7 @@ export const NO_FILTERS: Filters = {
   furn: null,
   dmin: null,
   dmax: null,
+  fresh: false,
   mine: null,
   outl: false,
   zone: null,
@@ -76,6 +79,7 @@ export const FILTER_GROUPS = [
   'ppm2',
   'furn',
   'days',
+  'fresh',
   'mine',
   'outl',
   'zone',
@@ -100,6 +104,19 @@ export type RangeName = keyof typeof RANGES;
 /** A listing whose date is not known: it has no days on the market to filter by. */
 export function isUndated(row: Pick<ListingRow, 'listed_date_source' | 'days_on_market'>): boolean {
   return row.listed_date_source === 'unknown' || row.days_on_market === null;
+}
+
+/** A listing is new for this many days on the market. */
+export const NEW_DAYS = 3;
+
+/**
+ * Listed now, with a known date of `NEW_DAYS` days ago at most. It is what the tag New says, and
+ * what the filter of the new ones keeps.
+ */
+export function isNew(
+  row: Pick<ListingRow, 'listed_date_source' | 'days_on_market' | 'delisted_at'>,
+): boolean {
+  return row.delisted_at === null && !isUndated(row) && (row.days_on_market ?? 0) <= NEW_DAYS;
 }
 
 /** What a range reads from a listing; null when the listing does not have it. */
@@ -163,6 +180,9 @@ function checksFor(filters: Filters, marks: Marks, skip?: FilterGroup): Check[] 
   if (furn !== null) {
     checks.set('furn', (row) => row.furnished === (furn === 'yes'));
   }
+  if (filters.fresh) {
+    checks.set('fresh', isNew);
+  }
   if (!filters.outl) {
     checks.set('outl', (row) => !isOutlier(row));
   }
@@ -219,6 +239,7 @@ export function activeGroups(filters: Filters): FilterGroup[] {
     ppm2: filters.ppmin !== null || filters.ppmax !== null,
     furn: filters.furn !== null,
     days: filters.dmin !== null || filters.dmax !== null,
+    fresh: filters.fresh,
     mine: filters.mine !== null,
     outl: filters.outl,
     zone: filters.zone !== null,
@@ -236,6 +257,7 @@ const CLEARED: Record<FilterGroup, Partial<Filters>> = {
   ppm2: { ppmin: null, ppmax: null },
   furn: { furn: null },
   days: { dmin: null, dmax: null },
+  fresh: { fresh: false },
   mine: { mine: null },
   outl: { outl: false },
   zone: { zone: null },

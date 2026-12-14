@@ -13,6 +13,7 @@ import {
   BEDS,
   countUndated,
   FURNISHED,
+  NEW_DAYS,
   RANGES,
   type RangeName,
   rangeChange,
@@ -51,7 +52,7 @@ type CloseWatcherLike = { onclose: (() => void) | null; destroy(): void };
  * The filters of the phone layout: one button that opens them as a sheet over the whole screen.
  * They are the filters of the bar (`FilterBar`), each with room for a finger, and they act at
  * once, like there: the button at the bottom says how many listings are left and closes the
- * sheet.
+ * sheet. The name of a filter is in semibold and its choices are not, chosen or not.
  */
 export function FilterSheet({ rows, marks, total, shown }: Props) {
   const { filters, clearFilters } = useUrlState();
@@ -77,7 +78,7 @@ export function FilterSheet({ rows, marks, total, shown }: Props) {
           type="button"
           variant="outline"
           data-active={inUse > 0 || undefined}
-          className="border-input tabular-nums data-active:border-primary data-active:bg-primary-wash data-active:font-semibold data-active:text-primary data-active:hover:bg-primary/15"
+          className="border-input tabular-nums data-active:border-primary data-active:bg-primary-wash data-active:text-primary data-active:hover:bg-primary/15"
         >
           <SlidersHorizontal aria-hidden="true" data-icon="inline-start" />
           {en.sheet.open(inUse === 0 ? null : formatInteger(inUse))}
@@ -108,6 +109,7 @@ export function FilterSheet({ rows, marks, total, shown }: Props) {
             variant="outline"
             aria-disabled={inUse === 0}
             onClick={() => inUse > 0 && clearFilters()}
+            className="font-normal"
           >
             {en.filters.clear}
           </Button>
@@ -213,7 +215,7 @@ function Controls({ rows, marks }: { rows: readonly ListingRow[]; marks: Marks }
               key={count}
               value={String(count)}
               aria-label={en.filters.bedsChipLabel(formatInteger(count), count === most)}
-              className="flex-1 tabular-nums"
+              className="flex-1 font-normal tabular-nums"
             >
               {en.filters.bedsChip(formatInteger(count), count === most)}
             </ToggleGroupItem>
@@ -252,6 +254,21 @@ function Controls({ rows, marks }: { rows: readonly ListingRow[]; marks: Marks }
 
       {range('days', undated > 0 ? en.filters.undated(formatInteger(undated)) : null)}
 
+      <Part>
+        <p className="font-semibold tracking-tight">{en.sheet.fresh}</p>
+        <Toggle
+          variant="outline"
+          pressed={filters.fresh}
+          onPressedChange={(fresh) => setFilters({ fresh })}
+          className="self-start font-normal"
+        >
+          {en.sheet.onlyFresh}
+        </Toggle>
+        <p className="text-xs text-muted-foreground">
+          {en.filters.freshHint(formatInteger(NEW_DAYS))}
+        </p>
+      </Part>
+
       {/* Five choices do not fit in a line of buttons: a list, as on a wide screen. */}
       <Part>
         <p id={mineLabel} className="font-semibold tracking-tight">
@@ -277,7 +294,7 @@ function Controls({ rows, marks }: { rows: readonly ListingRow[]; marks: Marks }
           variant="outline"
           pressed={filters.outl}
           onPressedChange={(outl) => setFilters({ outl })}
-          className="self-start"
+          className="self-start font-normal"
         >
           {en.results.showOutliersLabel}
         </Toggle>
@@ -292,7 +309,7 @@ function Controls({ rows, marks }: { rows: readonly ListingRow[]; marks: Marks }
             type="button"
             variant="outline"
             onClick={() => setFilters({ zone: null })}
-            className="self-start"
+            className="self-start font-normal"
           >
             <X aria-hidden="true" data-icon="inline-start" />
             {en.zone.clear}
@@ -335,7 +352,7 @@ function OneOf(props: {
         onValueChange={(next) => next !== '' && onChange(next === ANY ? null : next)}
         className="w-full"
       >
-        <ToggleGroupItem value={ANY} className="flex-1">
+        <ToggleGroupItem value={ANY} className="flex-1 font-normal">
           {en.filters.any}
         </ToggleGroupItem>
         {options.map((option) => (
@@ -343,7 +360,7 @@ function OneOf(props: {
             key={option.value}
             value={option.value}
             aria-label={option.name}
-            className="flex-1 tabular-nums"
+            className="flex-1 font-normal tabular-nums"
           >
             {option.label}
           </ToggleGroupItem>
