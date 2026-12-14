@@ -817,7 +817,7 @@
 >       is the GitHub job's only: the first load of the new kinds runs from the owner's PC.
 >     - **The app.** Rent and sale are two modes with a selector on the header band, never
 >       mixed; apartment or house is a filter inside a mode. A sale's price is its price, in
->       pesos, with no building fees. The app is named `Properties`.
+>       pesos (in UF since amendment 26), with no building fees. The app is named `Properties`.
 >     - **Sequence (section 8).** Rows 13.1 to 13.6 of its table. Every push and every
 >       change of the database is asked for at its step.
 > 23. **The filters, after the owner used them (2026-12-14).** Two requests of the owner.
@@ -847,7 +847,8 @@
 >       order, the zone and the filters that mean the same in both; the two price ranges and
 >       Furnishing go, and what was open closes.
 >     - **A mode without listings** is empty and says it: `There are no listings for sale yet.`
->     - **A sale** shows its price in pesos with the published UF in small type, and nothing of a
+>     - **A sale** shows its price in pesos with the published UF in small type (the other way
+>       round since amendment 26), and nothing of a
 >       rent: no fees, no "per month", no Furnishing (column or filter). No price limit makes a
 >       sale an outlier yet; its area and its rooms do.
 >     - **The marks** are of one listing, so each mode has its own favourites on screen. The
@@ -855,6 +856,69 @@
 >       columns more (`operation`, `property_type`) and is `properties-marks-<today>.csv`.
 >     - **The band.** The user's address shows from 1280 px: between 768 px and there its room
 >       is the selector's.
+> 25. **A new look: the filters show the data (2026-12-14).** The owner found that the interface
+>     lacked design, was shown three directions on a canvas, and chose the third. It replaces the
+>     look of amendments 15 and 18 (petrol, copper, the header band), the filter bar with its
+>     popovers and its line of chips (16 and 23), and the clusters of the map (4.6 and 12). What
+>     the filters do, the address, the marks and the two modes are as they were.
+>     - **Colour is data.** Everything that is not data is ink, paper and greys: what is chosen
+>       or set is filled with ink. The only colours are five, from yellow to dark violet, for
+>       the price per m²: each holds a fifth of the listings of the mode, of its apartments or
+>       of its houses when one type is chosen, and no other filter moves them
+>       (`domain/colorScale.ts`). The bars of that filter, the markers, the dot before the
+>       price per m² of a row, the popup, the card and the panel have the same colour. A
+>       listing without a known price per m², or that the portal dropped, is grey. This brings
+>       forward from milestone 14 the colouring of the map with its legend, and nothing else
+>       of it.
+>     - **The column of the filters** (304 px, at the left) from a window of 1280 px in the map
+>       view and of 1600 in the table view; it can be folded, and the choice holds while the tab
+>       is open. With less room, and on a phone, the same controls are in a sheet that opens
+>       from a button with the number of filters in use: at the left of the page, which stays
+>       in sight, or over the whole screen of a phone. Each range shows how the listings that
+>       the other filters keep are spread over its values, with its slider on that chart; its
+>       name unfolds the two fields and its note. Each choice says how many listings it leaves
+>       (the current ones among its own choices do not count), and lets go when it is pressed
+>       again, so there is no "Any". The chips went: a range that is set says its bounds next to
+>       its name with a cross, and one link clears them all. The type and the furnishing are
+>       buttons too; the view of the marks stays a list.
+>     - **The map without clusters.** Every location is a marker at every zoom, so where the
+>       dear homes are shows from the first view. From far away they are small, and larger when
+>       few are left (`markerSize`); a building's count shows from zoom 13.5 and the prices
+>       from 15. The base map is the same one (OpenFreeMap's positron) with its colours changed
+>       to the greys of the app as it arrives (`baseStyle.ts`). A favourite has an ink ring. The
+>       legend shows only where the bars that explain the colours do not.
+>     - **The header** is one line of 56 px: the name and the choice of the mode (over the
+>       column when it is there), how many listings there are in words (`116 houses for rent of
+>       1.180 active listings`; the total only when the filters hide some), the two rates, the
+>       two views, and `Account`, which holds the user's address, the export of the marks and
+>       the way out, and the rates where the header has no room.
+>     - **Type.** The price of a row is 16 px in bold and the count 20 px; the font is still the
+>       device's. The canvas used Archivo, which would be a new package: the owner decides.
+> 26. **The sales in UF, and the new look reviewed (2026-12-15).** The owner used the new look,
+>     confirmed the map without clusters, and found that homes are sold in UF here: the sales in
+>     pesos of amendments 22 and 24 were the odd ones.
+>     - **A sale is in UF** wherever a price is: the rows, the markers, the table, the popup, the
+>       card, the panel, the two price filters and the order. `UF 11.165 $462.984.079`: the
+>       pesos of the day are the small type. The price per m² has one decimal (`UF 62,5/m²`).
+>       One published in pesos or dollars shows whole UF, with the published price in small
+>       type. The filters step by 250 UF, and by 1 UF per m². A rent stays in pesos with its UF
+>       in small type (amendment 19). The figures are `price_uf` and `price_uf_per_m2`, which
+>       `all_listings_v` already gives: the database does not change. A price in an address
+>       saved before, `op=sale&pmin=200000000`, is now read as UF and finds nothing.
+>     - **No colour, two reasons.** A marker or a dot without a known price per m² is a grey
+>       disc; one that the portal dropped is an empty grey ring. They looked the same.
+>     - **The legend** is also over the table when the column of the filters is not on screen and
+>       the table has the room.
+>     - **The column** also has, only while they are set, the two filters that are set elsewhere
+>       (the unusual listings and the zone), so each one that counts in "Clear N filters" can be
+>       seen and taken away there. When the window gets too narrow for the column, the focus it
+>       held goes to the button that opens the sheet.
+>     - **Typing in a range.** Esc leaves the text that was being typed and folds the fields; it
+>       does not also give up a zone that is being drawn.
+>     - **A finger** on a slider scrolls at every width, not only on a phone: a tablet has the
+>       column or the sheet too. Only the thumbs move, and only sideways.
+>     - **The export** says how it went also when the Account menu closed meanwhile, and the
+>       messages keep clear of the sheet's `Show N listings`.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

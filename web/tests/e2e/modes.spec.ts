@@ -1,6 +1,7 @@
 import {
   chooseMode,
   collectErrors,
+  count,
   expect,
   jumpTo,
   type Locator,
@@ -22,13 +23,12 @@ import {
 // Whatever is said of a mode "not in memory" starts after a reload: the mock's listings are read
 // again then, in half a second.
 
-const RENTS = '1.177 of 1.180 active listings';
-const SALES = '599 of 600 active listings';
+const RENTS = '1.177 homes for rent of 1.180 active listings';
+const SALES = '599 homes for sale of 600 active listings';
 /** A house at UF 110.000: the longest price a row can show. */
 const DEAR = 'SALE100021';
 const SINGLE_KEY = '-33.404826,-70.564239'; // MOCK000061, the 274th of the rents (page 3)
 
-const count = (page: Page) => page.locator('[data-results-count]');
 const details = (page: Page) => page.getByRole('region', { name: 'Listing details' });
 const tableOf = (page: Page) => page.getByRole('region', { name: 'Table of listings' });
 const mapRegion = (page: Page) => page.getByRole('region', { name: 'Map of listings' });
@@ -73,7 +73,7 @@ async function recordTexts(page: Page) {
     const lookAtAll = () => {
       look('heading', '[data-results-count]');
       look('panel', 'section[aria-label="Listing details"]');
-      look('said', 'search > [aria-live]');
+      look('said', '[data-results-said]');
     };
     lookAtAll();
     new MutationObserver(lookAtAll).observe(document.body, {
@@ -120,7 +120,7 @@ test('the header swaps the rents and the sales; what means the same in both stay
   // nothing says whether a home for sale is furnished.
   await expect.poll(() => query(page)).toEqual({ op: 'sale', beds: '3', sort: 'total_clp.asc' });
   await expect(mode(page, 'Sale')).toBeChecked();
-  await expect(count(page)).toHaveText('145 of 600 active listings');
+  await expect(count(page)).toHaveText('145 homes for sale of 600 active listings');
   const ids = await rowIds(page);
   expect(ids).toHaveLength(100);
   expect(ids.every((id) => id.startsWith('SALE'))).toBe(true);
@@ -143,15 +143,13 @@ test('the header swaps the rents and the sales; what means the same in both stay
   expect(errors).toEqual([]);
 });
 
-test('a sale says its price in pesos and as published, and nothing about a rent', async ({
-  page,
-}) => {
+test('a sale says its price in UF and in pesos, and nothing about a rent', async ({ page }) => {
   const errors = collectErrors(page);
   await openApp(page, `/?op=sale&id=${DEAR}`);
   const panel = details(page);
-  await expect(panel.getByText('$4.561.419.500', { exact: true })).toBeVisible();
-  await expect(panel).toContainText('Published at UF 110.000,00 · UF of 04-12-2026: $41.467,45');
-  await expect(panel).toContainText('$5.068.244/m²');
+  await expect(panel.getByText('UF 110.000', { exact: true })).toBeVisible();
+  await expect(panel).toContainText('$4.561.419.500 · UF of 04-12-2026: $41.467,45');
+  await expect(panel).toContainText('UF 122,2/m²');
   await expect(panel).not.toContainText('per month');
   await expect(panel).not.toContainText('common expenses');
   // The fee its page states is in no figure of the app: it stays among what the page says.
@@ -159,17 +157,56 @@ test('a sale says its price in pesos and as published, and nothing about a rent'
   await panel.getByRole('button', { name: 'Close' }).click();
 
   // The price of a range is the price, not one per month, and there is nothing to add to it.
-  await page.getByRole('button', { name: 'Price', exact: true }).click();
-  const popover = page.getByRole('dialog', { name: 'Price', exact: true });
-  await expect(popover.getByText('Price', { exact: true })).toBeVisible();
-  await expect(popover).not.toContainText('Rent');
-  // Its slider goes in steps of ten millions.
-  const most = popover.getByRole('slider', { name: 'Maximum: Price' });
+  const filters = page.getByRole('search', { name: 'Filters' });
+  const price = filters.getByRole('group', { name: 'Price', exact: true });
+  await price.getByRole('button', { name: 'Price', exact: true }).click();
+  await expect(price.getByLabel('To', { exact: true })).toBeVisible();
+  await expect(price).toHaveAccessibleDescription(
+    'In UF. A price published in pesos counts at the UF of today.',
+  );
+  // Its slider goes in steps of 250 UF.
+  const most = price.getByRole('slider', { name: 'Maximum: Price' });
   await most.focus();
   await page.keyboard.press('ArrowLeft');
-  await expect.poll(() => query(page).pmax).toMatch(/^\d+0000000$/);
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: /^Furnishing/ })).toHaveCount(0);
+  await expect.poll(() => Number(query(page).pmax) % 250).toBe(0);
+  await expect(most).toHaveAttribute('aria-valuetext', /^UF [\d.]+$/);
+  await expect(filters.getByRole('button', { name: /^New only/ })).toBeVisible();
+  await expect(filters.getByRole('button', { name: /^Furnished/ })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('the sales are filtered and ordered by their UF, also the one published in pesos', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  // SALE100022 was published at $1.968.000.000, which are UF 47.458,91 of the day.
+  await openApp(page, '/?op=sale&pmin=47400&pmax=47500');
+  const row = sidePanel(page).locator('[data-row="SALE100022"]');
+  await expect(row).toContainText('UF 47.459 $1.968.000.000');
+  const filters = page.getByRole('search', { name: 'Filters' });
+  const price = filters.getByRole('group', { name: 'Price', exact: true });
+  await expect(price).toContainText('UF 47.400 to UF 47.500');
+  await row.click();
+  await expect(details(page)).toContainText(
+    'Published at $1.968.000.000 · UF of 04-12-2026: $41.467,45',
+  );
+  await details(page).getByRole('button', { name: 'Close' }).click();
+
+  // The price per m² in UF too. A bound is whole: what is typed after the comma is left out.
+  const perM2 = filters.getByRole('group', { name: 'Price per m²', exact: true });
+  await price.getByRole('button', { name: 'Remove the filter: Price' }).click();
+  await perM2.getByRole('button', { name: 'Price per m²', exact: true }).click();
+  await perM2.getByLabel('To', { exact: true }).fill('62,5');
+  await perM2.getByLabel('To', { exact: true }).press('Enter');
+  await expect(perM2).toContainText('up to UF 62');
+  await expect.poll(() => query(page)).toEqual({ op: 'sale', ppmax: '62' });
+  const figures = await rows(page).evaluateAll((items) =>
+    items.map((item) =>
+      Number(/UF ([\d,]+)\/m²/.exec(item.textContent ?? '')?.[1]?.replace(',', '.')),
+    ),
+  );
+  expect(figures.length).toBeGreaterThan(0);
+  expect(Math.max(...figures)).toBeLessThanOrEqual(62);
   expect(errors).toEqual([]);
 });
 
@@ -194,8 +231,8 @@ test('the popup of a sale is as low as that of a rent, with the flat whole on on
   await chooseMode(page, 'Sale');
   const sale = await hoverAt([-70.613914, -33.42271], '-33.422710,-70.613914'); // SALE100021
   expect(sale).toBe(rent);
-  const flat = popup.getByText('$5.068.244/m²');
-  await expect(flat).toContainText(' m² · $5.068.244/m²');
+  const flat = popup.getByText('UF 122,2/m²');
+  await expect(flat).toContainText(' m² · UF 122,2/m²');
   expect(await flat.evaluate((line) => line.scrollWidth - line.clientWidth)).toBe(0);
 });
 
@@ -203,7 +240,7 @@ test('the longest price fits in a row of the list and of the table', async ({ pa
   await openApp(page, `/?op=sale&sort=total_clp.desc`);
   const first = rows(page).first();
   await expect(first).toHaveAttribute('data-row', DEAR);
-  await expect(first).toContainText('$4.561.419.500 UF 110.000,00');
+  await expect(first).toContainText('UF 110.000 $4.561.419.500');
   await expect(first).not.toContainText('rent only');
   expect(await shapeOf(sidePanel(page).locator('[data-rows]'), '[data-row]')).toEqual({
     heights: [81],
@@ -216,7 +253,7 @@ test('the longest price fits in a row of the list and of the table', async ({ pa
   await page.goto(`/?op=sale&sort=total_clp.desc&v=table`);
   await whenIdle(page);
   await expect(tableOf(page).locator(`[data-row="${DEAR}"]`)).toContainText(
-    '$4.561.419.500 UF 110.000,00',
+    'UF 110.000 $4.561.419.500',
   );
   expect(await shapeOf(tableOf(page).locator('[data-rows]'), 'tbody tr')).toEqual({
     heights: [36],
@@ -267,7 +304,7 @@ test('of every filter only the prices and the furnishing go with the change of m
   const { zone, ...rest } = kept;
   await expect.poll(left).toEqual({ ...rest, op: 'sale', corners: zone.split('~').length });
   await whenIdle(page);
-  await expect(count(page)).toContainText('of 600 listings');
+  await expect(count(page)).toHaveText('2 listings of 600');
 });
 
 test('the choice of the mode closes what is open and keeps the keyboard; a zone being drawn goes on', async ({
@@ -407,7 +444,7 @@ test('listings that cannot be loaded say so in their place, next to a Retry; the
   await expect(count(page)).toHaveText('Listings for sale not loaded');
   const panel = sidePanel(page);
   await expect(panel).toContainText('No connection to the server.');
-  await expect(page.locator('search > [aria-live]')).toHaveText(
+  await expect(page.locator('[data-results-said]')).toHaveText(
     'Listings for sale not loaded. No connection to the server. Check the internet connection and try again.',
   );
   await expect(rows(page)).toHaveCount(0);
@@ -569,9 +606,9 @@ test('a mode without listings is empty and says that, whatever the filters', asy
   await chooseMode(page, 'Sale');
   await whenIdle(page);
   const panel = sidePanel(page);
-  await expect(count(page)).toHaveText('0 active listings');
+  await expect(count(page)).toHaveText('0 homes for sale');
   await expect(panel).toContainText('There are no listings for sale yet.');
-  await expect(page.locator('search > [aria-live]')).toHaveText(
+  await expect(page.locator('[data-results-said]')).toHaveText(
     'There are no listings for sale yet.',
   );
   await expect(panel.getByRole('navigation', { name: 'Pages' })).toHaveCount(0);
@@ -579,12 +616,11 @@ test('a mode without listings is empty and says that, whatever the filters', asy
   await expect(mapRegion(page)).toBeVisible();
 
   // A range has no slider with nothing to measure, and can be typed all the same.
-  await page.getByRole('button', { name: 'Price', exact: true }).click();
-  const popover = page.getByRole('dialog', { name: 'Price', exact: true });
-  await expect(popover.getByRole('slider')).toHaveCount(0);
-  await popover.getByLabel('From').fill('300000000');
+  const price = page.getByRole('group', { name: 'Price', exact: true });
+  await price.getByRole('button', { name: 'Price', exact: true }).click();
+  await expect(price.getByRole('slider')).toHaveCount(0);
+  await price.getByLabel('From', { exact: true }).fill('300000000');
   await page.keyboard.press('Enter');
-  await page.keyboard.press('Escape');
   await expect.poll(() => query(page)).toEqual({ op: 'sale', pmin: '300000000' });
   // No filter hides anything here: there is none to clear in the place of the rows.
   await expect(panel).toContainText('There are no listings for sale yet.');
@@ -594,7 +630,7 @@ test('a mode without listings is empty and says that, whatever the filters', asy
   await page.goto('/?op=sale&v=table');
   await whenIdle(page);
   await expect(tableOf(page)).toContainText('There are no listings for sale yet.');
-  await expect(count(page)).toHaveText('0 active listings');
+  await expect(count(page)).toHaveText('0 homes for sale');
   expect(errors).toEqual([]);
 });
 
@@ -616,11 +652,11 @@ test('the favourites of an empty mode lead back to it', async ({ page }) => {
 test('a type that is not loaded yet is a filter that finds nothing', async ({ page }) => {
   await leaveOut(page, 'sale-apartment');
   await openApp(page, '/?op=sale&type=apartment');
-  await expect(count(page)).toHaveText('0 of 302 active listings');
+  await expect(count(page)).toHaveText('0 apartments for sale of 302 active listings');
   const panel = sidePanel(page);
   await expect(panel).toContainText('No listing matches these filters.');
   await panel.getByRole('button', { name: 'Clear filters' }).click();
-  await expect(count(page)).toHaveText('301 of 302 active listings');
+  await expect(count(page)).toHaveText('301 homes for sale of 302 active listings');
   await expect(rows(page).first()).toBeFocused();
 });
 

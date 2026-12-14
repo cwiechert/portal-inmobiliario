@@ -1,17 +1,17 @@
 import { X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import { CoverImage } from '@/components/CoverImage';
+import { HeatDot } from '@/components/HeatDot';
 import { KindTags } from '@/components/KindTags';
-import { flatParts } from '@/components/listingText';
-import { MarkerDot } from '@/components/MarkerDot';
+import { flatParts, priceSpan } from '@/components/listingText';
 import { PriceText } from '@/components/PriceText';
 import { Button } from '@/components/ui/button';
 import type { ListingRow } from '@/data/schema';
-import type { LocationGroup } from '@/domain/locations';
+import { type LocationGroup, medianPerM2 } from '@/domain/locations';
 import { getCurrentMap } from '@/features/map/mapInstance';
 import { MarkSigns } from '@/features/marks/MarkButtons';
 import { en } from '@/i18n/en';
-import { formatClp, formatInteger } from '@/lib/format';
+import { formatInteger } from '@/lib/format';
 import { animationMs } from '@/lib/motion';
 
 type Props = {
@@ -86,9 +86,6 @@ export function PhoneMapCard({ group, members, onOpen, onHide }: Props) {
  * title.
  */
 function One({ listing }: { listing: ListingRow }) {
-  const parts = flatParts(listing);
-  // On two lines for a sale, whose millions per m² do not fit next to the rest of the flat.
-  const lines = listing.operation === 'sale' ? parts : [parts.join(' · ')];
   return (
     <>
       <CoverImage id={listing.cover_id} className="h-[60px] w-20" />
@@ -96,11 +93,15 @@ function One({ listing }: { listing: ListingRow }) {
         <span className="text-md font-semibold tracking-tight">
           <PriceText listing={listing} layout="stacked" />
         </span>
-        {lines.map((line) => (
-          <span key={line} className="truncate tabular-nums text-foreground-soft">
-            {line}
-          </span>
-        ))}
+        {/* On a narrow phone the dearest sales need a second line: the price per m² goes whole. */}
+        <span className="tabular-nums text-foreground-soft">
+          {flatParts(listing).map((part, index) => (
+            <Fragment key={part}>
+              {index > 0 && ' · '}
+              <span className="whitespace-nowrap">{part}</span>
+            </Fragment>
+          ))}
+        </span>
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <MarkSigns id={listing.id} />
           <span className="min-w-0 flex-1 truncate">{listing.title ?? listing.id}</span>
@@ -112,22 +113,18 @@ function One({ listing }: { listing: ListingRow }) {
 }
 
 function Several({ members }: { members: readonly ListingRow[] }) {
-  const prices = members.flatMap((member) => member.total_clp ?? []);
-  const lowest = Math.min(...prices);
-  const highest = Math.max(...prices);
+  const prices = priceSpan(members);
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-1">
       <span className="flex items-center gap-2 text-md font-semibold tracking-tight tabular-nums">
-        <MarkerDot />
+        <HeatDot
+          perM2={medianPerM2(members)}
+          listed={members.some((member) => member.delisted_at === null)}
+          marker
+        />
         {en.map.listingsHere(formatInteger(members.length))}
       </span>
-      {prices.length > 0 && (
-        <span className="tabular-nums text-foreground-soft">
-          {lowest === highest
-            ? formatClp(lowest)
-            : en.map.priceRange(formatClp(lowest), formatClp(highest))}
-        </span>
-      )}
+      {prices !== null && <span className="tabular-nums text-foreground-soft">{prices}</span>}
       <span className="text-xs text-muted-foreground">{en.phone.seeAll}</span>
     </span>
   );

@@ -2,7 +2,7 @@ import * as React from "react"
 import { cn } from "cn"
 import { Popover as PopoverPrimitive } from "radix-ui"
 
-// From the shadcn registry, then adapted to the app's direction (design amendment 15):
+// From the shadcn registry, then adapted to the app's direction (design amendment 25):
 // it floats over the map, so it has the one shadow of the app.
 function Popover({
   ...props

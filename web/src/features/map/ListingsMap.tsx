@@ -1,5 +1,5 @@
 import * as maplibregl from 'maplibre-gl';
-import { useEffect, useRef, useState } from 'react';
+import { use, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Layer,
   type MapLayerMouseEvent,
@@ -8,28 +8,26 @@ import {
   NavigationControl,
   Source,
 } from 'react-map-gl/maplibre';
+import { HeatLegend } from '@/components/HeatLegend';
 import type { ListingRow } from '@/data/schema';
 import type { Bounds, LocationCollection, LocationGroup } from '@/domain/locations';
 import type { AreaOutline } from '@/domain/searchArea';
 import { corner, type Zone } from '@/domain/zone';
 import { en } from '@/i18n/en';
-import { animationMs } from '@/lib/motion';
 import { useIsPhone } from '@/lib/useIsPhone';
 import { finishDraft, useUiStore } from '@/state/uiStore';
+import { loadBaseStyle } from './baseStyle';
 import { DockCamera } from './DockCamera';
 import { Highlight } from './Highlight';
 import { HoverPopup } from './HoverPopup';
 import {
-  CLUSTER_OPTIONS,
-  CLUSTERS_LAYER,
   DEFAULT_BOUNDS,
-  FALLBACK_STYLE,
   FIRST_VIEW_PADDING,
   HIT_LAYER,
-  LOCATION_LAYERS,
   LOCATIONS_SOURCE,
+  locationLayers,
+  markerSize,
   SEARCH_AREA_SOURCE,
-  STYLE_URL,
   searchAreaOutline,
 } from './layers';
 import { setCurrentMap } from './mapInstance';
@@ -60,9 +58,14 @@ type Props = {
   docked: boolean;
   /** The box around the locations of the matching listings; null when nothing matches. */
   matchBounds: Bounds | null;
+  /** True where nothing else on screen says what the colours of the markers are. */
+  legend: boolean;
 };
 
-const INTERACTIVE_LAYERS = [CLUSTERS_LAYER, HIT_LAYER];
+/** Asked for once, as the code of the map arrives; the map is made when it is here. */
+const baseStyle = loadBaseStyle();
+
+const INTERACTIVE_LAYERS = [HIT_LAYER];
 /** A click this close to a corner of the zone being drawn counts as a click on it. */
 const CORNER_REACH_PX = 12;
 /**
@@ -71,61 +74,37 @@ const CORNER_REACH_PX = 12;
  */
 const TAP_REACH_PX = 22;
 
-type Picked =
-  | { kind: 'cluster'; id: number; center: [number, number] }
-  | { kind: 'location'; key: string }
-  | null;
-
 /**
- * What a pointer at `point` is on, given the features of the interactive layers there (the one
- * drawn on top first).
+ * The location a pointer at `point` means, of the markers given, or null without any within
+ * `reach` of it. The hit circles are larger than the markers, so those of close buildings
+ * overlap, and the map lists the one drawn last first: the one meant is the nearest.
  */
 function pick(
   map: maplibregl.Map,
   point: maplibregl.Point,
   features: readonly maplibregl.MapGeoJSONFeature[],
-): Picked {
-  const top = features[0];
-  if (!top) {
-    return null;
+  reach = Number.POSITIVE_INFINITY,
+): string | null {
+  let key: string | null = null;
+  let nearest = reach;
+  for (const { geometry, properties } of features) {
+    const centre = (geometry as { coordinates: [number, number] }).coordinates;
+    const distance = map.project(centre).dist(point);
+    if (distance <= nearest) {
+      nearest = distance;
+      key = String(properties.key);
+    }
   }
-  const centerOf = (feature: maplibregl.MapGeoJSONFeature) =>
-    (feature.geometry as { coordinates: [number, number] }).coordinates;
-  if (top.layer.id === CLUSTERS_LAYER) {
-    return { kind: 'cluster', id: Number(top.properties.cluster_id), center: centerOf(top) };
-  }
-  // The hit circles are larger than the markers, so those of close buildings overlap, and the
-  // map lists the one drawn last first: the marker meant is the one nearest to the pointer.
-  // (Clusters are drawn above the markers, so none of the features here is a cluster.)
-  const distance = (feature: maplibregl.MapGeoJSONFeature) =>
-    map.project(centerOf(feature)).dist(point);
-  const nearest = features.reduce(
-    (best, feature) => (distance(feature) < distance(best) ? feature : best),
-    top,
-  );
-  return { kind: 'location', key: String(nearest.properties.key) };
+  return key;
 }
 
-/**
- * What a finger meant by a tap at `point` that is on nothing: of the markers and clusters
- * with their centre within reach, the nearest, alone in a list for `pick`.
- */
-function withinReach(
-  map: maplibregl.Map,
-  point: maplibregl.Point,
-  layers: string[],
-): maplibregl.MapGeoJSONFeature[] {
+/** What a finger meant by a tap at `point` that is on no marker. */
+function withinReach(map: maplibregl.Map, point: maplibregl.Point, layers: string[]) {
   const around: [maplibregl.PointLike, maplibregl.PointLike] = [
     [point.x - TAP_REACH_PX, point.y - TAP_REACH_PX],
     [point.x + TAP_REACH_PX, point.y + TAP_REACH_PX],
   ];
-  const distance = (feature: maplibregl.MapGeoJSONFeature) =>
-    map.project((feature.geometry as { coordinates: [number, number] }).coordinates).dist(point);
-  const [nearest] = map
-    .queryRenderedFeatures(around, { layers })
-    .filter((feature) => distance(feature) <= TAP_REACH_PX)
-    .sort((a, b) => distance(a) - distance(b));
-  return nearest ? [nearest] : [];
+  return pick(map, point, map.queryRenderedFeatures(around, { layers }), TAP_REACH_PX);
 }
 
 function clearMapHover() {
@@ -152,15 +131,15 @@ function drawClick(event: MapLayerMouseEvent, onZone: (zone: Zone) => void) {
 
 export function ListingsMap(props: Props) {
   const { locations, searchArea, bounds, byId, groupByKey, selectedKey, onLocationClick } = props;
-  const { zone, onZone, docked, matchBounds } = props;
-  const [mapStyle, setMapStyle] = useState<MapProps['mapStyle']>(STYLE_URL);
+  const { zone, onZone, docked, matchBounds, legend } = props;
+  const mapStyle = use(baseStyle);
+  const size = markerSize(locations.features.length);
+  const layers = useMemo(() => locationLayers(size), [size]);
   const [failed, setFailed] = useState(false);
   const [cursor, setCursor] = useState('');
   const phone = useIsPhone();
   // Changes only when a drawing starts or ends, so the map does not redraw per corner.
   const drawing = useUiStore((state) => state.draft !== null);
-  // True once the style document has been read: later errors are single tiles, icons or fonts.
-  const styleRead = useRef(false);
   // When a click closed the zone being drawn. The rest of a double click on that spot must not
   // open the marker under it or zoom in.
   const zoneClosedAt = useRef(Number.NEGATIVE_INFINITY);
@@ -180,10 +159,8 @@ export function ListingsMap(props: Props) {
       // The map could not be created at all, usually because WebGL2 is not available.
       setCurrentMap('failed');
       setFailed(true);
-    } else if (!styleRead.current && mapStyle === STYLE_URL) {
-      // The base map's style did not arrive: keep the markers on a plain background.
-      setMapStyle(FALLBACK_STYLE);
     } else {
+      // A single tile, icon or font of the base map.
       console.error(event.error);
     }
   };
@@ -202,21 +179,10 @@ export function ListingsMap(props: Props) {
     // Ask the map now. `event.features` is what react-map-gl found at the last mouse move, which
     // is out of date once the map has moved under a resting pointer (wheel zoom, an animation).
     const map = event.target;
-    const layers = INTERACTIVE_LAYERS.filter((id) => map.getLayer(id));
-    let features = map.queryRenderedFeatures(event.point, { layers });
-    if (features.length === 0 && phone) {
-      // A finger is blunter than a pointer, and a marker is smaller than a fingertip.
-      features = withinReach(map, event.point, layers);
-    }
-    const picked = pick(map, event.point, features);
-    if (picked?.kind === 'cluster') {
-      // Zoom in to the level where the cluster splits.
-      const source = map.getSource<maplibregl.GeoJSONSource>(LOCATIONS_SOURCE);
-      void source?.getClusterExpansionZoom(picked.id).then((zoom) => {
-        map.easeTo({ center: picked.center, zoom, duration: animationMs() });
-      });
-    }
-    onLocationClick(picked?.kind === 'location' ? picked.key : null);
+    const targets = INTERACTIVE_LAYERS.filter((id) => map.getLayer(id));
+    const key = pick(map, event.point, map.queryRenderedFeatures(event.point, { layers: targets }));
+    // A finger is blunter than a pointer, and a marker is smaller than a fingertip.
+    onLocationClick(key ?? (phone ? withinReach(map, event.point, targets) : null));
   };
 
   // A mouse move brings the features under it, so they are current. A tap on a touch screen also
@@ -226,9 +192,9 @@ export function ListingsMap(props: Props) {
     if (useUiStore.getState().draft || !window.matchMedia('(hover: hover)').matches) {
       return;
     }
-    const picked = pick(event.target, event.point, event.features ?? []);
-    if (picked?.kind === 'location') {
-      useUiStore.getState().setHover({ locKey: picked.key, listingId: null, source: 'map' });
+    const key = pick(event.target, event.point, event.features ?? []);
+    if (key !== null) {
+      useUiStore.getState().setHover({ locKey: key, listingId: null, source: 'map' });
     } else {
       clearMapHover();
     }
@@ -275,9 +241,6 @@ export function ListingsMap(props: Props) {
         }
       }}
       onError={handleError}
-      onStyleData={() => {
-        styleRead.current = true;
-      }}
       onLoad={(event) => {
         event.target.touchZoomRotate.disableRotation();
         setCurrentMap(event.target);
@@ -290,31 +253,26 @@ export function ListingsMap(props: Props) {
       <Source id={SEARCH_AREA_SOURCE} type="geojson" data={searchArea}>
         <Layer {...searchAreaOutline} />
       </Source>
-      <Source
-        id={LOCATIONS_SOURCE}
-        type="geojson"
-        data={locations}
-        promoteId="key"
-        {...CLUSTER_OPTIONS}
-      >
-        {LOCATION_LAYERS.map((layer) => (
+      <Source id={LOCATIONS_SOURCE} type="geojson" data={locations} promoteId="key">
+        {layers.map((layer) => (
           <Layer key={layer.id} {...layer} />
         ))}
       </Source>
       <ZoneLayer zone={zone} />
-      <Highlight groupByKey={groupByKey} selectedKey={selectedKey} docked={docked} />
+      <Highlight locations={locations} size={size} selectedKey={selectedKey} docked={docked} />
       <HoverPopup byId={byId} groupByKey={groupByKey} compact={docked} />
       <DockCamera docked={docked} matchBounds={matchBounds} firstBounds={bounds} />
       {/* Above the map's own canvas, which comes later in the page. The small map of the
           table view has no room for them: a zone is drawn on the big one. */}
       {!docked && (
         <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-col items-start gap-2 max-md:right-2.5">
+          <ZoneControls zone={zone} onZone={onZone} />
+          {legend && <HeatLegend className="rounded-md bg-background px-2 py-1 shadow-overlay" />}
           {searchArea.features.length > 0 && (
             <p className="rounded-md bg-background px-2 py-1 text-xs text-muted-foreground shadow-overlay">
               {en.map.searchArea}
             </p>
           )}
-          <ZoneControls zone={zone} onZone={onZone} />
         </div>
       )}
     </MapView>

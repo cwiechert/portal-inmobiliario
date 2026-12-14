@@ -11,23 +11,23 @@ type Props = {
  * What the price is made of. With building fees, the rent (as published when that is in UF or
  * dollars) plus the fee: `UF 45,00 + $166.000`. Without, the published UF or dollar rent if
  * there is one, and `rent only`, or `fees unread` while the page that would state them was not
- * read. For a sale, the price as published when that is in UF or dollars: `UF 20.900,00`.
- * Nothing without a rate: the price is the published one itself.
+ * read. For a sale, the same price in pesos: `$866.669.705`, or as published when that is not in
+ * UF. Nothing without a rate: the price is the published one itself.
  */
-function madeOf({ original, rent, fee, feeUnread }: DisplayPrice): string | null {
+function madeOf({ published, inPesos, rent, fee, feeUnread }: DisplayPrice): string | null {
   if (rent === null) {
-    return original;
+    return published ?? inPesos;
   }
   if (fee !== null) {
-    return en.listing.rentPlusFeeShort(original ?? rent, fee);
+    return en.listing.rentPlusFeeShort(published ?? rent, fee);
   }
   const alone = feeUnread ? en.listing.feesUnread : en.listing.rentOnly;
-  return original === null ? alone : `${original} · ${alone}`;
+  return published === null ? alone : `${published} · ${alone}`;
 }
 
 /**
- * A listing's price in pesos (a rent with its building fees, or what a sale asks), with what it
- * is made of next to it in small type. A project's price is the lowest of its homes:
+ * A listing's price (a rent with its building fees, in pesos, or what a sale asks, in UF), with
+ * what it is made of, or what it is in pesos, next to it in small type. A project's price is the lowest of its homes:
  * `from $1.676.000`.
  */
 export function PriceText({ listing, layout }: Props) {

@@ -2,9 +2,11 @@ import { readFile } from 'node:fs/promises';
 import {
   chooseMode,
   collectErrors,
+  count,
   expect,
   jumpTo,
   type Locator,
+  openAccount,
   openApp,
   type Page,
   query,
@@ -26,10 +28,9 @@ import {
 const NEWEST = 'MOCK000118'; // the first of the results, alone at its location
 const SECOND = 'MOCK000195';
 const KEPT = ['MOCK000071', 'MOCK000130', 'MOCK000189'];
-const ALL = '1.177 of 1.180 active listings';
+const ALL = '1.177 homes for rent of 1.180 active listings';
 
 const bar = (page: Page) => page.getByRole('search', { name: 'Filters' });
-const count = (page: Page) => sidePanel(page).getByRole('heading', { level: 2 });
 const details = (page: Page) => page.getByRole('region', { name: 'Listing details' });
 const row = (page: Page, id: string) => sidePanel(page).locator(`[data-row="${id}"]`);
 /** A row of the list together with the two buttons next to it. */
@@ -131,9 +132,7 @@ test('a favourite shows at once, is there after a reload, and is found under Fav
   await expect.poll(() => query(page)).toEqual({ mine: 'fav' });
   await expect(count(page)).toHaveText('4 favourites');
   expect((await rowIds(page)).sort()).toEqual([...KEPT, NEWEST].sort());
-  await expect(
-    bar(page).getByRole('list', { name: 'Filters in use' }).getByRole('listitem'),
-  ).toHaveText(['Favourites']);
+  await expect(bar(page).getByRole('combobox', { name: 'My marks' })).toHaveText('Favourites');
 
   // Released here, it leaves the view, and for a moment it can be brought back.
   await star(page, NEWEST).click();
@@ -269,7 +268,7 @@ test('a discarded listing leaves the list and the map, and Undo brings it back',
 
   await item(page, NEWEST).hover();
   await discard(page, NEWEST).click();
-  await expect(count(page)).toHaveText('1.176 of 1.180 active listings');
+  await expect(count(page)).toHaveText('1.176 homes for rent of 1.180 active listings');
   await expect(row(page, NEWEST)).toHaveCount(0);
   await expect.poll(() => features(page)).toBe(1128);
   await expect(sidePanel(page).getByText('1 discarded hidden')).toBeVisible();
@@ -310,7 +309,7 @@ test('a listing discarded from its panel closes it, and is found again under Dis
   // The panel showed a listing that is no longer among the results: it closes on the list.
   await expect.poll(() => query(page)).toEqual({});
   await expect(details(page)).toHaveCount(0);
-  await expect(count(page)).toHaveText('1.176 of 1.180 active listings');
+  await expect(count(page)).toHaveText('1.176 homes for rent of 1.180 active listings');
   await expect(row(page, NEWEST)).toHaveCount(0);
   await expect(sidePanel(page).locator('[data-row]:focus')).toHaveCount(1);
   await expect(message(page, 'Listing discarded.')).toBeVisible();
@@ -327,7 +326,7 @@ test('a listing discarded from its panel closes it, and is found again under Dis
 
   // "Everything" holds it too, among the listed ones and the three kept ones.
   await chooseMine(page, 'Everything');
-  await expect(count(page)).toHaveText('1.180 of 1.183 listings');
+  await expect(count(page)).toHaveText('1.180 listings of 1.183');
   expect((await rowIds(page))[0]).toBe(NEWEST);
 
   // Opened while it is discarded, its panel stays open when the mark is taken away.
@@ -386,7 +385,7 @@ test('a favourite the portal no longer lists stays under Favourites, with its no
   await expect(count(page)).toHaveText(ALL);
   expect(await locationsWith(page, 'muted')).toEqual([]);
   await chooseMine(page, 'Everything');
-  await expect(count(page)).toHaveText('1.180 of 1.183 listings');
+  await expect(count(page)).toHaveText('1.180 listings of 1.183');
   expect(errors).toEqual([]);
 });
 
@@ -397,7 +396,7 @@ test('the marks are exported as a CSV file', async ({ page }) => {
   await expect(row(page, NEWEST)).toHaveCount(0);
 
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export my marks' }).click();
+  await (await openAccount(page)).getByRole('button', { name: 'Export my marks' }).click();
   const file = await download;
   // The date is the pipeline's "today", not the browser's.
   expect(file.suggestedFilename()).toBe('properties-marks-2026-12-04.csv');
@@ -413,6 +412,26 @@ test('the marks are exported as a CSV file', async ({ page }) => {
   ]);
 });
 
+test('the file comes also when the menu of its button closes before it is ready', async ({
+  page,
+}) => {
+  await openApp(page);
+  const download = page.waitForEvent('download');
+  const menu = await openAccount(page);
+  await menu.getByRole('button', { name: 'Export my marks' }).click();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  expect((await download).suggestedFilename()).toBe('properties-marks-2026-12-04.csv');
+
+  // Nor is the message of one that fails lost with the menu.
+  await page.evaluate(() => (window as unknown as TestWindow).__test.failNextListings());
+  await (await openAccount(page)).getByRole('button', { name: 'Export my marks' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-sonner-toast]')).toContainText(
+    'The marks could not be exported.',
+  );
+});
+
 test('marks that cannot be exported say so at once, also without a connection', async ({
   context,
   page,
@@ -422,7 +441,7 @@ test('marks that cannot be exported say so at once, also without a connection', 
   page.on('download', (file) => saved.push(file.suggestedFilename()));
   await context.setOffline(true);
   await page.evaluate(() => (window as unknown as TestWindow).__test.failNextListings());
-  const button = page.getByRole('button', { name: 'Export my marks' });
+  const button = (await openAccount(page)).getByRole('button', { name: 'Export my marks' });
   await button.click();
   await expect(page.locator('[data-sonner-toast]')).toContainText(
     'The marks could not be exported. No connection to the server.',
@@ -449,7 +468,7 @@ test('each mode has its own favourites, and the file holds the marks of both', a
   await page.reload();
   await whenIdle(page);
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export my marks' }).click();
+  await (await openAccount(page)).getByRole('button', { name: 'Export my marks' }).click();
   const text = await readFile(await (await download).path(), 'utf8');
   expect(
     text
@@ -660,7 +679,7 @@ test('Undo stays when an earlier change of the same listing could not be saved',
   await whenIdle(page);
   // The discard was saved, and what the failure took back was not it.
   await expect(row(page, NEWEST)).toHaveCount(0);
-  await expect(count(page)).toHaveText('1.176 of 1.180 active listings');
+  await expect(count(page)).toHaveText('1.176 homes for rent of 1.180 active listings');
   // The listing is as the last press left it: the failure before it has nothing to say, and
   // no Retry that would put the star over the discard.
   await page.waitForTimeout(300); // a message would have come up by now
@@ -679,7 +698,7 @@ test('the messages go with the session', async ({ page }) => {
   // It would stay for twelve seconds, with a button that writes.
   await expect(message(page, 'The change could not be saved.')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await (await openAccount(page)).getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByLabel('Email')).toBeVisible();
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
 
@@ -691,30 +710,33 @@ test('the messages go with the session', async ({ page }) => {
   await expect(star(page, NEWEST)).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('without marks there is nothing to export, and the button can still be read on the band', async ({
+test('without marks there is nothing to export, and the button can still be read', async ({
   page,
 }) => {
   // An account that has marked nothing yet, as every account starts.
   await page.addInitScript(() => sessionStorage.setItem('pi:mock-user-state', '[]'));
   await openApp(page);
-  const button = page.getByRole('button', { name: 'Export my marks' });
+  const button = (await openAccount(page)).getByRole('button', { name: 'Export my marks' });
   await expect(button).toHaveAttribute('aria-disabled', 'true');
 
-  // Its text against the band behind it, as the browser paints the two. Fainter than a button
+  // Its text against the panel behind it, as the browser paints the two. Fainter than a button
   // that works, and still plain to read: 3 to 1 at the least.
   const contrast = await button.evaluate((element) => {
     const canvas = document.createElement('canvas');
     canvas.width = 1;
     canvas.height = 1;
     const context = canvas.getContext('2d', { willReadFrequently: true });
-    const band = element.closest('header');
-    if (!context || !band) {
+    const panel = element.closest('[role="dialog"]');
+    if (!context || !panel) {
       return 0;
     }
     // The luminance of the colours painted one over the other.
-    const luminance = (colours: string[]) => {
-      context.clearRect(0, 0, 1, 1);
-      for (const colour of colours) {
+    const luminance = (ground: string, over?: CSSStyleDeclaration) => {
+      for (const [colour, opacity] of [
+        [ground, '1'],
+        [over?.color ?? ground, over?.opacity ?? '1'],
+      ] as const) {
+        context.globalAlpha = Number(opacity);
         context.fillStyle = colour;
         context.fillRect(0, 0, 1, 1);
       }
@@ -726,9 +748,9 @@ test('without marks there is nothing to export, and the button can still be read
       );
       return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
     };
-    const behind = getComputedStyle(band).backgroundColor;
-    const text = luminance([behind, getComputedStyle(element).color]);
-    const ground = luminance([behind]);
+    const behind = getComputedStyle(panel).backgroundColor;
+    const text = luminance(behind, getComputedStyle(element));
+    const ground = luminance(behind);
     return (Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05);
   });
   expect(contrast).toBeGreaterThanOrEqual(3);
@@ -1016,6 +1038,28 @@ test('a message keeps clear of the panel in a narrow window', async ({ page }) =
   }
   expect(slip.x + slip.width).toBeLessThanOrEqual(panel.x);
   expect(slip.width).toBeGreaterThanOrEqual(280);
+});
+
+test('a message keeps clear of the buttons at the foot of the filters, where these are a sheet', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await openApp(page);
+  await item(page, NEWEST).hover();
+  await discard(page, NEWEST).click();
+  const slip = message(page, 'Listing discarded.');
+  await expect(slip).toBeVisible();
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  const show = page
+    .getByRole('dialog', { name: 'Filters' })
+    .getByRole('button', { name: /^Show \d/ });
+  // Once the sheet and the message are in their places.
+  await expect
+    .poll(async () => {
+      const [box, button] = [await slip.boundingBox(), await show.boundingBox()];
+      return box && button && button.x >= 0 ? button.y - (box.y + box.height) : -1;
+    })
+    .toBeGreaterThanOrEqual(0);
 });
 
 test('a message keeps clear of the bar under the map on a screen between a phone and a computer', async ({

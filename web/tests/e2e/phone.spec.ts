@@ -20,7 +20,7 @@ import {
   whenIdle,
 } from './helpers.ts';
 
-const ALL = '1.177 of 1.180 active listings';
+const ALL = '1.177 homes for rent of 1.180 active listings';
 const SINGLE: [number, number] = [-70.564239, -33.404826];
 const SINGLE_KEY = '-33.404826,-70.564239'; // MOCK000061
 const BUILDING: [number, number] = [-70.614559, -33.425876];
@@ -40,6 +40,11 @@ const view = (page: Page, name: 'Map' | 'List') =>
   page.getByRole('radiogroup', { name: 'View' }).getByRole('radio', { name });
 const filtersButton = (page: Page) => page.getByRole('button', { name: /^Filters/ });
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'Filters' });
+/** A choice of the filters, by its name alone: after it the button says how many it leaves. */
+const choice = (page: Page, name: string) =>
+  sheet(page).getByRole('button', { name: new RegExp(`^${name}, [\\d.]+ listings?$`) });
+/** A range of the filters; its name unfolds the two fields. */
+const range = (page: Page, name: string) => sheet(page).getByRole('group', { name, exact: true });
 const details = (page: Page) => page.getByRole('region', { name: 'Listing details' });
 
 async function tapMarker(page: Page, locKey: string) {
@@ -108,10 +113,14 @@ async function coversScreen(page: Page, locator: ReturnType<Page['locator']>) {
 
 /** How far the page itself can scroll: it never should. */
 function pageOverflow(page: Page) {
-  return page.evaluate(() => ({
-    down: document.documentElement.scrollHeight - window.innerHeight,
-    sideways: document.documentElement.scrollWidth - window.innerWidth,
-  }));
+  // Against the screen that was asked for: a phone widens its window to hold what is too wide.
+  return page.evaluate(
+    (screen) => ({
+      down: document.documentElement.scrollHeight - (screen?.height ?? 0),
+      sideways: document.documentElement.scrollWidth - (screen?.width ?? 0),
+    }),
+    page.viewportSize(),
+  );
 }
 
 test('the map and the list show one at a time, and the page itself never scrolls', async ({
@@ -367,11 +376,10 @@ test('the type is a filter of the sheet, and a house says so on its card and in 
 }) => {
   await openApp(page);
   await filtersButton(page).tap();
-  const type = sheet(page).getByRole('radiogroup', { name: 'Type' });
-  await expect(type.getByRole('radio')).toHaveText(['Any', 'Apartment', 'House']);
-  await expect(type.getByRole('radio', { name: 'Any' })).toBeChecked();
-  await type.getByRole('radio', { name: 'House' }).tap();
-  await expect(type.getByRole('radio', { name: 'House' })).toBeChecked();
+  await expect(choice(page, 'Apartments')).toHaveText('Apartments1.061');
+  await choice(page, 'Houses').tap();
+  await expect(choice(page, 'Houses')).toHaveAttribute('aria-pressed', 'true');
+  await expect(choice(page, 'Apartments')).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(() => query(page)).toEqual({ type: 'house' });
   await sheet(page).getByRole('button', { name: 'Show 116 listings' }).tap();
   await expect(sheet(page)).toBeHidden();
@@ -407,28 +415,26 @@ test('the filters open over the whole screen and act at once', async ({ page }) 
   const clear = sheet(page).getByRole('button', { name: 'Clear filters' });
   await expect(clear).toHaveAttribute('aria-disabled', 'true');
 
-  // The same filters as the bar of a wide screen, with the same results.
-  await sheet(page).getByRole('button', { name: '2 bedrooms', exact: true }).tap();
-  await sheet(page).getByRole('button', { name: '3 bedrooms', exact: true }).tap();
+  // The same filters as the column of a wide screen, with the same results.
+  await choice(page, '2 bedrooms').tap();
+  await choice(page, '3 bedrooms').tap();
   await expect(show).toHaveText('Show 718 listings');
   const price = sheet(page).getByRole('slider', { name: 'Maximum: Price per month' });
-  const to = sheet(page).getByLabel('To', { exact: true }).first();
+  await range(page, 'Price per month').getByRole('button', { name: 'Price' }).tap();
+  const to = range(page, 'Price per month').getByLabel('To', { exact: true });
   await to.fill('2000000');
   await to.press('Enter');
   await expect(show).toHaveText('Show 401 listings');
   await expect(price).toHaveAttribute('aria-valuetext', '$2.000.000');
-  // The two ranges with a price say what the price is.
+  // Under its fields it says what the price is.
   await expect(
     sheet(page).getByText('Rent plus common expenses, when the listing states them.'),
   ).toBeVisible();
-  await expect(sheet(page).getByText('On the rent plus common expenses.')).toBeVisible();
-  await sheet(page)
-    .getByRole('radiogroup', { name: 'Furnishing' })
-    .getByRole('radio', { name: 'Furnished', exact: true })
-    .tap();
+  await choice(page, 'Furnished').tap();
   await expect(show).toHaveText('Show 78 listings');
-  // The days on market are the last range of the sheet.
-  const days = sheet(page).getByLabel('To', { exact: true }).last();
+  const unfoldDays = range(page, 'Days on market').getByRole('button', { name: 'Days on market' });
+  await unfoldDays.first().tap();
+  const days = range(page, 'Days on market').getByLabel('To', { exact: true });
   await days.fill('90');
   await days.press('Enter');
   await expect(show).toHaveText('Show 26 listings');
@@ -441,25 +447,25 @@ test('the filters open over the whole screen and act at once', async ({ page }) 
   await expect(sheet(page)).toBeHidden();
   await expect(filtersButton(page)).toHaveText('Filters (4)');
   await expect(mapRegion(page).getByRole('button', { name: 'See the list' })).toContainText(
-    '26 of 1.180 active listings',
+    '26 homes for rent of 1.180 active listings',
   );
 
   // Everything set shows as set when the sheet opens again, and one button clears it.
   await filtersButton(page).tap();
-  await expect(days).toHaveValue('90');
+  await expect(range(page, 'Days on market')).toContainText('up to 90 days');
   await expect(
     sheet(page).getByRole('slider', { name: 'Maximum: Days on market' }),
   ).toHaveAttribute('aria-valuetext', '90 days');
   await sheet(page).getByRole('button', { name: 'Show outliers' }).tap();
   await expect.poll(() => query(page).outl).toBe('true');
-  const fresh = sheet(page).getByRole('button', { name: 'Show only the new ones' });
+  const fresh = choice(page, 'New only');
   await fresh.tap();
   await expect(fresh).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => query(page).fresh).toBe('true');
   // Every button of the sheet has the same weight of letter, set or not, but the one that
-  // closes it on the results. (The cross has no text.)
+  // closes it on the results, and the names of the ranges. (The cross has no text.)
   const bolder = await sheet(page)
-    .locator('button')
+    .locator('button:not([aria-expanded])')
     .filter({ hasText: /./ })
     .evaluateAll((buttons) =>
       buttons
@@ -534,6 +540,7 @@ test('a link to a listing opens it over the whole screen, and sign out works aft
   await expect(mapRegion(page)).toBeVisible();
   await expect(card(page)).toHaveCount(0);
   await expect(mapRegion(page).getByRole('button', { name: 'See the list' })).toBeFocused();
+  await page.getByRole('button', { name: 'Account' }).tap();
   await page.getByRole('button', { name: 'Sign out' }).tap();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   expect(errors).toEqual([]);
@@ -626,7 +633,7 @@ test('a card goes for good when the filters or a wide screen take its marker awa
 
   // The tapped listing has one bedroom: asking for three takes it off the map.
   await filtersButton(page).tap();
-  await sheet(page).getByRole('button', { name: '3 bedrooms', exact: true }).tap();
+  await choice(page, '3 bedrooms').tap();
   await sheet(page)
     .getByRole('button', { name: /^Show \d/ })
     .tap();
@@ -646,7 +653,7 @@ test('a card goes for good when the filters or a wide screen take its marker awa
   await tapMarker(page, SINGLE_KEY);
   await expect(card(page)).toBeVisible();
   await page.setViewportSize({ width: 1024, height: 768 });
-  await expect(page.getByRole('search')).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Table' })).toBeVisible();
   await expect(card(page)).toHaveCount(0);
   await expect(rows(page)).toHaveCount(100);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -734,13 +741,13 @@ async function stackedThumbs(page: Page, address: string): Promise<Point> {
   const high = await centreOfBox(
     sheet(page).getByRole('slider', { name: 'Maximum: Days on market' }),
   );
-  // Closer than a thumb is wide (20 px): the two discs overlap and look like one knob.
+  // Closer than a fingertip can tell apart (20 px): for a finger they are one knob.
   expect(high.x - low.x).toBeGreaterThan(0);
   expect(high.x - low.x).toBeLessThan(20);
   return low;
 }
 
-test('two thumbs that look like one knob: one at its end leaves the move to the other', async ({
+test('two thumbs that are one knob for a finger: one at its end leaves the move to the other', async ({
   page,
 }) => {
   // "Up to 3 days": the lower thumb is at its end of the track, where it could only go over
@@ -752,14 +759,18 @@ test('two thumbs that look like one knob: one at its end leaves the move to the 
   expect(Object.keys(query(page))).toEqual(['dmax']);
 });
 
-test('two thumbs that look like one knob: to the left the lower one goes', async ({ page }) => {
+test('two thumbs that are one knob for a finger: to the left the lower one goes', async ({
+  page,
+}) => {
   const low = await stackedThumbs(page, '/?dmin=40&dmax=41');
   await drag(page, low, { x: low.x - 60, y: low.y });
   await expect.poll(() => Number(query(page).dmin)).toBeLessThan(40);
   expect(query(page).dmax).toBe('41');
 });
 
-test('two thumbs that look like one knob: to the right the upper one goes', async ({ page }) => {
+test('two thumbs that are one knob for a finger: to the right the upper one goes', async ({
+  page,
+}) => {
   // From the same spot as to the left: the centre of the lower thumb.
   const low = await stackedThumbs(page, '/?dmin=40&dmax=41');
   await drag(page, low, { x: low.x + 60, y: low.y });
@@ -775,9 +786,9 @@ test('of two thumbs close together, the one nearest to the finger moves', async 
   const lower = sheet(page).getByRole('slider', { name: 'Minimum: Price per month' });
   const upper = sheet(page).getByRole('slider', { name: 'Maximum: Price per month' });
 
-  // Each thumb takes a finger in a square of 46 px, and here they are closer than half of
+  // Each thumb takes a finger in a square of 44 px, and here they are closer than half of
   // that: at the centre of the lower thumb the finger is on the square of the upper one,
-  // which lies over it. Their discs (20 px) do not overlap: these are two knobs, not one.
+  // which lies over it. They are further apart than a fingertip: two knobs, not one.
   const low = await centreOfBox(lower);
   const high = await centreOfBox(upper);
   expect(high.x - low.x).toBeGreaterThan(20);
@@ -789,7 +800,7 @@ test('of two thumbs close together, the one nearest to the finger moves', async 
   expect(under).toBe('Maximum: Price per month');
 
   // The lower thumb is the one that goes left with the finger; the upper one stays.
-  await drag(page, low, { x: low.x - 60, y: low.y });
+  await drag(page, low, { x: low.x - 40, y: low.y });
   await expect.poll(() => Number(query(page).pmin)).toBeLessThan(1_000_000);
   expect(query(page).pmax).toBe('1200000');
   await expect(upper).toHaveAttribute('aria-valuetext', '$1.200.000');
@@ -800,30 +811,6 @@ test('of two thumbs close together, the one nearest to the finger moves', async 
   await drag(page, top, { x: top.x + 60, y: top.y });
   await expect.poll(() => Number(query(page).pmax)).toBeGreaterThan(1_200_000);
   expect(query(page).pmin).toBe(before);
-});
-
-test('from 768 px a finger that drifts down before it goes sideways still moves the thumb', async ({
-  page,
-}) => {
-  // A screen with touch at the width of the wide layout. The slider is in a popover there,
-  // which does not scroll: no move of the finger is the browser's, so none has to wait.
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await openApp(page);
-  await page
-    .getByRole('search', { name: 'Filters' })
-    .getByRole('button', { name: 'Price', exact: true })
-    .tap();
-  const price = page.getByRole('dialog', { name: 'Price per month' });
-  const thumb = price.getByRole('slider', { name: 'Minimum: Price per month' });
-  await expect(thumb).toHaveAttribute('aria-valuetext', 'No minimum');
-  // The popover grows into place.
-  await price.evaluate((box) => Promise.all(box.getAnimations().map((motion) => motion.finished)));
-
-  // 30 px down, then 25 px to the right: further down than sideways the whole way.
-  const start = await centreOfBox(thumb);
-  await drag(page, start, { x: start.x + 25, y: start.y + 30 }, { x: start.x, y: start.y + 30 });
-  await expect.poll(() => Object.keys(query(page))).toEqual(['pmin']);
-  await expect(thumb).not.toHaveAttribute('aria-valuetext', 'No minimum');
 });
 
 test('the list shows again with the focus on a row that is in sight', async ({ page }) => {
@@ -908,18 +895,17 @@ test('the days on market are a range of the filters, with a note on the listings
   const show = sheet(page).getByRole('button', { name: /^Show \d/ });
   const lower = sheet(page).getByRole('slider', { name: 'Minimum: Days on market' });
   const upper = sheet(page).getByRole('slider', { name: 'Maximum: Days on market' });
-  const from = sheet(page).getByLabel('From', { exact: true }).last();
-  const to = sheet(page).getByLabel('To', { exact: true }).last();
-  const note = sheet(page).getByText(/no known date/);
+  const days = range(page, 'Days on market');
+  const unfold = days.getByRole('button', { name: 'Days on market', exact: true });
+  const from = days.getByLabel('From', { exact: true });
+  const to = days.getByLabel('To', { exact: true });
+  const note = days.getByText(/no known date/);
 
-  // The section is the last of the ranges: its name, its slider, its fields and its note.
-  await lower.scrollIntoViewIfNeeded();
-  await expect(sheet(page).getByText('Days on market', { exact: true })).toBeVisible();
+  // Its name unfolds its two fields and its note.
+  await unfold.tap();
   await expect(lower).toHaveAttribute('aria-valuetext', 'No minimum');
   await expect(upper).toHaveAttribute('aria-valuetext', 'No limit');
   await expect(note).toHaveText('30 listings have no known date and never match.');
-  // No choice of "Listed" is left.
-  await expect(sheet(page).getByRole('radiogroup', { name: 'Listed' })).toHaveCount(0);
 
   // By its fields.
   await to.fill('7');
@@ -934,8 +920,8 @@ test('the days on market are a range of the filters, with a note on the listings
   await expect.poll(() => query(page)).toEqual({ dmin: '1', dmax: '7' });
 
   // The note counts the listings without a date that the other filters keep.
-  const fiveOrMore = sheet(page).getByRole('button', { name: '5 or more bedrooms', exact: true });
-  const four = sheet(page).getByRole('button', { name: '4 bedrooms', exact: true });
+  const fiveOrMore = choice(page, '5 or more bedrooms');
+  const four = choice(page, '4 bedrooms');
   await fiveOrMore.tap();
   await expect(note).toHaveText('1 listing has no known date and never matches.');
   // Every listing with four bedrooms has a date: there is nothing to say.
@@ -952,6 +938,8 @@ test('the days on market are a range of the filters, with a note on the listings
   await expect(sheet(page)).toBeHidden();
   await expect(filtersButton(page)).toHaveText('Filters (1)');
   await filtersButton(page).tap();
+  await expect(days).toContainText('1 day to 7 days');
+  await unfold.tap();
   await expect(from).toHaveValue('1');
   await expect(to).toHaveValue('7');
   await sheet(page).getByRole('button', { name: 'Clear filters' }).tap();
@@ -979,15 +967,15 @@ test('the days on market are a range of the filters, with a note on the listings
 
 test('a change of the count is said with the filters closed too', async ({ page }) => {
   await openApp(page, '/?v=table');
-  // The line a screen reader hears. It is in the bar, so it is there with the sheet closed.
-  const said = page.locator('p[aria-live="polite"]', { hasText: 'match' });
+  // The line a screen reader hears. It is in the page, so it is there with the sheet closed.
+  const said = page.locator('[data-results-said]');
   await expect(said).toHaveText('1.177 of 1.180 listings match.');
   await sidePanel(page).getByRole('button', { name: 'Show outliers' }).tap();
   await expect(said).toHaveText('1.180 of 1.180 listings match.');
 
   // The same line, and only that one, while the sheet is open.
   await filtersButton(page).tap();
-  await sheet(page).getByRole('button', { name: '3 bedrooms', exact: true }).tap();
+  await choice(page, '3 bedrooms').tap();
   await expect(sheet(page).getByRole('button', { name: /^Show \d/ })).toHaveText(
     'Show 315 listings',
   );
@@ -1226,31 +1214,32 @@ test('the header has the choice of the mode in the room it had, and the sales sh
 }) => {
   const errors = collectErrors(page);
   await openApp(page);
-  // Two lines: the name, the choice and the button to sign out, and under them the rates.
-  const band = await header(page).boundingBox();
-  expect(band?.height).toBe(70);
+  // One line: the name, the choice and the account.
+  const bar = await header(page).boundingBox();
+  expect(bar?.height).toBe(56);
 
   await mode(page, 'Sale').tap();
   await whenIdle(page);
   const toList = mapRegion(page).getByRole('button', { name: 'See the list' });
-  await expect(toList).toContainText('599 of 600 active listings');
-  expect((await header(page).boundingBox())?.height).toBe(70);
+  await expect(toList).toContainText('599 homes for sale of 600 active listings');
+  expect((await header(page).boundingBox())?.height).toBe(56);
 
-  // Its card: the price as published on a line of its own, and nothing about fees.
+  // Its card: the pesos on a line of their own, and nothing about fees.
   await jumpTo(page, [-70.613914, -33.42271], 17); // SALE100021
   await tapMarker(page, '-33.422710,-70.613914');
-  await expect(card(page).getByText('UF 110.000,00', { exact: true })).toHaveCSS(
+  await expect(card(page).getByText('$4.561.419.500', { exact: true })).toHaveCSS(
     'display',
     'block',
   );
-  await expect(card(page)).toContainText('$4.561.419.500');
+  await expect(card(page)).toContainText('UF 110.000');
 
   // The filters: the price is not one per month, and there is no furnishing to choose.
   await filtersButton(page).tap();
   await expect.poll(() => coversScreen(page, sheet(page))).toBe(true);
-  await expect(sheet(page).getByText('Price', { exact: true })).toBeVisible();
-  await expect(sheet(page)).not.toContainText('per month');
-  await expect(sheet(page)).not.toContainText('Furnishing');
+  await expect(range(page, 'Price')).toBeVisible();
+  await expect(range(page, 'Price per month')).toHaveCount(0);
+  await expect(choice(page, 'New only')).toBeVisible();
+  await expect(choice(page, 'Furnished')).toHaveCount(0);
   await sheet(page).getByRole('button', { name: 'Show 599 listings' }).tap();
   await expect(sheet(page)).toBeHidden();
 
@@ -1297,7 +1286,7 @@ test('the button under the map says that the sales were not loaded, and a tap on
   await expect(sheet(page)).toBeHidden();
 
   await button.tap();
-  await expect(button).toHaveText('599 of 600 active listingsSee the list');
+  await expect(button).toHaveText('599 homes for sale of 600 active listingsSee the list');
 });
 
 test('the card of a sale says its price per m² whole on a narrow phone', async ({ page }) => {
@@ -1305,10 +1294,15 @@ test('the card of a sale says its price per m² whole on a narrow phone', async 
   await openApp(page, '/?op=sale');
   await jumpTo(page, [-70.613914, -33.42271], 17); // SALE100021, the longest figures
   await tapMarker(page, '-33.422710,-70.613914');
-  for (const text of ['5 bd · 4 ba · 900 m²', '$5.068.244/m²', 'UF 110.000,00']) {
+  for (const text of ['5 bd · 4 ba · 900 m²', 'UF 122,2/m²', '$4.561.419.500']) {
     const line = card(page).getByText(text, { exact: true });
     await expect(line).toBeVisible();
-    expect(await line.evaluate((item) => item.scrollWidth - item.clientWidth)).toBe(0);
+    // Whole, and inside the padding of the card (10 px).
+    const room = await line.evaluate((item) => {
+      const button = item.closest('[data-map-card]');
+      return (button?.getBoundingClientRect().right ?? 0) - item.getBoundingClientRect().right;
+    });
+    expect(room).toBeGreaterThanOrEqual(10);
   }
   expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
 });
@@ -1332,7 +1326,7 @@ test('the card of a marker goes with the change of mode, also where the other mo
 
   // Back does it too, which is no press of the choice.
   await page.goBack();
-  await expect(mapRegion(page)).toContainText('599 of 600 active listings');
+  await expect(mapRegion(page)).toContainText('599 homes for sale of 600 active listings');
   await expect(card(page)).toHaveCount(0);
   await expect.poll(() => highlighted(page)).toEqual([]);
 });
@@ -1344,7 +1338,7 @@ test('an empty mode says so in the list of the phone', async ({ page }) => {
   );
   await openApp(page, '/?op=sale');
   const toList = mapRegion(page).getByRole('button', { name: 'See the list' });
-  await expect(toList).toContainText('0 active listings');
+  await expect(toList).toContainText('0 homes for sale');
   await toList.tap();
   await expect(sidePanel(page)).toContainText('There are no listings for sale yet.');
   await expect(rows(page)).toHaveCount(0);

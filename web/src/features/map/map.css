@@ -43,6 +43,14 @@
   border-left-color: var(--popover);
 }
 
+/* The price at the marker of the row under the pointer: a tag of ink, which is found at once
+   among the markers. */
+.listing-popup.price-tag {
+  --popover: var(--ink);
+  --popover-foreground: var(--paper);
+  --muted-foreground: var(--ash);
+}
+
 /* The zoom buttons and the attribution, in the app's own shapes and type. */
 
 .maplibregl-map {

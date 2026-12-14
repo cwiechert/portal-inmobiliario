@@ -1,8 +1,8 @@
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { HeatDot } from '@/components/HeatDot';
 import { KindTags } from '@/components/KindTags';
 import { notSeenLine } from '@/components/listingText';
-import { MarkerDot } from '@/components/MarkerDot';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useListingPage } from '@/data/listingPage';
@@ -10,14 +10,14 @@ import { useRates } from '@/data/rates';
 import type { ListingRow, Rates } from '@/data/schema';
 import { isNew } from '@/domain/filters';
 import { type LocationGroup, locationKey } from '@/domain/locations';
-import { displayPrice } from '@/domain/price';
+import { displayPrice, perM2Of, perM2Text } from '@/domain/price';
 import { qualityFlags } from '@/domain/quality';
 import { membersByPrice, neighboursOf } from '@/domain/selection';
 import { shownSpecs, statedLand } from '@/domain/specs';
 import { MarkButtons } from '@/features/marks/MarkButtons';
 import { NoteEditor } from '@/features/marks/NoteEditor';
 import { en } from '@/i18n/en';
-import { formatArea, formatDate, formatInteger, formatPerM2, formatRate } from '@/lib/format';
+import { formatArea, formatDate, formatInteger, formatRate } from '@/lib/format';
 import { useUrlState } from '@/state/urlState';
 import { Gallery } from './Gallery';
 import { PanelHeader } from './PanelHeader';
@@ -173,9 +173,10 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
                   : en.listing.noFeeAdded}
             </p>
           )}
-          {price.original !== null && (
+          {/* The rate says where the figure that was not published comes from. */}
+          {(price.published !== null || price.inPesos !== null) && (
             <p className="text-xs text-muted-foreground">
-              {en.listing.publishedAt(price.original)}
+              {price.published === null ? price.inPesos : en.listing.publishedAt(price.published)}
               {rateNote(listing, rates.data)}
             </p>
           )}
@@ -225,7 +226,7 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
 
         <p className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-2 font-mono">
-            <MarkerDot />
+            <HeatDot perM2={perM2Of(listing)} listed={listing.delisted_at === null} marker />
             {listing.lat.toFixed(6)}, {listing.lon.toFixed(6)}
           </span>
           <NewTabLink
@@ -239,13 +240,13 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
   );
 }
 
-/** ` · UF of 04-12-2026: $41.467,45`, the rate behind the price in pesos. */
+/** ` · UF of 04-12-2026: $41.467,45`, the rate between the published price and the other one. */
 function rateNote(listing: ListingRow, rates: Rates | undefined): string {
   if (!rates) {
     return '';
   }
   const [unit, date, value] =
-    listing.currency === 'CLF'
+    listing.currency === 'CLF' || listing.operation === 'sale'
       ? ['UF', rates.uf_date, rates.uf_clp]
       : ['US$', rates.usd_date, rates.usd_clp];
   if (date === null || value === null) {
@@ -303,7 +304,14 @@ function Facts({ listing }: { listing: ListingRow }) {
         </>
       )}
       <Fact label={facts.perM2}>
-        {listing.total_clp_per_m2 === null ? missing : formatPerM2(listing.total_clp_per_m2)}
+        {perM2Of(listing) === null ? (
+          missing
+        ) : (
+          <span className="inline-flex items-center gap-1.5">
+            <HeatDot perM2={perM2Of(listing)} listed={listing.delisted_at === null} />
+            {perM2Text(listing)}
+          </span>
+        )}
       </Fact>
       <Fact label={facts.daysOnMarket}>
         {listing.days_on_market === null

@@ -1,8 +1,8 @@
 // Short texts about a listing that several components show the same way.
 import type { ListingRow } from '@/data/schema';
-import { displayPrice } from '@/domain/price';
+import { amountOf, displayPrice, formatAmount, perM2Text } from '@/domain/price';
 import { en } from '@/i18n/en';
-import { formatArea, formatDate, formatDateShort, formatInteger, formatPerM2 } from '@/lib/format';
+import { formatArea, formatDate, formatDateShort, formatInteger } from '@/lib/format';
 
 /** `2 bd · 2 ba · 70 m²`, leaving out what the listing does not say. */
 export function factsLine(listing: Pick<ListingRow, 'bedrooms' | 'bathrooms' | 'area_m2'>): string {
@@ -24,17 +24,31 @@ export function factsLine(listing: Pick<ListingRow, 'bedrooms' | 'bathrooms' | '
  * map and the phone's card. What is not known is left out.
  */
 export function flatParts(listing: ListingRow): string[] {
-  const perM2 = listing.total_clp_per_m2 === null ? '' : formatPerM2(listing.total_clp_per_m2);
-  return [factsLine(listing), perM2].filter((part) => part !== '');
+  return [factsLine(listing), perM2Text(listing) ?? ''].filter((part) => part !== '');
 }
 
-/** The price alone, without what it is made of: `$1.866.000`, or `from $1.866.000` of a project. */
+/** The price alone, without its small type: `$1.866.000`, or `from UF 9.800` of a project. */
 export function priceLine(listing: Parameters<typeof displayPrice>[0]): string {
   const { main, lowest } = displayPrice(listing);
   if (main === null) {
     return en.shell.missing;
   }
   return lowest ? `${en.listing.from} ${main}` : main;
+}
+
+/**
+ * The prices of the listings of a building, from the lowest to the highest: `$730.000 to
+ * $1.866.000`, or the one they share. Null when none is known.
+ */
+export function priceSpan(members: readonly ListingRow[]): string | null {
+  const prices = members.flatMap((member) => amountOf(member) ?? []);
+  const operation = members[0]?.operation;
+  if (prices.length === 0 || operation === undefined) {
+    return null;
+  }
+  const lowest = formatAmount(Math.min(...prices), operation);
+  const highest = formatAmount(Math.max(...prices), operation);
+  return lowest === highest ? lowest : en.map.priceRange(lowest, highest);
 }
 
 /** How long ago it was listed, from the database's count of days (never the browser clock). */

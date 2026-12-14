@@ -174,6 +174,20 @@ export function sidePanel(page: Page) {
   return page.getByRole('region', { name: 'Listings', exact: true });
 }
 
+/**
+ * The heading of the results, with how many listings there are: in the bar at the top, and on a
+ * phone over the list.
+ */
+export function count(page: Page) {
+  return page.locator('[data-results-count]');
+}
+
+/** Opens what the bar keeps under "Account": who is signed in, the export and the way out. */
+export async function openAccount(page: Page) {
+  await page.getByRole('button', { name: 'Account', exact: true }).click();
+  return page.getByRole('dialog', { name: 'Account' });
+}
+
 /** The rows on screen: of the results, or of a building's list when that is open. */
 export function rows(page: Page) {
   return sidePanel(page).locator('[data-row]:visible');

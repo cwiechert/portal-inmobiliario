@@ -1,7 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import { useApi } from '@/api';
 import { ApiError, type ApiErrorCode } from '@/api/types';
-import { MarkerDot } from '@/components/MarkerDot';
 import { Button } from '@/components/ui/button';
 import { en } from '@/i18n/en';
 
@@ -40,10 +39,7 @@ export function LoginPage() {
         className="flex w-full max-w-xs flex-col gap-4 rounded-xl border bg-background p-6"
       >
         <div className="flex flex-col gap-1 pb-1">
-          <h1 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-            <MarkerDot />
-            {en.app.name}
-          </h1>
+          <h1 className="text-xl font-bold tracking-tight">{en.app.name}</h1>
           <p className="text-sm text-muted-foreground">{en.app.tagline}</p>
         </div>
         <label className="flex flex-col gap-1.5 text-sm font-medium">

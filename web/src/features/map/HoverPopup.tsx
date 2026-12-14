@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import { Popup, useMap } from 'react-map-gl/maplibre';
 import { CoverImage } from '@/components/CoverImage';
 import { KindTags } from '@/components/KindTags';
-import { factsLine, flatParts, priceLine } from '@/components/listingText';
+import { factsLine, flatParts, priceLine, priceSpan } from '@/components/listingText';
 import { PriceText } from '@/components/PriceText';
 import type { ListingRow } from '@/data/schema';
 import type { LocationGroup } from '@/domain/locations';
 import { membersByPrice } from '@/domain/selection';
 import { MarkSigns } from '@/features/marks/MarkButtons';
 import { en } from '@/i18n/en';
-import { formatClp, formatInteger } from '@/lib/format';
+import { formatInteger } from '@/lib/format';
 import { useUiStore } from '@/state/uiStore';
 
 /** The cover is asked for only after the pointer has rested this long on a marker. */
@@ -62,7 +62,7 @@ export function HoverPopup({ byId, groupByKey, compact }: Props) {
       focusAfterOpen={false}
       offset={14}
       maxWidth="280px"
-      className="listing-popup"
+      className={fromMap ? 'listing-popup' : 'listing-popup price-tag'}
     >
       {!fromMap ? (
         <RowLabel listing={hovered ?? only} count={members.length} />
@@ -120,8 +120,8 @@ function ListingPreview({ listing, cover }: { listing: ListingRow; cover: boolea
             <MarkSigns id={listing.id} />
           </span>
         </div>
-        {/* One line for a sale too: a second one would make the popup too high for the map of a
-            low window, and cut it. */}
+        {/* One line: a second one would make the popup too high for the map of a low window, and
+            cut it. */}
         <p className="truncate tabular-nums text-foreground-soft">
           {flatParts(listing).join(' · ')}
         </p>
@@ -139,9 +139,7 @@ function ListingPreview({ listing, cover }: { listing: ListingRow; cover: boolea
  * `rows` of them.
  */
 function GroupPreview({ members, rows }: { members: readonly ListingRow[]; rows: number }) {
-  const prices = members.flatMap((member) => member.total_clp ?? []);
-  const lowest = Math.min(...prices);
-  const highest = Math.max(...prices);
+  const prices = priceSpan(members);
   const extra = members.length - rows;
 
   return (
@@ -149,13 +147,7 @@ function GroupPreview({ members, rows }: { members: readonly ListingRow[]; rows:
       <p className="font-semibold tracking-tight tabular-nums">
         {en.map.listingsHere(formatInteger(members.length))}
       </p>
-      {prices.length > 0 && (
-        <p className="text-xs tabular-nums text-muted-foreground">
-          {lowest === highest
-            ? formatClp(lowest)
-            : en.map.priceRange(formatClp(lowest), formatClp(highest))}
-        </p>
-      )}
+      {prices !== null && <p className="text-xs tabular-nums text-muted-foreground">{prices}</p>}
       {rows > 0 && (
         <ul className="mt-1 flex flex-col gap-1 border-t pt-2 tabular-nums">
           {members.slice(0, rows).map((member) => (

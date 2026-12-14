@@ -7,22 +7,24 @@ import {
   rowSortingFeature,
   tableFeatures,
 } from '@tanstack/react-table';
+import { HeatDot } from '@/components/HeatDot';
 import { KindTags, NotSeenTag } from '@/components/KindTags';
 import { listedLine, notSeenLine } from '@/components/listingText';
 import { PriceText } from '@/components/PriceText';
 import { Badge } from '@/components/ui/badge';
 import type { ListingRow } from '@/data/schema';
 import { isNew } from '@/domain/filters';
+import { formatPerM2, perM2Of } from '@/domain/price';
 import { isOutlier } from '@/domain/quality';
 import { MarkButtons, MarkSigns } from '@/features/marks/MarkButtons';
 import { en } from '@/i18n/en';
-import { formatArea, formatClp, formatInteger } from '@/lib/format';
+import { formatArea, formatInteger } from '@/lib/format';
 
 /** What the table needs to know to draw a column. */
 type ColumnMeta = {
   /** A figure: it lines up at the right edge of its column, and so does its header. */
   figure?: true;
-  /** The column that takes the width the others leave. Below 1280 px it is not shown. */
+  /** The column that takes the width the others leave. A table under 860 px has none. */
   rest?: true;
   /** A column of buttons: its header is its name for a screen reader, and nothing to see. */
   controls?: true;
@@ -59,10 +61,20 @@ export const columns = helper.columns([
   }),
   helper.accessor('total_clp_per_m2', {
     header: names.total_clp_per_m2,
-    // The header says "per m²", so the figure is the pesos alone.
+    // The header says "per m²", so the figure is the price alone.
     cell: ({ row }) => {
-      const perM2 = row.original.total_clp_per_m2;
-      return perM2 === null ? missing : formatClp(perM2);
+      const { operation, delisted_at } = row.original;
+      const perM2 = perM2Of(row.original);
+      if (perM2 === null) {
+        return missing;
+      }
+      // The dots in a column of their own, whatever the length of the figures.
+      return (
+        <span className="flex items-center justify-between gap-2">
+          <HeatDot perM2={perM2} listed={delisted_at === null} />
+          {formatPerM2(perM2, operation)}
+        </span>
+      );
     },
     meta: { figure: true },
   }),
@@ -137,9 +149,9 @@ export function MarksCell({ id, tabStop }: { id: string; tabStop: boolean }) {
 /**
  * The portal's title, cut where the column ends, and after it the tags the other columns do
  * not already say: House, Project, New and Outlier (Furnished has a column of its own), or that
- * the portal no longer lists it. The column is narrow in a window of 1280 px, where it starts
- * to show: New, which the Listed column says too, waits for one of 1360 px. What still does
- * not fit is cut: a tag never makes the table wider than its box.
+ * the portal no longer lists it. The column is narrow in a table of 860 px, where it starts to
+ * show: New, which the Listed column says too, waits for one of 940 px. What still does not fit
+ * is cut: a tag never makes the table wider than its box.
  */
 function TitleCell({ listing }: { listing: ListingRow }) {
   const notSeen = notSeenLine(listing, 'short');
@@ -149,7 +161,7 @@ function TitleCell({ listing }: { listing: ListingRow }) {
       {notSeen !== null && <NotSeenTag text={notSeen} />}
       <KindTags listing={listing} />
       {isNew(listing) && (
-        <Badge variant="fresh" className="max-[1360px]:hidden">
+        <Badge variant="fresh" className="@max-[939px]:hidden">
           {en.listing.isNew}
         </Badge>
       )}

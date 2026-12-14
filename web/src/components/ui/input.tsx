@@ -1,7 +1,7 @@
 import * as React from "react"
 import { cn } from "cn"
 
-// From the shadcn registry, then adapted to the app's direction (design amendment 15):
+// From the shadcn registry, then adapted to the app's direction (design amendment 25):
 // the keyboard focus is the outline every control gets from index.css, not a ring of its own.
 // Below 768 px (the phone layout) a field is 44 px high; its text is already 16 px there, so a
 // phone does not zoom into it.

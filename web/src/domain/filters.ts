@@ -1,14 +1,15 @@
-// The filters of the bar above the map (design 4.8). A filter that is not set lets every listing
+// The filters of the column next to the map (design 4.8). A filter that is not set lets every listing
 // through; once it is set, a listing that lacks the value it looks at does not match.
 // The names are the keys of the URL, where the filters live (state/urlState.ts).
 import type { ListingRow, Operation } from '@/data/schema';
 import { percentile } from '@/lib/stats';
 import { fold } from '@/lib/text';
 import { inMineView, type Marks, type Mine } from './marks';
+import { amountOf, perM2Of } from './price';
 import { isOutlier } from './quality';
 import { isInside, type Zone } from './zone';
 
-/** The bedroom chips; the last one means "5 or more". */
+/** The choices of bedrooms; the last one means "5 or more". */
 export const BEDS = [1, 2, 3, 4, 5] as const;
 /** "At least" this many bathrooms. */
 export const BATHS = [1, 2, 3, 4] as const;
@@ -21,8 +22,8 @@ export type Filters = {
   /** Null shows both types. */
   type: (typeof TYPES)[number] | null;
   /**
-   * Price in pesos, both ends included: what a month of a rent costs (the rent plus the building
-   * fees), or the price of a sale.
+   * Price, both ends included, in the unit of the mode (`amountOf`): what a month of a rent
+   * costs in pesos (the rent plus the building fees), or the price of a sale in UF.
    */
   pmin: number | null;
   pmax: number | null;
@@ -31,7 +32,7 @@ export type Filters = {
   /** Area in m². */
   amin: number | null;
   amax: number | null;
-  /** That price per m², in pesos. */
+  /** That price per m², in the same unit. */
   ppmin: number | null;
   ppmax: number | null;
   furn: (typeof FURNISHED)[number] | null;
@@ -71,7 +72,7 @@ export const NO_FILTERS: Filters = {
   zone: null,
 };
 
-/** One control of the bar; a range counts as one. */
+/** One control of the filters; a range counts as one. */
 export const FILTER_GROUPS = [
   'q',
   'type',
@@ -90,37 +91,37 @@ export const FILTER_GROUPS = [
 export type FilterGroup = (typeof FILTER_GROUPS)[number];
 
 /**
- * The filters with a slider: the column they read, their URL keys and the slider's step, which
- * follows the size of the figures: a home costs some hundred times its rent of a month. `ends`
- * are the ends of a slider that are not measured on the listings.
+ * The filters with a slider: what they read from a listing (null when it does not have it),
+ * their URL keys and the slider's step, which follows the figures of each mode: pesos for the
+ * rents, UF for the sales. `ends` are the ends of a slider that are not measured on the listings.
  */
 export const RANGES = {
   price: {
-    column: 'total_clp',
+    of: amountOf,
     min: 'pmin',
     max: 'pmax',
-    step: { rent: 50_000, sale: 10_000_000 },
+    step: { rent: 50_000, sale: 250 },
     ends: null,
   },
   area: {
-    column: 'area_m2',
+    of: (row: ListingRow) => row.area_m2,
     min: 'amin',
     max: 'amax',
     step: { rent: 5, sale: 5 },
     ends: null,
   },
   ppm2: {
-    column: 'total_clp_per_m2',
+    of: perM2Of,
     min: 'ppmin',
     max: 'ppmax',
-    step: { rent: 500, sale: 50_000 },
+    step: { rent: 500, sale: 1 },
     ends: null,
   },
   // Half of the listings are under a month old and a few are years old: measured ends would
   // leave less than a pixel per day. Three months keep every day within reach of the pointer;
   // a longer time is typed in the fields.
   days: {
-    column: 'days_on_market',
+    of: (row: ListingRow) => (isUndated(row) ? null : row.days_on_market),
     min: 'dmin',
     max: 'dmax',
     step: { rent: 1, sale: 1 },
@@ -147,12 +148,15 @@ export function isNew(
   return row.delisted_at === null && !isUndated(row) && (row.days_on_market ?? 0) <= NEW_DAYS;
 }
 
-/** What a range reads from a listing; null when the listing does not have it. */
-function rangeValue(row: ListingRow, name: RangeName): number | null {
-  return name === 'days' && isUndated(row) ? null : row[RANGES[name].column];
-}
-
 type Check = (row: ListingRow) => boolean;
+
+const MOST_BEDS = BEDS[BEDS.length - 1];
+const hasBeds = ({ bedrooms }: ListingRow, count: (typeof BEDS)[number]) =>
+  bedrooms !== null && (count === MOST_BEDS ? bedrooms >= count : bedrooms === count);
+const hasBaths = ({ bathrooms }: ListingRow, atLeast: (typeof BATHS)[number]) =>
+  bathrooms !== null && bathrooms >= atLeast;
+const isFurnished = (row: ListingRow, furn: (typeof FURNISHED)[number]) =>
+  row.furnished === (furn === 'yes');
 
 function inRange(value: number | null, min: number | null, max: number | null): boolean {
   if (min === null && max === null) {
@@ -202,7 +206,7 @@ function checksFor(filters: Filters, marks: Marks, skip?: FilterGroup): Check[] 
     const min = filters[range.min];
     const max = filters[range.max];
     if (min !== null || max !== null) {
-      checks.set(name, (row) => inRange(rangeValue(row, name), min, max));
+      checks.set(name, (row) => inRange(range.of(row), min, max));
     }
   }
 
@@ -211,19 +215,13 @@ function checksFor(filters: Filters, marks: Marks, skip?: FilterGroup): Check[] 
     checks.set('type', (row) => row.property_type === type);
   }
   if (beds.length > 0) {
-    const most = BEDS[BEDS.length - 1] as number;
-    checks.set(
-      'beds',
-      ({ bedrooms }) =>
-        bedrooms !== null &&
-        beds.some((count) => (count === most ? bedrooms >= most : bedrooms === count)),
-    );
+    checks.set('beds', (row) => beds.some((count) => hasBeds(row, count)));
   }
   if (baths !== null) {
-    checks.set('baths', (row) => row.bathrooms !== null && row.bathrooms >= baths);
+    checks.set('baths', (row) => hasBaths(row, baths));
   }
   if (furn !== null) {
-    checks.set('furn', (row) => row.furnished === (furn === 'yes'));
+    checks.set('furn', (row) => isFurnished(row, furn));
   }
   if (filters.fresh) {
     checks.set('fresh', isNew);
@@ -257,6 +255,41 @@ export function applyFilters(
   return rows.filter((row) => checks.every((check) => check(row)));
 }
 
+/** How many listings each choice of a filter would leave, in the order of the choices. */
+export type ChoiceCounts = {
+  type: number[];
+  beds: number[];
+  baths: number[];
+  furn: number[];
+  fresh: number;
+};
+
+/**
+ * What the buttons of the filters say: how many listings there are behind each choice, taken
+ * alone, among those that every other filter keeps.
+ */
+export function choiceCounts(
+  rows: readonly ListingRow[],
+  filters: Filters,
+  marks: Marks,
+): ChoiceCounts {
+  const counts = <T>(
+    group: FilterGroup,
+    choices: readonly T[],
+    fits: (row: ListingRow, choice: T) => boolean,
+  ) => {
+    const others = applyFilters(rows, filters, marks, group);
+    return choices.map((choice) => others.filter((row) => fits(row, choice)).length);
+  };
+  return {
+    type: counts('type', TYPES, (row, type) => row.property_type === type),
+    beds: counts('beds', BEDS, hasBeds),
+    baths: counts('baths', BATHS, hasBaths),
+    furn: counts('furn', FURNISHED, isFurnished),
+    fresh: applyFilters(rows, filters, marks, 'fresh').filter(isNew).length,
+  };
+}
+
 /**
  * The listings a view of the marks is about, before any other filter: what its count is "of".
  * For the everyday view that is every listed one, the discarded and the outliers too, which the
@@ -272,7 +305,7 @@ export function viewBase(
   );
 }
 
-/** The controls that are set, in the order of the bar. */
+/** The controls that are set, in the order of `FILTER_GROUPS`. */
 export function activeGroups(filters: Filters): FilterGroup[] {
   const set: Record<FilterGroup, boolean> = {
     q: filters.q.trim() !== '',
@@ -290,27 +323,6 @@ export function activeGroups(filters: Filters): FilterGroup[] {
     zone: filters.zone !== null,
   };
   return FILTER_GROUPS.filter((group) => set[group]);
-}
-
-const CLEARED: Record<FilterGroup, Partial<Filters>> = {
-  q: { q: '' },
-  type: { type: null },
-  price: { pmin: null, pmax: null },
-  beds: { beds: [] },
-  baths: { baths: null },
-  area: { amin: null, amax: null },
-  ppm2: { ppmin: null, ppmax: null },
-  furn: { furn: null },
-  days: { dmin: null, dmax: null },
-  fresh: { fresh: false },
-  mine: { mine: null },
-  outl: { outl: false },
-  zone: { zone: null },
-};
-
-/** What unsetting one control means, as a change of filters. */
-export function clearGroup(group: FilterGroup): Partial<Filters> {
-  return CLEARED[group];
 }
 
 /** How many outliers the other filters let through: the ones hidden, or shown, by `outl`. */
@@ -357,7 +369,7 @@ export function rangeChange(
 
 /** The values a slider works on: what the range reads from every listing that has it. */
 export function rangeValues(rows: readonly ListingRow[], name: RangeName): number[] {
-  return rows.flatMap((row) => rangeValue(row, name) ?? []);
+  return rows.flatMap((row) => RANGES[name].of(row) ?? []);
 }
 
 export type RangeDomain = { min: number; max: number; step: number };

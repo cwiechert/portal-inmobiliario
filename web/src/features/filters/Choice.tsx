@@ -6,32 +6,28 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { en } from '@/i18n/en';
 
 const UNSET = 'any';
 
 type Props = {
   /** The name of the filter, for a screen reader. */
   label: string;
-  /** The id of a text on screen that names it instead, where there is one. */
-  labelledBy?: string;
   /** What the button shows while nothing is chosen. */
   placeholder: string;
   value: string | null;
-  /** `chosen` is what the button shows for that choice, when the list's own text is too short. */
-  options: readonly { value: string; label: string; chosen?: string }[];
+  options: readonly { value: string; label: string }[];
   onChange: (value: string | null) => void;
   /** What the first choice of the list, the one that unsets the filter, is called. */
-  unset?: string;
-  className?: string;
+  unset: string;
 };
 
 /**
- * A filter with a short list of choices. While nothing is chosen the button shows the filter's
- * name; the first choice of the list, "Any" unless it is given another name, unsets it.
+ * A filter with more choices than fit in a line of buttons. While nothing is chosen the button
+ * shows the filter's name; the first choice of the list unsets it. Set, it is filled with ink
+ * like the other filters (`OPTION`).
  */
 export function Choice(props: Props) {
-  const { label, labelledBy, placeholder, value, options, onChange, className } = props;
+  const { label, placeholder, value, options, onChange, unset } = props;
   const current = options.find((option) => option.value === value);
   return (
     <Select
@@ -39,17 +35,15 @@ export function Choice(props: Props) {
       onValueChange={(next) => onChange(next === UNSET ? null : next)}
     >
       <SelectTrigger
-        size="sm"
-        aria-label={labelledBy ? undefined : label}
-        aria-labelledby={labelledBy}
+        aria-label={label}
         data-active={current ? true : undefined}
-        className={className ?? 'shrink-0 gap-1 pr-1.5 text-xs [&_svg]:size-3.5'}
+        className="flex-1 border-transparent bg-background data-active:bg-primary data-active:text-primary-foreground data-active:hover:bg-foreground-soft data-[size=default]:h-9 data-active:[&_svg]:text-primary-foreground"
       >
-        <SelectValue>{current ? (current.chosen ?? current.label) : placeholder}</SelectValue>
+        <SelectValue>{current ? current.label : placeholder}</SelectValue>
       </SelectTrigger>
       <SelectContent position="popper" align="start">
         <SelectGroup>
-          <SelectItem value={UNSET}>{props.unset ?? en.filters.any}</SelectItem>
+          <SelectItem value={UNSET}>{unset}</SelectItem>
           {options.map((option) => (
             <SelectItem key={option.value} value={option.value}>
               {option.label}

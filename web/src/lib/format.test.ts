@@ -2,13 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   formatArea,
   formatClp,
-  formatCompactPrice,
+  formatCompactClp,
   formatDate,
   formatDateShort,
   formatDistance,
   formatInteger,
   formatPct,
-  formatPerM2,
   formatPrice,
   formatRate,
   formatUf,
@@ -25,14 +24,11 @@ describe('prices', () => {
     expect(formatClp(950)).toBe('$950');
   });
 
-  it('formats UF with two decimals in full mode', () => {
-    expect(formatUf(45, 'full')).toBe('UF 45,00');
-    expect(formatUf(1234.5, 'full')).toBe('UF 1.234,50');
-  });
-
-  it('formats UF with at most one decimal in compact mode', () => {
-    expect(formatUf(45.5, 'compact')).toBe('UF 45,5');
-    expect(formatUf(45, 'compact')).toBe('UF 45');
+  it('formats UF with the decimals asked for', () => {
+    expect(formatUf(45, 2)).toBe('UF 45,00');
+    expect(formatUf(1234.5, 2)).toBe('UF 1.234,50');
+    expect(formatUf(62, 1)).toBe('UF 62,0');
+    expect(formatUf(11164.6, 0)).toBe('UF 11.165');
   });
 
   it('formats dollars without decimals', () => {
@@ -52,11 +48,10 @@ describe('prices', () => {
     expect(formatInteger(50)).toBe('50');
   });
 
-  it('formats compact prices', () => {
-    expect(formatCompactPrice(1866000, 'clp')).toBe('$1,9M');
-    expect(formatCompactPrice(2000000, 'clp')).toBe('$2M');
-    expect(formatCompactPrice(950000, 'clp')).toBe('$950.000');
-    expect(formatCompactPrice(45.5, 'uf')).toBe('UF 45,5');
+  it('formats pesos in millions where there is little room', () => {
+    expect(formatCompactClp(1866000)).toBe('$1,9M');
+    expect(formatCompactClp(2000000)).toBe('$2M');
+    expect(formatCompactClp(950000)).toBe('$950.000');
   });
 });
 
@@ -64,10 +59,6 @@ describe('measures', () => {
   it('formats areas', () => {
     expect(formatArea(95)).toBe('95 m\u00b2');
     expect(formatArea(1250)).toBe('1.250 m\u00b2');
-  });
-
-  it('formats a price per square metre', () => {
-    expect(formatPerM2(26657.4)).toBe('$26.657/m\u00b2');
   });
 
   it('formats percentages with a real minus sign and a space before the symbol', () => {

@@ -11,35 +11,39 @@
    table view): too low for the small map and an open listing under it. */
 @custom-variant low (@media (max-height: 520px));
 
-/* Design tokens. The direction (design section 5.7, amendments 15 and 18): the app continues
-   the map sheet. Paper surfaces, blue-black ink for the data, cool hairlines for structure.
-   Petrol is the app's own colour: the band at the top, the main button, whatever is chosen
-   or set (a view, a filter, the range of a slider), a link, and a marker nobody points at.
-   Copper stays for the listing being pointed at or open: the same copper on its marker, on
-   its row and on the keyboard focus. Two tags have a tint of their own, New and Furnished.
+/* Design tokens. The direction (design section 5.7, amendment 25): the filters show the data.
+   Everything that is not data is ink, paper and greys: what is chosen or set is filled with
+   ink, and so is the keyboard focus. The only colours are the five of the price per m², from
+   the cheapest fifth of the listings to the dearest (domain/colorScale.ts): the same ones on
+   the bars of that filter, on the markers of the map and on the rows. Two tags have a tint of
+   their own, New and Furnished.
 
    The palette is written in hex because the map layers need the same values as plain strings
    (features/map/layers.ts; layers.test.ts checks that both files agree). */
 
 :root {
-  /* Surfaces, from the sheet itself to what is pressed into it. */
+  /* Surfaces: the sheet, the column of the filters (and a row pointed at), and what is
+     pressed into either. */
   --paper: #ffffff;
-  --wash: #f3f5f7;
-  --wash-deep: #e8ecf0;
-  /* Lines: dividers, and the edge of a field that must be found (3:1 on paper). */
-  --hairline: #e3e7ec;
-  --rule: #8a96a3;
-  /* Text: figures and titles, supporting text, labels and metadata (4.5:1 even on wash). */
-  --ink: #1c2733;
-  --ink-soft: #44505d;
-  --ink-faint: #5f6b78;
-  /* The listing under the pointer or open in the panel. */
-  --copper: #b4531f;
-  /* The app's colour (9.5:1 on paper), the supporting text on it (6:1), and its tint under
-     what is set. */
-  --petrol: #0f4c5c;
-  --petrol-mist: #b9d3d9;
-  --petrol-wash: #e7f1f3;
+  --wash: #f1f2f4;
+  --wash-deep: #dfe2e7;
+  /* Lines: dividers, and the edge of a field that must be found (3:1 on both surfaces). */
+  --hairline: #dfe2e7;
+  --rule: #7d8490;
+  /* The bars of a filter that its range leaves out. */
+  --ash: #c3c8d0;
+  /* Text: figures and titles, supporting text, labels and metadata (4.5:1 even on the deep
+     wash). */
+  --ink: #16181d;
+  --ink-soft: #4a505c;
+  --ink-faint: #5b6270;
+  /* The price per m², from the cheapest to the dearest. Ink reads on the first two, paper on
+     the other three (4.5:1). */
+  --heat-1: #f2c14e;
+  --heat-2: #e88b3a;
+  --heat-3: #c94f2e;
+  --heat-4: #93304a;
+  --heat-5: #4b1d4f;
   /* The tags of a listing: fill, edge and text (7:1 and 8:1). */
   --mint: #dff3ec;
   --mint-line: #9fd3c1;
@@ -50,8 +54,8 @@
   --brick: #b42318;
   /* The only shadow: for what floats over the map (popup, caption, zoom buttons). */
   --overlay-shadow:
-    0 0 0 1px rgb(28 39 51 / 0.08), 0 2px 4px -1px rgb(28 39 51 / 0.1),
-    0 10px 24px -6px rgb(28 39 51 / 0.18);
+    0 0 0 1px rgb(22 24 29 / 0.12), 0 2px 4px -1px rgb(22 24 29 / 0.1),
+    0 10px 24px -6px rgb(22 24 29 / 0.18);
 
   /* The names the shadcn components use, drawn from the palette above. */
   --background: var(--paper);
@@ -60,7 +64,7 @@
   --card-foreground: var(--ink);
   --popover: var(--paper);
   --popover-foreground: var(--ink);
-  --primary: var(--petrol);
+  --primary: var(--ink);
   --primary-foreground: var(--paper);
   --secondary: var(--wash);
   --secondary-foreground: var(--ink);
@@ -71,28 +75,28 @@
   --destructive: var(--brick);
   --border: var(--hairline);
   --input: var(--rule);
-  --ring: var(--copper);
-  /* Petrol, from its palest tint to the colour itself. */
-  --chart-1: #cfe0e4;
-  --chart-2: #9fc0c8;
-  --chart-3: #4f8996;
-  --chart-4: #2c6b7a;
-  --chart-5: #0f4c5c;
+  --ring: var(--ink);
+  --chart-1: var(--heat-1);
+  --chart-2: var(--heat-2);
+  --chart-3: var(--heat-3);
+  --chart-4: var(--heat-4);
+  --chart-5: var(--heat-5);
   --radius: 0.375rem;
-  --sidebar: var(--paper);
+  --sidebar: var(--wash);
   --sidebar-foreground: var(--ink);
-  --sidebar-primary: var(--petrol);
+  --sidebar-primary: var(--ink);
   --sidebar-primary-foreground: var(--paper);
-  --sidebar-accent: var(--wash);
+  --sidebar-accent: var(--wash-deep);
   --sidebar-accent-foreground: var(--ink);
   --sidebar-border: var(--hairline);
-  --sidebar-ring: var(--copper);
+  --sidebar-ring: var(--ink);
 }
 
 /* Type. The interface font of the device: it is drawn for 12 and 13 px, and a private tool has
-   no brand to carry. Dense text is 13 px (`text-sm`), never below 12 (`text-xs`); `text-md`
-   (15 px) is the price in a row and a panel's title. Hierarchy comes from weight and from the
-   three inks before it comes from size. */
+   no brand to carry. Dense text is 13 px (`text-sm`), never below 12 (`text-xs`); a panel's
+   title is 15 px (`text-md`), the price in a row 16 (`text-base`), and how many listings
+   there are 20 (`text-xl`). Hierarchy comes from weight and from the three inks before it
+   comes from size. */
 @theme {
   --font-sans:
     "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial,
@@ -107,10 +111,13 @@
 @theme inline {
   --font-heading: var(--font-sans);
   --shadow-overlay: var(--overlay-shadow);
-  --color-highlight: var(--copper);
   --color-foreground-soft: var(--ink-soft);
-  --color-primary-soft: var(--petrol-mist);
-  --color-primary-wash: var(--petrol-wash);
+  --color-ash: var(--ash);
+  --color-heat-1: var(--heat-1);
+  --color-heat-2: var(--heat-2);
+  --color-heat-3: var(--heat-3);
+  --color-heat-4: var(--heat-4);
+  --color-heat-5: var(--heat-5);
   --color-tag-new: var(--mint);
   --color-tag-new-line: var(--mint-line);
   --color-tag-new-foreground: var(--mint-ink);

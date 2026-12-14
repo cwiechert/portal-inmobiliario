@@ -5,11 +5,8 @@ function counted(count: string, one: string, many: string): string {
   return `${count} ${count === '1' ? one : many}`;
 }
 
-/**
- * What a count of results is a count of, by the view of the marks (`none` is the everyday one).
- */
+/** What a count of results is a count of, in a view of the marks. */
 const COUNTED_IN_VIEW = {
-  none: ['active listing', 'active listings'],
   fav: ['favourite', 'favourites'],
   noted: ['listing with a note', 'listings with a note'],
   discarded: ['discarded listing', 'discarded listings'],
@@ -19,6 +16,13 @@ const COUNTED_IN_VIEW = {
 /** What the listings of a mode are, inside a sentence. */
 const OFFERED = { rent: 'for rent', sale: 'for sale' } as const;
 type Operation = keyof typeof OFFERED;
+
+/** What they are by the type that is chosen; `any` without one. */
+const HOMES = {
+  any: ['home', 'homes'],
+  apartment: ['apartment', 'apartments'],
+  house: ['house', 'houses'],
+} as const;
 
 export const en = {
   app: {
@@ -32,6 +36,8 @@ export const en = {
     submitting: 'Signing in…',
   },
   shell: {
+    /** The menu at the right end of the bar. */
+    account: 'Account',
     signedInAs: 'Signed in as',
     signOut: 'Sign out',
     /** The choice of the header between the two modes. */
@@ -62,16 +68,19 @@ export const en = {
     missing: '—',
   },
   results: {
-    /**
-     * `1.996 active listings`, or `312 of 1.996 active listings` when filters hide some. In a
-     * view of the marks, what that view holds: `3 favourites`.
-     */
-    count: (shown: string, total: string, view: keyof typeof COUNTED_IN_VIEW) => {
-      const [one, many] = COUNTED_IN_VIEW[view];
-      return shown === total
-        ? counted(total, one, many)
-        : `${shown} of ${counted(total, one, many)}`;
+    /** How many listings show, in large type: `37 apartments for sale`. */
+    count: (shown: string, type: keyof typeof HOMES, operation: Operation) => {
+      const [one, many] = HOMES[type];
+      return `${counted(shown, one, many)} ${OFFERED[operation]}`;
     },
+    /** And after it, when the filters hide some: `of 600 active listings`. */
+    ofActive: (total: string) => `of ${counted(total, 'active listing', 'active listings')}`,
+    /** The same in a view of the marks, for what that view holds: `2 favourites`, `of 3`. */
+    countInView: (shown: string, view: keyof typeof COUNTED_IN_VIEW) => {
+      const [one, many] = COUNTED_IN_VIEW[view];
+      return counted(shown, one, many);
+    },
+    ofAll: (total: string) => `of ${total}`,
     rowRange: (from: string, to: string) => `Listings ${from} to ${to}`,
     sortLabel: 'Order',
     sort: {
@@ -114,32 +123,38 @@ export const en = {
     search: 'Search by title or listing id',
     searchPlaceholder: 'Title or id',
     type: 'Type',
-    types: { apartment: 'Apartment', house: 'House' },
+    types: { apartment: 'Apartments', house: 'Houses' },
     price: 'Price',
     priceTitle: { rent: 'Price per month', sale: 'Price' },
-    /** Under the fields of the price range: what the price of a rent is. */
-    priceNote: 'Rent plus common expenses, when the listing states them.',
-    bedsShort: 'Beds',
-    /** The chips: `1` … `4`, and `5+` for the last. */
-    bedsChip: (count: string, orMore: boolean) => (orMore ? `${count}+` : count),
-    bedsChipLabel: (count: string, orMore: boolean) =>
+    /** Under the fields of the price range: what the price is. */
+    priceNote: {
+      rent: 'In pesos: rent plus common expenses, when the listing states them.',
+      sale: 'In UF. A price published in pesos counts at the UF of today.',
+    },
+    bedrooms: 'Bedrooms',
+    /** The buttons: `1` … `4`, and `5+` for the last. */
+    bedsOption: (count: string, orMore: boolean) => (orMore ? `${count}+` : count),
+    bedsLabel: (count: string, orMore: boolean) =>
       orMore ? `${count} or more bedrooms` : counted(count, 'bedroom', 'bedrooms'),
-    baths: 'Baths',
+    bathrooms: 'Bathrooms',
     bathsOption: (count: string) => `${count}+`,
-    bathsAtLeast: (count: string) => `${count}+ baths`,
+    bathsAtLeast: (count: string) => `${count} or more bathrooms`,
+    /** A choice with the listings behind it, for a screen reader: `2 bedrooms, 386 listings`. */
+    choice: (name: string, count: string) => `${name}, ${counted(count, 'listing', 'listings')}`,
     area: 'Area',
     ppm2: 'Price per m²',
-    ppm2Short: 'Price/m²',
-    ppm2Note: 'On the rent plus common expenses.',
+    ppm2Note: {
+      rent: 'In pesos, on the rent plus common expenses.',
+      sale: 'In UF per m².',
+    },
     furnishing: 'Furnishing',
     furnished: { yes: 'Furnished', no: 'Unfurnished' },
     days: 'Days on market',
     /** A bound of that range: `1 day`, `30 days`. */
     daysCount: (days: string) => counted(days, 'day', 'days'),
     /** The listings with the tag New, and what that means. */
-    fresh: 'New',
+    fresh: 'New only',
     freshHint: (days: string) => `Listed in the last ${days} days`,
-    any: 'Any',
     /** Which listings show, by what the user made of them (domain/marks.ts). */
     mine: {
       label: 'My marks',
@@ -160,41 +175,23 @@ export const en = {
     noMax: 'No limit',
     minOf: (name: string) => `Minimum: ${name}`,
     maxOf: (name: string) => `Maximum: ${name}`,
-    reset: 'Reset',
+    /** On the name of a range, which unfolds a field for each end. */
+    typeBounds: 'Type the two ends',
     range: {
       any: 'Any',
+      /** The same for the price per m², whose bars have the colours of the map. */
+      anyColoured: 'Any · colours the map',
       between: (low: string, high: string) => `${low} to ${high}`,
       from: (low: string) => `from ${low}`,
       upTo: (high: string) => `up to ${high}`,
     },
     clear: 'Clear filters',
-    active: 'Filters in use',
-    remove: (label: string) => `Remove the filter: ${label}`,
+    clearCount: (count: string) => `Clear ${counted(count, 'filter', 'filters')}`,
+    /** The button of the bar that folds their column; folded, it is `sheet.open`. */
+    hide: 'Hide filters',
+    remove: (name: string) => `Remove the filter: ${name}`,
     matching: (shown: string, total: string) =>
       `${shown} of ${counted(total, 'listing', 'listings')} ${shown === '1' ? 'matches' : 'match'}.`,
-    chips: {
-      text: (text: string) => `Text: ${text}`,
-      type: (type: string) => `Type: ${type}`,
-      range: (name: string, value: string) => `${name}: ${value}`,
-      beds: (counts: string) => `Bedrooms: ${counts}`,
-      baths: (count: string) => `Bathrooms: ${count}+`,
-      /** `3 to 30 days on market`, `Up to 7 days on market`, `30 days or more on market`. */
-      days: {
-        between: (low: string, high: string) =>
-          `${low} to ${counted(high, 'day', 'days')} on market`,
-        upTo: (high: string) => `Up to ${counted(high, 'day', 'days')} on market`,
-        from: (low: string) => `${counted(low, 'day', 'days')} or more on market`,
-      },
-      mine: {
-        fav: 'Favourites',
-        noted: 'With a note',
-        discarded: 'Discarded',
-        all: 'Everything, discarded too',
-      },
-      fresh: (days: string) => `New: last ${days} days`,
-      outliers: 'Outliers shown',
-      zone: 'Zone drawn on the map',
-    },
   },
   /** What the user made of a listing: a favourite or a discarded one, and a note. */
   marks: {
@@ -244,17 +241,14 @@ export const en = {
     yes: 'Yes',
     no: 'No',
   },
-  /** The filters of the phone layout, in a sheet over the whole screen. */
+  /** The filters where they have no column of their own: a sheet over the page. */
   sheet: {
     /** The button that opens it: `Filters`, or `Filters (3)` with three in use. */
     open: (inUse: string | null) => (inUse === null ? 'Filters' : `Filters (${inUse})`),
     title: 'Filters',
-    search: 'Title or listing id',
-    bedrooms: 'Bedrooms',
-    bathrooms: 'Bathrooms',
-    fresh: 'New listings',
-    onlyFresh: 'Show only the new ones',
     outliers: 'Outliers',
+    /** Over the button that takes away a zone, which is drawn on the map. */
+    zone: 'Zone drawn on the map',
     outliersHint: 'Listings whose figures look wrong stay out of the results unless shown.',
     show: (count: string) => `Show ${counted(count, 'listing', 'listings')}`,
     /** The same button while there is no count to say. */
@@ -396,6 +390,8 @@ export const en = {
     priceRange: (low: string, high: string) => `${low} to ${high}`,
     more: (count: string) => `+${count} more · click to see them all`,
     oneOf: (count: string) => `1 of ${count} here`,
+    /** What the colours of the markers are: `Price per m² low ●●●●● high`. */
+    heat: { name: 'Price per m²', low: 'low', high: 'high' },
   },
   errors: {
     invalid_credentials: 'Wrong email or password.',

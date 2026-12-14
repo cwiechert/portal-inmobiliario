@@ -22,6 +22,7 @@ const pesos: Listing = {
   price: 1_700_000,
   currency: 'CLP',
   price_clp: 1_700_000,
+  price_uf: 41,
   common_expenses_clp: 166_000,
   total_clp: 1_866_000,
 };
@@ -32,6 +33,7 @@ const uf: Listing = {
   price: 45,
   currency: 'CLF',
   price_clp: 1_866_000,
+  price_uf: 45,
   common_expenses_clp: 166_000,
   total_clp: 2_032_000,
 };
@@ -65,14 +67,23 @@ describe('PriceText', () => {
     expect(text({ ...uf, is_project: true }, 'stacked')).toBe('from $2.032.000UF 45,00 + $166.000');
   });
 
-  it('writes the published price after that of a sale, and nothing after one in pesos', () => {
+  it('writes the pesos after the UF of a sale', () => {
     const sale = { operation: 'sale', common_expenses_clp: null, page_read_at: null } as const;
-    const house = { ...uf, ...sale, price: 20_900, price_clp: 866_669_705, total_clp: 866_669_705 };
-    expect(text(house)).toBe('$866.669.705 UF 20.900,00');
-    expect(text({ ...house, is_project: true }, 'stacked')).toBe('from $866.669.705UF 20.900,00');
-    expect(text({ ...pesos, ...sale })).toBe('$1.866.000');
-    // Without a rate the published price is the price itself.
-    expect(text({ ...house, price_clp: null, total_clp: null })).toBe('UF 20.900,00');
+    const home = {
+      price: 20_900,
+      price_uf: 20_900,
+      price_clp: 866_669_705,
+      total_clp: 866_669_705,
+    };
+    const house = { ...uf, ...sale, ...home };
+    expect(text(house)).toBe('UF 20.900 $866.669.705');
+    expect(text({ ...house, is_project: true }, 'stacked')).toBe('from UF 20.900$866.669.705');
+    // One published in pesos too: those are the published price.
+    expect(text({ ...house, currency: 'CLP', price: 866_700_000, price_uf: 20_900.73 })).toBe(
+      'UF 20.901 $866.700.000',
+    );
+    // Without a rate there are no pesos to write.
+    expect(text({ ...house, price_clp: null, total_clp: null })).toBe('UF 20.900');
   });
 
   it('writes nothing after a rent that could not be turned into pesos', () => {

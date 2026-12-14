@@ -24,46 +24,43 @@ function download(name: string, text: string) {
 /**
  * The user's marks as a CSV file (`marksCsv`): every one of them, whatever mode is on screen.
  * The app may hold the listings of one mode alone, so it asks for the marked ones by their ids.
- * It sits on the band at the top, so the focus outline and the hover are the band's.
  */
-export function ExportMarksButton({ className }: { className?: string }) {
+export function ExportMarksButton() {
   const marks = useUserState().data;
   const today = useRates().data?.today_cl ?? null;
-  const { mutate, isPending } = useFetchListings();
+  const { mutateAsync, isPending } = useFetchListings();
   const ids = marks === undefined ? [] : markedIds(marks);
   const idle = ids.length > 0 && !isPending;
 
-  const handleClick = () => {
+  const handleClick = async () => {
     if (!marks || !idle) {
       return;
     }
-    mutate(ids, {
-      onSuccess: (rows) =>
-        download(
-          en.marks.exportFile(today),
-          marksCsv(marks, new Map(rows.map((row) => [row.id, row]))),
-        ),
-      onError: (error) => {
-        // One message, however many times it is pressed.
-        toast.error(`${en.marks.notExported} ${en.errors[errorCodeOf(error)]}`, { id: 'export' });
-      },
-    });
+    // The promise, and not the callbacks of `mutate`, which do not run once the button is gone:
+    // it is in a menu that a click on the page closes, and the file was asked for all the same.
+    try {
+      const rows = await mutateAsync(ids);
+      download(
+        en.marks.exportFile(today),
+        marksCsv(marks, new Map(rows.map((row) => [row.id, row]))),
+      );
+    } catch (error) {
+      // One message, however many times it is pressed.
+      toast.error(`${en.marks.notExported} ${en.errors[errorCodeOf(error)]}`, { id: 'export' });
+    }
   };
 
   return (
     <Button
       type="button"
       variant="outline"
-      size="sm"
       title={en.marks.exportHint}
       // Nothing to export yet, or a file on its way: it keeps the focus and does nothing.
       aria-disabled={!idle}
       onClick={handleClick}
-      className={className}
     >
       <Download aria-hidden="true" data-icon="inline-start" />
-      {/* Its name alone between 768 and 1024 px, where the band has no room for the words. */}
-      <span className="max-lg:sr-only">{en.marks.export}</span>
+      {en.marks.export}
     </Button>
   );
 }

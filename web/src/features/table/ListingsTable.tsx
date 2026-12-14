@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import { handleRowKeyDown, rowSelector } from '@/app/listKeyboard';
 import { clearRowHoverOf, useRowHover } from '@/app/useRowHover';
+import { HeatLegend } from '@/components/HeatLegend';
 import type { ListingRow } from '@/data/schema';
 import { locationKey } from '@/domain/locations';
 import { SORT_COLUMNS, type SortColumn, sortAfterClick, sortParts } from '@/domain/sort';
@@ -14,7 +15,6 @@ import {
   NoResults,
   NotLoaded,
   OutliersNote,
-  ResultsCount,
   RowRange,
   useStartAtTop,
   type Waiting,
@@ -39,6 +39,8 @@ type Props = {
   waiting: Waiting | null;
   /** The open listing; null also while the listings are not there. */
   id: string | null;
+  /** True where nothing else on screen says what the dots of the price per m² are. */
+  legend: boolean;
 };
 
 /**
@@ -48,7 +50,7 @@ type Props = {
  * under the small map.
  */
 export function ListingsTable(props: Props) {
-  const { rows: allRows, total, outliers, discarded, dropped, waiting, id } = props;
+  const { rows: allRows, total, outliers, discarded, dropped, waiting, id, legend } = props;
   const { op, p, sort, select, setPage, setSort, followToPage } = useUrlState();
   // The table library asks for the same array while its rows are the same.
   const { page, pages, start, rows } = useMemo(() => listPage(allRows, p), [allRows, p]);
@@ -109,17 +111,21 @@ export function ListingsTable(props: Props) {
       aria-label={en.table.label}
       // Where SidePanel looks for the row to give the focus back to.
       data-table
-      className="flex min-h-0 min-w-0 flex-col bg-background md:col-start-1 md:row-span-2 md:row-start-1"
+      // `@container`: the column of the title shows by the width the table has, which is not
+      // the window's alone (the column of the filters may be next to it).
+      className="@container flex min-h-0 min-w-0 flex-col bg-background md:col-start-1 md:row-span-2 md:row-start-1"
     >
-      {/* Its one line is as high without the pager, which an empty table has no use for. */}
+      {/* Its one line is as high without the pager, which an empty table has no use for. The
+          count is in the bar at the top. */}
       <div className="flex min-h-[45px] shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-2">
-        <ResultsCount shown={allRows.length} total={total} waiting={waiting} />
         <RowRange start={start} count={rows.length} />
         <OutliersNote outliers={outliers} />
         <DiscardedNote discarded={discarded} />
         <DroppedNote dropped={dropped} />
         {allRows.length > 0 && (
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-4">
+            {/* Only where it fits on the line. */}
+            {legend && <HeatLegend className="@max-[859px]:hidden" />}
             <Pager page={page} pages={pages} onPage={setPage} />
           </div>
         )}
@@ -197,7 +203,7 @@ function HeaderCell(props: {
       className={cn(
         'sticky top-0 z-10 h-9 border-b bg-background px-3 text-xs font-medium whitespace-nowrap text-muted-foreground',
         meta?.figure ? 'text-right' : 'text-left',
-        meta?.rest && 'w-full max-xl:hidden',
+        meta?.rest && 'w-full @max-[859px]:hidden',
         meta?.controls && 'pr-0',
       )}
     >
@@ -231,8 +237,8 @@ function HeaderCell(props: {
 
 /**
  * One listing: 36 px, one line. The whole row opens it, with a click or with Enter or Space;
- * the arrow keys go from row to row as in the list. The row of the open listing carries the
- * copper edge; the one under the pointer, the hover wash.
+ * the arrow keys go from row to row as in the list. The row of the open listing has an edge of
+ * ink; the one under the pointer, the hover wash.
  */
 function TableRow(props: {
   row: Row<typeof features, ListingRow>;
@@ -288,10 +294,10 @@ function TableRow(props: {
               'h-9 border-b px-3 whitespace-nowrap',
               meta?.figure && 'text-right',
               // `max-w-0` lets the column shrink to the width that is left, and cut its text.
-              meta?.rest && 'w-full max-w-0 max-xl:hidden',
+              meta?.rest && 'w-full max-w-0 @max-[859px]:hidden',
               meta?.controls && 'pr-0',
               index === 0 &&
-                'relative before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-highlight before:opacity-0 group-aria-selected:before:opacity-100',
+                'relative before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-foreground before:opacity-0 group-aria-selected:before:opacity-100',
             )}
           >
             {/* Its buttons share the row's place in the Tab order, which the row knows. */}

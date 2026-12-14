@@ -40,7 +40,7 @@ const parseAsAmount = createParser({
 
 const parseAsZone = createParser({ parse: decodeZone, serialize: encodeZone, eq: sameZone });
 
-/** The filters of the bar (design 4.8); `domain/filters.ts` says what each one means. */
+/** The filters (design 4.8); `domain/filters.ts` says what each one means. */
 const filterParsers = {
   q: parseAsString.withDefault(NO_FILTERS.q),
   type: parseAsStringLiteral(TYPES),

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { handleRowKeyDown } from '@/app/listKeyboard';
 import { clearRowHoverOf, useRowHover } from '@/app/useRowHover';
 import { CoverImage } from '@/components/CoverImage';
+import { HeatDot } from '@/components/HeatDot';
 import { KindTags, NotSeenTag } from '@/components/KindTags';
 import { factsLine, listedLine, notSeenLine } from '@/components/listingText';
 import { PriceText } from '@/components/PriceText';
@@ -9,10 +10,10 @@ import { Badge } from '@/components/ui/badge';
 import type { ListingRow } from '@/data/schema';
 import { isNew } from '@/domain/filters';
 import { locationKey } from '@/domain/locations';
+import { perM2Of, perM2Text } from '@/domain/price';
 import { isOutlier } from '@/domain/quality';
 import { MarkButtons, MarkSigns } from '@/features/marks/MarkButtons';
 import { en } from '@/i18n/en';
-import { formatPerM2 } from '@/lib/format';
 import { useIsPhone } from '@/lib/useIsPhone';
 import { useIsHovered, useUiStore } from '@/state/uiStore';
 
@@ -25,11 +26,11 @@ type Props = {
 
 /**
  * One listing as a row of the results or of a building's list. The whole row is a button.
- * Three lines. The price first (the rent plus the building fees), with what it is made of next
- * to it in small type, so that line has nothing else. Then what the flat is and, at the right
+ * Three lines. The price first, with what it is made of (or the pesos of a sale) next to it in
+ * small type, so that line has nothing else. Then what the flat is and, at the right
  * edge, the price per m², in one column down the list. The portal's title last, in the faint
  * ink, with how long it has been listed and the tags at its right.
- * The hovered row carries the copper of its marker on its left edge.
+ * A dot before the price per m² has the colour of the listing's marker on the map.
  *
  * A button cannot hold other buttons, so the two of the marks (Favourite, Discard) lie over
  * the right end of the price line, next to the row button and not in it. A phone's row has
@@ -41,6 +42,7 @@ export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
   const active = useUiStore((state) => state.activeRowId === listing.id);
   const { onFocus, ...hoverHandlers } = useRowHover(listing.id, locKey);
   const outlier = isOutlier(listing);
+  const perM2 = perM2Text(listing);
   const phone = useIsPhone();
   const notSeen = notSeenLine(listing, 'short');
 
@@ -66,18 +68,21 @@ export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
         tabIndex={active || firstTabStop ? 0 : -1}
         onClick={() => onOpen(listing.id)}
         onKeyDown={handleRowKeyDown}
-        className="relative flex w-full gap-3 border-b px-4 py-2.5 text-left text-sm outline-none before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-highlight before:opacity-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-hovered:bg-accent data-hovered:before:opacity-100"
+        className="relative flex w-full gap-3 border-b px-4 py-2.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-hovered:bg-accent"
       >
         <CoverImage id={listing.cover_id} className="h-[60px] w-20" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           {/* The room at its right end is the buttons'. */}
-          <span className="text-md font-semibold tracking-tight md:pr-13">
+          <span className="text-base/5 font-bold tracking-tight md:pr-12">
             <PriceText listing={listing} layout="inline" />
           </span>
-          <span className="flex items-baseline justify-between gap-3 tabular-nums text-foreground-soft">
-            <span className="truncate">{factsLine(listing)}</span>
-            {listing.total_clp_per_m2 !== null && (
-              <span className="shrink-0">{formatPerM2(listing.total_clp_per_m2)}</span>
+          <span className="flex items-baseline justify-between gap-3 tabular-nums">
+            <span className="truncate text-foreground-soft">{factsLine(listing)}</span>
+            {perM2 !== null && (
+              <span className="flex shrink-0 items-center gap-1.5 font-medium">
+                <HeatDot perM2={perM2Of(listing)} listed={listing.delisted_at === null} />
+                {perM2}
+              </span>
             )}
           </span>
           <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">

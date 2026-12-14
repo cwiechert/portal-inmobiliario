@@ -1,24 +1,14 @@
-// The map's style pieces: base map, the listings source and its layers.
+// The map's own layers, over the base map (baseStyle.ts): the searched area, the zone and the
+// markers.
 //
-// Zoomed out, nearby locations merge into clusters that show how many listings they hold. From
-// zoom 15 every location (a building) is its own marker, with a count when it has several
-// listings. A listing is a filled petrol dot; a cluster is a paper disc with a petrol ring,
-// lighter than the dots, because it is a sum and not a listing; copper is the one being pointed
-// at. A building with a favourite has a second ring around its dot, and one the portal no longer
-// lists is grey. Colour by price arrives with the market analysis.
-import type { FilterSpecification, StyleSpecification } from 'maplibre-gl';
+// Every location (a building) is a marker of its own at every zoom, in the colour of its price
+// per m² (domain/colorScale.ts): from far away they are the dots of a chart, and where the dear
+// homes are shows by itself. One without a known price per m² is grey, and one the portal no
+// longer lists a grey ring with nothing in it. Closer in they carry their count and their price. A building with a favourite has an
+// ink ring and is drawn over its neighbours; the one being pointed at and the open one are
+// larger, with a thicker ring. A ring is ink because the five colours are the data's.
+import type { ExpressionSpecification, FilterSpecification } from 'maplibre-gl';
 import type { LayerProps } from 'react-map-gl/maplibre';
-
-export const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
-const GLYPHS_URL = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
-
-/** Used when the base map cannot be loaded: a plain background, so the markers still show. */
-export const FALLBACK_STYLE: StyleSpecification = {
-  version: 8,
-  glyphs: GLYPHS_URL,
-  sources: {},
-  layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#eef1f4' } }],
-};
 
 /** North-east Santiago, used only when there is no listing to fit the view to. */
 export const DEFAULT_BOUNDS: [[number, number], [number, number]] = [
@@ -36,20 +26,9 @@ export const ZONE_LINE_LAYER = 'zone-line';
 export const LOCATIONS_SOURCE = 'locations';
 export const HIGHLIGHT_SOURCE = 'highlight';
 export const ACTIVE_LAYER = 'loc-active';
-export const CLUSTERS_LAYER = 'clusters';
-/** The last layer of the listings source to be added, so the one drawn on top of the others. */
-export const TOP_LOCATIONS_LAYER = 'cluster-count';
 export const HIT_LAYER = 'loc-hit';
-
-/** Options of the GeoJSON source. Clusters exist up to this zoom; one level in, none are left. */
-export const CLUSTER_MAX_ZOOM = 14;
-export const CLUSTER_OPTIONS = {
-  cluster: true,
-  clusterRadius: 44,
-  clusterMaxZoom: CLUSTER_MAX_ZOOM,
-  // A cluster adds up the listings of its locations (`point_count` would count buildings).
-  clusterProperties: { listings: ['+', ['get', 'count']] },
-} as const;
+/** The last layer of the locations to be added, so the one drawn on top of the others. */
+export const TOP_LOCATIONS_LAYER = 'loc-count';
 
 /**
  * The palette of `index.css`, as the plain strings MapLibre needs (it cannot read CSS variables).
@@ -57,12 +36,15 @@ export const CLUSTER_OPTIONS = {
  */
 export const MAP_COLORS = {
   paper: '#ffffff',
-  ink: '#1c2733',
-  petrol: '#0f4c5c',
-  copper: '#b4531f',
-  rule: '#8a96a3',
+  ink: '#16181d',
+  rule: '#7d8490',
+  'heat-1': '#f2c14e',
+  'heat-2': '#e88b3a',
+  'heat-3': '#c94f2e',
+  'heat-4': '#93304a',
+  'heat-5': '#4b1d4f',
 } as const;
-const { paper: PAPER, ink: INK, petrol: MARKER, copper: POINTED, rule: FAINT } = MAP_COLORS;
+const { paper: PAPER, ink: INK, rule: FAINT } = MAP_COLORS;
 const BOLD = ['Noto Sans Bold'];
 const REGULAR = ['Noto Sans Regular'];
 
@@ -73,7 +55,7 @@ export const searchAreaOutline: LayerProps = {
   paint: {
     'line-color': INK,
     'line-width': 1.25,
-    'line-opacity': 0.55,
+    'line-opacity': 0.4,
     'line-dasharray': [4, 3],
   },
 };
@@ -113,188 +95,195 @@ const zoneCorners: LayerProps = {
 /** In drawing order. They go under the markers: see `ZoneLayer`. */
 export const ZONE_LAYERS: LayerProps[] = [zoneFill, zoneLine, zoneCorners];
 
-const clusters: LayerProps = {
-  id: CLUSTERS_LAYER,
-  type: 'circle',
-  filter: ['has', 'point_count'],
-  paint: {
-    'circle-radius': ['step', ['get', 'listings'], 12, 25, 16, 100, 21, 400, 26],
-    'circle-color': PAPER,
-    'circle-opacity': 0.94,
-    'circle-stroke-color': MARKER,
-    'circle-stroke-width': 1.5,
-  },
-};
+/**
+ * How large the markers are from far away, by how many there are: a thousand have to be small
+ * to be told apart, and thirty can be seen without looking for them. Closer in they are all the
+ * same size.
+ */
+export function markerSize(locations: number): number {
+  if (locations <= 60) {
+    return 2;
+  }
+  if (locations <= 250) {
+    return 1.6;
+  }
+  if (locations <= 800) {
+    return 1.25;
+  }
+  return locations <= 3000 ? 1 : 0.8;
+}
 
-const clusterCount: LayerProps = {
-  id: TOP_LOCATIONS_LAYER,
-  type: 'symbol',
-  filter: ['has', 'point_count'],
-  layout: {
-    'text-field': ['number-format', ['get', 'listings'], { locale: 'es-CL' }],
-    'text-font': BOLD,
-    'text-size': 12,
-    'text-allow-overlap': true,
-  },
-  paint: { 'text-color': MARKER },
-};
+/** The radius of a marker by zoom, `extra` pixels wider; a building's is larger. */
+function radius(size: number, extra = 0): ExpressionSpecification {
+  const stop = (one: number, several: number): ExpressionSpecification => [
+    'case',
+    ['>', ['get', 'count'], 1],
+    several + extra,
+    one + extra,
+  ];
+  const far = { one: 3.5 * size, several: 4.75 * size };
+  return [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    10,
+    stop(2.5 * size, 3.25 * size),
+    12,
+    stop(far.one, far.several),
+    14,
+    stop(Math.max(5.5, far.one), Math.max(8.5, far.several)),
+    16,
+    stop(Math.max(8, far.one), Math.max(11, far.several)),
+  ];
+}
 
-const isLocation: FilterSpecification = ['!', ['has', 'point_count']];
-const hasSeveral: FilterSpecification = [
-  'all',
-  ['!', ['has', 'point_count']],
-  ['>', ['get', 'count'], 1],
+const isGone: ExpressionSpecification = ['==', ['get', 'muted'], true];
+const HEAT: ExpressionSpecification = [
+  'match',
+  ['get', 'heat'],
+  1,
+  MAP_COLORS['heat-1'],
+  2,
+  MAP_COLORS['heat-2'],
+  3,
+  MAP_COLORS['heat-3'],
+  4,
+  MAP_COLORS['heat-4'],
+  5,
+  MAP_COLORS['heat-5'],
+  FAINT,
 ];
 
-/** Invisible and a little larger than the marker: the only layer of locations that takes clicks. */
-const locationHit: LayerProps = {
-  id: HIT_LAYER,
-  type: 'circle',
-  filter: isLocation,
-  paint: {
-    'circle-radius': [
-      'interpolate',
-      ['linear'],
-      ['zoom'],
-      10,
-      ['case', ['>', ['get', 'count'], 1], 9.5, 8.5],
-      13,
-      ['case', ['>', ['get', 'count'], 1], 12, 10.5],
-      16,
-      ['case', ['>', ['get', 'count'], 1], 17, 14],
-    ],
-    'circle-opacity': 0,
-  },
-};
+const COLOUR: ExpressionSpecification = ['case', isGone, PAPER, HEAT];
+/** The edge of a marker: paper, or the ring of one that is listed no more. */
+const EDGE: ExpressionSpecification = ['case', isGone, FAINT, PAPER];
+
+/** The count on a marker: paper on the three dark colours, ink on the light ones and on grey. */
+const ON_COLOUR: ExpressionSpecification = ['match', ['get', 'heat'], [3, 4, 5], PAPER, INK];
+
+const hasSeveral: FilterSpecification = ['>', ['get', 'count'], 1];
+const isFavourite: FilterSpecification = ['==', ['get', 'fav'], true];
 
 /**
- * The ring of a building with a favourite: a petrol disc under its dot, wide enough to show
- * around the dot's paper edge. A shape and not a colour of its own, so it will still read when
- * the dots take the colours of the prices.
+ * The layers of the locations, in drawing order (later ones are on top), for markers of `size`
+ * (`markerSize`).
  */
-const favouriteRing: LayerProps = {
-  id: 'loc-favourite',
-  type: 'circle',
-  filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'fav'], true]],
-  paint: {
-    'circle-radius': [
-      'interpolate',
-      ['linear'],
-      ['zoom'],
-      10,
-      ['case', ['>', ['get', 'count'], 1], 6.5, 5.5],
-      13,
-      ['case', ['>', ['get', 'count'], 1], 9.5, 8],
-      16,
-      ['case', ['>', ['get', 'count'], 1], 15, 12],
-    ],
-    'circle-color': MARKER,
-  },
-};
-
-const locationCircles: LayerProps = {
-  id: 'loc-circles',
-  type: 'circle',
-  filter: isLocation,
-  paint: {
-    'circle-radius': [
-      'interpolate',
-      ['linear'],
-      ['zoom'],
-      10,
-      ['case', ['>', ['get', 'count'], 1], 3.5, 2.5],
-      13,
-      ['case', ['>', ['get', 'count'], 1], 6, 4.5],
-      16,
-      ['case', ['>', ['get', 'count'], 1], 11, 8],
-    ],
-    'circle-color': ['case', ['==', ['get', 'muted'], true], FAINT, MARKER],
-    'circle-opacity': 0.92,
-    'circle-stroke-color': PAPER,
-    // A wider paper edge keeps the dot of a favourite apart from its ring.
-    'circle-stroke-width': ['case', ['==', ['get', 'fav'], true], 1.5, 1],
-  },
-};
-
-const locationCount: LayerProps = {
-  id: 'loc-count',
-  type: 'symbol',
-  filter: hasSeveral,
-  minzoom: 12.5,
-  layout: {
-    'text-field': ['to-string', ['get', 'count']],
-    'text-font': BOLD,
-    'text-size': 12,
-    'text-allow-overlap': true,
-  },
-  paint: { 'text-color': PAPER },
-};
-
-const locationPrice: LayerProps = {
-  id: 'loc-price',
-  type: 'symbol',
-  filter: isLocation,
-  minzoom: 15,
-  layout: {
-    'text-field': ['get', 'label'],
-    'text-font': REGULAR,
-    'text-size': 12,
-    'text-anchor': 'top',
-    'text-offset': [0, 1],
-    'text-optional': true,
-  },
-  paint: { 'text-color': INK, 'text-halo-color': PAPER, 'text-halo-width': 1.5 },
-};
+export function locationLayers(size: number): LayerProps[] {
+  // The paper edge that keeps neighbours apart: thin while they are small and many. The ring of
+  // one that is listed no more has to show from far away too.
+  const edge: ExpressionSpecification = [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    10,
+    ['case', isGone, 1.25, size <= 1 ? 0.5 : 1],
+    14,
+    ['case', isGone, 2, 1.5],
+  ];
+  return [
+    {
+      // Invisible and larger than the marker: the only layer of locations that takes clicks.
+      id: HIT_LAYER,
+      type: 'circle',
+      paint: { 'circle-radius': radius(size, 5), 'circle-opacity': 0 },
+    },
+    {
+      id: 'loc-circles',
+      type: 'circle',
+      paint: {
+        'circle-radius': radius(size),
+        'circle-color': COLOUR,
+        'circle-stroke-color': EDGE,
+        'circle-stroke-width': edge,
+      },
+    },
+    {
+      // The ring of a building with a favourite: an ink disc, and its marker again over it, so
+      // that no neighbour covers either.
+      id: 'loc-favourite',
+      type: 'circle',
+      filter: isFavourite,
+      paint: { 'circle-radius': radius(size, 3.5), 'circle-color': INK },
+    },
+    {
+      id: 'loc-favourite-marker',
+      type: 'circle',
+      filter: isFavourite,
+      paint: {
+        'circle-radius': radius(size),
+        'circle-color': COLOUR,
+        'circle-stroke-color': EDGE,
+        'circle-stroke-width': 1.5,
+      },
+    },
+    {
+      id: 'loc-price',
+      type: 'symbol',
+      minzoom: 15,
+      layout: {
+        'text-field': ['get', 'label'],
+        'text-font': REGULAR,
+        'text-size': 12,
+        'text-anchor': 'top',
+        'text-offset': [0, 1],
+        'text-optional': true,
+      },
+      paint: { 'text-color': INK, 'text-halo-color': PAPER, 'text-halo-width': 1.5 },
+    },
+    {
+      id: TOP_LOCATIONS_LAYER,
+      type: 'symbol',
+      filter: hasSeveral,
+      minzoom: 13.5,
+      layout: {
+        'text-field': ['to-string', ['get', 'count']],
+        'text-font': BOLD,
+        'text-size': 12,
+        'text-allow-overlap': true,
+      },
+      paint: { 'text-color': ON_COLOUR },
+    },
+  ];
+}
 
 /**
- * The hovered and the selected location, from their own source so they show even where the
- * location itself is inside a cluster. Copper and larger than a normal marker; the selected one
- * also has an ink ring, so the two differ by more than colour.
+ * The hovered and the selected location, from their own source, above every other marker: in
+ * their colour, larger and with an ink ring, which is thicker for the selected one.
  */
-const active: LayerProps = {
-  id: ACTIVE_LAYER,
-  type: 'circle',
-  paint: {
-    'circle-radius': [
-      'interpolate',
-      ['linear'],
-      ['zoom'],
-      10,
-      ['case', ['>', ['get', 'count'], 1], 6.5, 5.5],
-      13,
-      ['case', ['>', ['get', 'count'], 1], 9, 7.5],
-      16,
-      ['case', ['>', ['get', 'count'], 1], 14, 11],
-    ],
-    'circle-color': POINTED,
-    'circle-stroke-color': ['match', ['get', 'state'], 'selected', INK, PAPER],
-    'circle-stroke-width': ['match', ['get', 'state'], 'selected', 2.5, 2],
-  },
-};
-
-const activeCount: LayerProps = {
-  id: 'loc-active-count',
-  type: 'symbol',
-  filter: ['>', ['get', 'count'], 1],
-  layout: {
-    'text-field': ['to-string', ['get', 'count']],
-    'text-font': BOLD,
-    'text-size': 12,
-    'text-allow-overlap': true,
-    'text-ignore-placement': true,
-  },
-  paint: { 'text-color': PAPER },
-};
-
-export const HIGHLIGHT_LAYERS: LayerProps[] = [active, activeCount];
-
-/** In drawing order: later layers are drawn on top. */
-export const LOCATION_LAYERS: LayerProps[] = [
-  locationHit,
-  favouriteRing,
-  locationCircles,
-  locationCount,
-  locationPrice,
-  clusters,
-  clusterCount,
-];
+export function highlightLayers(size: number): LayerProps[] {
+  return [
+    {
+      id: 'loc-active-ring',
+      type: 'circle',
+      paint: {
+        'circle-radius': radius(size, 5),
+        'circle-color': INK,
+        'circle-stroke-color': INK,
+        'circle-stroke-width': ['match', ['get', 'state'], 'selected', 2.5, 1],
+      },
+    },
+    {
+      id: ACTIVE_LAYER,
+      type: 'circle',
+      paint: {
+        'circle-radius': radius(size, 3),
+        'circle-color': COLOUR,
+        'circle-stroke-color': EDGE,
+        'circle-stroke-width': 2,
+      },
+    },
+    {
+      id: 'loc-active-count',
+      type: 'symbol',
+      filter: hasSeveral,
+      layout: {
+        'text-field': ['to-string', ['get', 'count']],
+        'text-font': BOLD,
+        'text-size': 12,
+        'text-allow-overlap': true,
+        'text-ignore-placement': true,
+      },
+      paint: { 'text-color': ON_COLOUR },
+    },
+  ];
+}

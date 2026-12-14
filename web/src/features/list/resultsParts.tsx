@@ -1,6 +1,6 @@
-// What the list and the table of the results both show around their rows: the count, which
-// rows of it are on the page, the lines about the outliers and the discarded listings, and what
-// takes the place of the rows while there are none.
+// What the list and the table of the results both have around their rows: the count, the lines
+// about the outliers and the discarded listings, and what takes the place of the rows while
+// there are none.
 import { cn } from 'cn';
 import { type RefObject, useEffect, useRef } from 'react';
 import type { ApiErrorCode } from '@/api/types';
@@ -31,55 +31,74 @@ export function LoadedSoFar({ operation }: { operation: Operation }) {
 }
 
 /**
- * How many listings the filters keep, of how many the view of the marks is about; or, while
- * there are none to count, that they are loading or could not be loaded.
+ * How many listings the filters keep, in strong type, and after it of how many; or, while there
+ * are none to count, that they are loading or could not be loaded. Two pieces of text, for a
+ * parent that puts one next to the other or under it.
  */
 export function CountText(props: { shown: number; total: number; waiting: Waiting | null }) {
   const { shown, total, waiting } = props;
   const { op, filters } = useUrlState();
-  if (waiting === null) {
-    return en.results.count(formatInteger(shown), formatInteger(total), filters.mine ?? 'none');
+  const strong = 'font-semibold tracking-tight';
+  if (waiting !== null) {
+    return (
+      <span className={strong}>
+        {waiting.failed !== null ? en.shell.listingsNotLoaded(op) : en.shell.loadingListings(op)}
+        {waiting.failed === null && <LoadedSoFar operation={op} />}
+      </span>
+    );
   }
-  if (waiting.failed !== null) {
-    return en.shell.listingsNotLoaded(op);
-  }
+  const { mine, type } = filters;
+  const { results } = en;
+  const count = formatInteger(shown);
+  const all = formatInteger(total);
   return (
     <>
-      {en.shell.loadingListings(op)}
-      <LoadedSoFar operation={op} />
+      <span className={`${strong} max-w-full truncate`}>
+        {mine === null ? results.count(count, type ?? 'any', op) : results.countInView(count, mine)}
+      </span>
+      {shown !== total && (
+        <>
+          {' '}
+          <span className="truncate text-sm font-normal text-muted-foreground max-lg:text-xs">
+            {mine === null ? results.ofActive(all) : results.ofAll(all)}
+          </span>
+        </>
+      )}
     </>
   );
 }
 
 /**
- * That text as the heading of the results. It takes the focus when a panel closes and there is
- * no row to return to (see SidePanel), and when "Retry" goes away.
+ * That text as the heading of the results: in the bar at the top, or over the list of a phone.
+ * Where both pieces do not fit on a line, the second goes under the first. It takes the focus
+ * when a panel closes and there is no row to return to (see SidePanel), and when "Retry" goes
+ * away.
  */
 export function ResultsCount(props: Parameters<typeof CountText>[0]) {
   return (
     <h2
       data-results-count
       tabIndex={-1}
-      className="text-md font-semibold tracking-tight tabular-nums outline-none max-md:text-sm"
+      className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-xl/6 tabular-nums outline-none max-lg:text-md/5"
     >
       <CountText {...props} />
     </h2>
   );
 }
 
-/** Gives the focus to the count of the results that `element` belongs to. */
-function focusCount(element: Element | null) {
-  element
-    ?.closest('section')
-    ?.querySelector<HTMLElement>('[data-results-count]')
-    ?.focus({ preventScroll: true });
+/** Gives the focus to the count of the results, of which there is one on screen. */
+export function focusCount() {
+  document.querySelector<HTMLElement>('[data-results-count]')?.focus({ preventScroll: true });
 }
 
 /** `Listings 101 to 200`: the rows of the page, counted from `start` (from 0). */
 export function RowRange({ start, count }: { start: number; count: number }) {
+  if (count === 0) {
+    return null;
+  }
   return (
-    <p className="flex h-6 items-center text-xs tabular-nums text-muted-foreground max-md:hidden">
-      {count > 0 && en.results.rowRange(formatInteger(start + 1), formatInteger(start + count))}
+    <p className="text-xs tabular-nums text-muted-foreground max-md:hidden">
+      {en.results.rowRange(formatInteger(start + 1), formatInteger(start + count))}
     </p>
   );
 }
@@ -142,10 +161,10 @@ export function DiscardedNote({ discarded }: { discarded: number }) {
         variant="link"
         size="xs"
         aria-label={en.results.showDiscardedLabel}
-        onClick={(event) => {
+        onClick={() => {
           // The line goes away with the view it leaves, and this button with it: the count,
           // which now says how many are discarded, takes the focus.
-          focusCount(event.currentTarget);
+          focusCount();
           setFilters({ mine: 'discarded' });
         }}
         className="h-auto px-0 underline decoration-primary/40 underline-offset-[3px] hover:decoration-primary"
@@ -227,10 +246,10 @@ export function NotLoaded({ waiting }: { waiting: Waiting }) {
       <Button
         type="button"
         variant="outline"
-        onClick={(event) => {
+        onClick={() => {
           // The button goes away while they load again: the heading, which then says so, takes
           // the focus.
-          focusCount(event.currentTarget);
+          focusCount();
           waiting.retry();
         }}
       >
@@ -280,7 +299,7 @@ export function useStartAtTop(
       if (first) {
         first.focus({ preventScroll: true });
       } else {
-        focusCount(scroller.current);
+        focusCount();
       }
     }
   }, [filters, sort, rowCount, page, covered, scroller, outer]);

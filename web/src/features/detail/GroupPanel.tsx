@@ -1,5 +1,6 @@
-import { MarkerDot } from '@/components/MarkerDot';
+import { HeatDot } from '@/components/HeatDot';
 import type { ListingRow } from '@/data/schema';
+import { medianPerM2 } from '@/domain/locations';
 import { ListingCard } from '@/features/list/ListingCard';
 import { en } from '@/i18n/en';
 import { formatInteger } from '@/lib/format';
@@ -26,7 +27,11 @@ export function GroupPanel({ locKey, members, activeHere }: Props) {
       <PanelHeader onClose={() => select({ id: null, loc: null })}>
         {/* On a phone the header has less room at its sides, for the buttons of a listing. */}
         <div className="flex min-w-0 items-center gap-2 max-md:pl-2">
-          <MarkerDot />
+          <HeatDot
+            perM2={medianPerM2(members)}
+            listed={members.some((member) => member.delisted_at === null)}
+            marker
+          />
           <h2 className="truncate text-md font-semibold tracking-tight tabular-nums">
             {en.panel.listingsHere(formatInteger(members.length))}
           </h2>

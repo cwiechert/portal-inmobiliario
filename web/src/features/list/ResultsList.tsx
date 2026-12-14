@@ -62,53 +62,58 @@ export function ResultsList(props: Props) {
   const scroller = useRef<HTMLUListElement>(null);
   const focusFirstRowNext = useStartAtTop(allRows.length, page, covered, scroller, box);
 
+  const order = (
+    <Select
+      value={sort}
+      onValueChange={(next) => {
+        const key = SORT_KEYS.find((option) => option === next);
+        if (key) {
+          setSort(key);
+        }
+      }}
+    >
+      <SelectTrigger
+        size="sm"
+        aria-label={en.results.sortLabel}
+        className="-ml-2 shrink-0 gap-1 border-transparent pr-1.5 pl-2 font-medium max-md:-mr-1.5 max-md:ml-0"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent position="popper" align={phone ? 'end' : 'start'}>
+        <SelectGroup>
+          {SORT_KEYS.map((key) => (
+            <SelectItem key={key} value={key}>
+              {en.results.sort[key]}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  );
+
   return (
     <div
       ref={box}
       className="flex min-h-0 flex-1 flex-col max-md:overflow-y-auto max-md:overscroll-contain"
     >
-      <div className="flex shrink-0 flex-col gap-1.5 border-b px-4 py-2.5 max-md:gap-0 max-md:py-1">
+      {/* On a computer the count is in the bar at the top: here the order and the pager, and
+          under them what the view hides, or the range of rows while it hides nothing. The two
+          notes share a line, so the first discard (whose place is kept, see DiscardedNote)
+          leaves the rows where they are. On a phone the count
+          is here, with the pager, and the order goes under them with the outliers. */}
+      <div className="flex shrink-0 flex-col gap-1.5 border-b px-4 py-2 max-md:gap-0 max-md:py-1">
         {/* As high without the pager, which an empty list has no use for. */}
         <div className="flex min-h-7 items-center justify-between gap-3 max-md:min-h-11">
-          <ResultsCount shown={allRows.length} total={total} waiting={waiting} />
+          {phone ? <ResultsCount shown={allRows.length} total={total} waiting={waiting} /> : order}
           {allRows.length > 0 && <Pager page={page} pages={pages} onPage={setPage} short={phone} />}
         </div>
-        {/* The range of rows and the order, and under them, across the heading, what the view
-            hides: there the two notes share a line, so the first discard (whose place is kept,
-            see DiscardedNote) leaves the rows where they are. On a phone the line of the order
-            holds the outliers, and no range of rows. */}
-        <div className="flex items-center justify-between gap-x-3 gap-y-1.5 md:flex-wrap">
-          <RowRange start={start} count={rows.length} />
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 md:order-last md:basis-full md:empty:hidden">
+        <div className="flex min-h-4.5 items-center gap-x-3 max-md:justify-between">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+            {outliers === 0 && discarded === 0 && <RowRange start={start} count={rows.length} />}
             <OutliersNote outliers={outliers} />
             <DiscardedNote discarded={discarded} />
           </div>
-          <Select
-            value={sort}
-            onValueChange={(next) => {
-              const key = SORT_KEYS.find((option) => option === next);
-              if (key) {
-                setSort(key);
-              }
-            }}
-          >
-            <SelectTrigger
-              size="sm"
-              aria-label={en.results.sortLabel}
-              className="-my-0.5 shrink-0 gap-1 pr-1.5 text-xs max-md:my-0 max-md:text-sm"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent position="popper" align="end">
-              <SelectGroup>
-                {SORT_KEYS.map((key) => (
-                  <SelectItem key={key} value={key}>
-                    {en.results.sort[key]}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+          {phone && order}
         </div>
         <DroppedNote dropped={dropped} />
       </div>

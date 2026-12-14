@@ -157,12 +157,14 @@ test('the pointer going from one row straight to the next marks the next row', a
   await expect(first).not.toHaveAttribute('data-hovered');
 });
 
-test('a row is marked on the map even while its building is inside a cluster', async ({ page }) => {
+test('a row is marked on the map from far away too', async ({ page }) => {
   await openApp(page, PAGE_OF_BUILDING);
 
-  // First view: zoomed out, the building of 18 is part of a cluster.
+  // First view: its marker is a dot among a thousand, and prices are not drawn. The label with
+  // the price is.
   await sidePanel(page).locator('[data-row="MOCK000004"]').hover();
   await expect.poll(() => highlighted(page)).toEqual([`hover:${BUILDING_KEY}`]);
+  await expect(page.locator('.listing-popup')).toContainText('$1.477.556');
 });
 
 test('scrolling the list under a still pointer does not hover the rows that pass', async ({

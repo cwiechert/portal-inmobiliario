@@ -3,7 +3,7 @@ import { Toaster as Sonner, type ToasterProps } from "sonner"
 
 // From the shadcn registry, then adapted. The app has one theme, so there is no `next-themes`.
 // A message is a slip of paper over the screen: the app's one shadow (`shadow-overlay`), and
-// its button in petrol like every other primary one. Sonner's own stylesheet is not in a
+// its button in ink like every other primary one. Sonner's own stylesheet is not in a
 // layer, so the classes that change it carry `!`. Below 768 px the button is 44 px high.
 // `pointer-events-auto`: an open sheet or list of options (Radix) takes the pointer away from
 // the rest of the page, and a message lies over it with a button that must still work.
@@ -41,4 +41,4 @@ const Toaster = ({ style, ...props }: ToasterProps) => {
   )
 }
 
-export { Toaster }
+export { Toaster, type ToasterProps }

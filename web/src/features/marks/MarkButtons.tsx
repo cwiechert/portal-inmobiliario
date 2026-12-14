@@ -4,6 +4,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import type { UserStatus } from '@/data/schema';
 import { hasNote } from '@/domain/marks';
+import { focusCount } from '@/features/list/resultsParts';
 import { en } from '@/i18n/en';
 import { useMark, useMarks } from './MarksProvider';
 
@@ -60,21 +61,21 @@ function rowOf(item: Element | null | undefined): HTMLElement | null {
 /**
  * The row leaves the list, and the button that was pressed with it: the keyboard goes to the
  * row after it, or to the one before. When it was the only row, to the count of the results,
- * or in the list of a building, which has none, to its panel.
+ * or in the list of a building, which has none, to its panel (a section that takes the focus).
  */
 function focusNeighbourRow(button: HTMLElement) {
   if (document.activeElement !== button) {
     return;
   }
   const item = button.closest('li, tr');
-  const section = button.closest('section');
   const target =
     rowOf(item?.nextElementSibling) ??
     rowOf(item?.previousElementSibling) ??
-    section?.querySelector('[data-results-count]') ??
-    section;
-  if (target instanceof HTMLElement) {
+    button.closest<HTMLElement>('section[tabindex]');
+  if (target) {
     target.focus({ preventScroll: true });
+  } else {
+    focusCount();
   }
 }
 
@@ -153,7 +154,7 @@ export function MarkButtons({ id, look, tabStop = true, className }: Props) {
 
   if (look === 'labelled') {
     const pressed =
-      'aria-pressed:border-primary aria-pressed:bg-primary-wash aria-pressed:text-primary aria-pressed:hover:bg-primary/15';
+      'aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-foreground-soft aria-pressed:hover:text-primary-foreground';
     return (
       <div className={cn('flex items-center gap-2', className)}>
         <Button

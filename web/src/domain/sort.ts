@@ -1,6 +1,8 @@
 // The order of the results. The key is `<column>.<direction>`, as it is written in the URL.
-// The price is the rent plus the building fees (`total_clp`), as everywhere a price is shown.
+// The price is the one that is shown (`amountOf`): the rent plus the building fees, or the UF of a
+// sale. Its keys keep the name of the rents' column in both modes, since addresses are saved.
 import type { ListingRow } from '@/data/schema';
+import { amountOf, perM2Of } from './price';
 
 export const SORT_KEYS = [
   'listed_date.desc',
@@ -43,6 +45,12 @@ function sortValue(row: ListingRow, column: SortColumn): number | string | null 
   if (column === 'listed_date') {
     // A listing without a known date has no place in an order by date.
     return row.listed_date_source === 'unknown' ? null : row.listed_date;
+  }
+  if (column === 'total_clp') {
+    return amountOf(row);
+  }
+  if (column === 'total_clp_per_m2') {
+    return perM2Of(row);
   }
   return row[column];
 }

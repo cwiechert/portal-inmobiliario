@@ -1,7 +1,7 @@
 import * as React from "react"
 import { cn } from "cn"
 
-// From the shadcn registry, then adapted like `input.tsx` (design amendment 15): the keyboard
+// From the shadcn registry, then adapted like `input.tsx` (design amendment 25): the keyboard
 // focus is the outline every control gets from index.css, not a ring of its own. Its text is
 // 16 px below 768 px, so a phone does not zoom into it.
 function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {

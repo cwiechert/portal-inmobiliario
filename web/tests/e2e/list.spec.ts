@@ -1,5 +1,6 @@
 import {
   collectErrors,
+  count,
   expect,
   openApp,
   type Page,
@@ -22,10 +23,7 @@ test('the list shows 100 listings per page and keeps the page in the URL', async
   const panel = sidePanel(page);
   const pager = page.getByRole('navigation', { name: 'Pages' });
   await expect(rows(page)).toHaveCount(100);
-  await expect(panel.getByRole('heading', { level: 2 })).toHaveText(
-    '1.177 of 1.180 active listings',
-  );
-  await expect(panel.getByText('Listings 1 to 100', { exact: true })).toBeVisible();
+  await expect(count(page)).toHaveText('1.177 homes for rent of 1.180 active listings');
   await expect(pager.getByText('Page 1 of 12')).toBeVisible();
   await expect(pager.getByRole('button', { name: 'Previous' })).toBeDisabled();
 
@@ -46,7 +44,7 @@ test('the list shows 100 listings per page and keeps the page in the URL', async
 
   await pager.getByRole('button', { name: 'Next' }).click();
   await expect(page).toHaveURL(/\?p=2$/);
-  await expect(panel.getByText('Listings 101 to 200', { exact: true })).toBeVisible();
+  await expect(pager.getByText('Page 2 of 12')).toBeVisible();
 
   await page.reload();
   await whenIdle(page);
@@ -54,6 +52,14 @@ test('the list shows 100 listings per page and keeps the page in the URL', async
 
   await page.goBack();
   await expect(pager.getByText('Page 1 of 12')).toBeVisible();
+  // Under the order and the pager is what the view hides; while that is nothing, the rows of
+  // the page.
+  await expect(panel.getByText('3 outliers hidden')).toBeVisible();
+  await expect(panel.getByText('Listings 1 to 100', { exact: true })).toHaveCount(0);
+  await page.goto('/?type=house');
+  await whenIdle(page);
+  await expect(count(page)).toHaveText('116 houses for rent of 1.180 active listings');
+  await expect(panel.getByText('Listings 1 to 100', { exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -195,14 +201,14 @@ test('a listing whose page was not read says that its common expenses are not kn
   const row = sidePanel(page).locator('[data-row="MOCK000560"]');
   await expect(row).toContainText('$5.307.834 UF 128,00 \u00b7 fees unread');
 
-  // The longest line of a listing that was not read. Next to a scrollbar it has 228 px.
+  // The longest line of a listing that was not read. Next to a scrollbar it has 232 px.
   await withScrollbarRoom(page);
   const room = await row.evaluate((element) => {
-    const line = element.querySelector('.text-md') as HTMLElement;
+    const line = element.querySelector('.font-bold') as HTMLElement;
     const { paddingRight } = getComputedStyle(line);
     return line.clientWidth - Number.parseFloat(paddingRight);
   });
-  expect(room).toBe(228);
+  expect(room).toBe(232);
   const heights = await rows(page).evaluateAll((items) =>
     items.map((item) => Math.round(item.getBoundingClientRect().height)),
   );

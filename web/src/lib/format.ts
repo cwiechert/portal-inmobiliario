@@ -16,7 +16,9 @@ function decimalFormat(minimumFractionDigits: number, maximumFractionDigits: num
 
 const integer = decimalFormat(0, 0);
 const upToOneDecimal = decimalFormat(0, 1);
+const oneDecimal = decimalFormat(1, 1);
 const twoDecimals = decimalFormat(2, 2);
+const UF_DIGITS = [integer, oneDecimal, twoDecimals] as const;
 
 /** Formats the digits and swaps Intl's ASCII hyphen for a real minus sign (U+2212). */
 function digits(format: Intl.NumberFormat, value: number): string {
@@ -27,8 +29,9 @@ export function formatClp(value: number): string {
   return `$${digits(integer, value)}`;
 }
 
-export function formatUf(value: number, mode: 'full' | 'compact'): string {
-  return `UF ${digits(mode === 'full' ? twoDecimals : upToOneDecimal, value)}`;
+/** UF with that many decimals: the rent of a home has two (`UF 45,00`), its price none. */
+export function formatUf(value: number, decimals: 0 | 1 | 2): string {
+  return `UF ${digits(UF_DIGITS[decimals], value)}`;
 }
 
 export function formatUsd(value: number): string {
@@ -37,7 +40,7 @@ export function formatUsd(value: number): string {
 
 /** A price in the currency it was published in: `$1.866.000`, `UF 45,00`, `US$3.000`. */
 export function formatPrice(value: number, currency: 'CLP' | 'CLF' | 'USD'): string {
-  if (currency === 'CLF') return formatUf(value, 'full');
+  if (currency === 'CLF') return formatUf(value, 2);
   if (currency === 'USD') return formatUsd(value);
   return formatClp(value);
 }
@@ -51,19 +54,14 @@ export function formatInteger(value: number): string {
   return digits(integer, value);
 }
 
-export function formatCompactPrice(value: number, currency: 'clp' | 'uf'): string {
-  if (currency === 'uf') return formatUf(value, 'compact');
+/** Pesos where there is little room, in millions: `$1,9M`; under a million whole. */
+export function formatCompactClp(value: number): string {
   if (Math.round(value) < 1_000_000) return formatClp(value);
   return `$${digits(upToOneDecimal, value / 1_000_000)}M`;
 }
 
 export function formatArea(squareMeters: number): string {
   return `${digits(integer, squareMeters)} m²`;
-}
-
-/** A monthly price per square metre, in pesos: `$26.657/m²`. */
-export function formatPerM2(pesos: number): string {
-  return `${formatClp(pesos)}/m²`;
 }
 
 export function formatPct(percent: number): string {

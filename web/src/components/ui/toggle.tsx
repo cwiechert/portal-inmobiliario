@@ -3,7 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 import { Toggle as TogglePrimitive } from "radix-ui"
 
-// From the shadcn registry, then adapted to the app's direction (design amendment 15):
+// From the shadcn registry, then adapted to the app's direction (design amendment 25):
 // the keyboard focus is the outline of index.css, a pressed toggle is filled with ink (the
 // wash alone is too faint to read as "on"), and the transition names its properties.
 // Below 768 px (the phone layout) every size is 44 px high.

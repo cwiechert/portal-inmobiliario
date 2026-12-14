@@ -2,18 +2,22 @@ import * as React from "react"
 import { cn } from "cn"
 import { Slider as SliderPrimitive } from "radix-ui"
 
-// From the shadcn registry, then adapted to the app's direction (design amendment 15):
+// From the shadcn registry, then adapted to the app's direction (design amendment 25):
 // each thumb takes a name and its value in words for a screen reader, the keyboard focus is
-// the outline of index.css, and the thumb is an ink ring on paper. Below 768 px (the phone
-// layout) the slider sits in a sheet that scrolls, so there a finger means to scroll unless
-// it takes a thumb and goes sideways: the thumbs are larger and each takes a finger in a
-// square of at least 44 px, the rest of the slider lets a touch through (on the track it
-// would move the nearest thumb there), and a finger that goes up or down scrolls the sheet
-// from a thumb too (`touch-pan-y`). At every width, a pointer that goes down where two thumbs
-// are close together moves the one it means (see `thumbsFor`).
+// the outline of index.css, and the thumb is a small bar of ink, which hides little of the
+// chart it stands on. The track is a line of 2 px in the middle of a box that takes the
+// pointer, 16 px high. The slider sits in a box that scrolls, at every width, so a finger means
+// to scroll unless it takes a thumb and goes sideways: anywhere else on the slider it is let
+// through (on the track it would move the nearest thumb there), and one that goes up or down
+// scrolls the box from a thumb too (`touch-pan-y`). Below 768 px (the phone layout) the thumbs
+// are larger and each takes a finger in a square of at least 44 px. A pointer that goes down
+// where two thumbs are close together moves the one it means (see `thumbsFor`).
 
 /** A finger has to go this far sideways, and further than up or down, to move a thumb. */
 const SIDEWAYS_PX = 4
+
+/** Two thumbs closer than this are one knob for a fingertip, which cannot aim at either. */
+const FINGERTIP_PX = 20
 
 const THUMB = '[data-slot="slider-thumb"]'
 
@@ -39,8 +43,9 @@ function atEnd(thumb: Element, end: "min" | "max") {
  * a square wider than itself, so the squares of two thumbs close together overlap, and there
  * the browser gives the pointer to the later thumb, even at the centre of the other one.
  *
- * - Two discs that overlap look like one knob, and a thumb dragged over the other one swaps
- *   places with it (both bounds change). So there the move decides: a thumb that sits at its
+ * - Two thumbs that overlap, or that are closer than a fingertip (`reach`) under a finger, are
+ *   one knob, and a thumb dragged over the other one swaps places with it (both bounds
+ *   change). So there the move decides: a thumb that sits at its
  *   own end of the track can only go over the other one, and the other one is meant; with
  *   both free the answer waits for the first move (`{ lower, upper }`: to the right the upper
  *   thumb, to the left the lower one).
@@ -50,18 +55,19 @@ function thumbsFor(
   slider: HTMLElement,
   hit: HTMLElement,
   x: number,
-  y: number
+  y: number,
+  reach: number
 ): HTMLElement | { lower: HTMLElement; upper: HTMLElement } {
   const thumbs = [...slider.querySelectorAll<HTMLElement>(THUMB)]
   const from = centreOf(hit)
-  const width = hit.getBoundingClientRect().width
+  const close = Math.max(hit.getBoundingClientRect().width, reach)
   const beside = thumbs
     .filter((thumb) => thumb !== hit)
     .sort(
       (a, b) =>
         Math.abs(centreOf(a).x - from.x) - Math.abs(centreOf(b).x - from.x)
     )[0]
-  if (beside && Math.abs(centreOf(beside).x - from.x) < width) {
+  if (beside && Math.abs(centreOf(beside).x - from.x) < close) {
     const [lower, upper] =
       thumbs.indexOf(beside) < thumbs.indexOf(hit) ? [beside, hit] : [hit, beside]
     const lowerHeld = atEnd(lower, "min")
@@ -127,27 +133,33 @@ function Slider({
       min={min}
       max={max}
       className={cn(
-        "relative flex w-full touch-none items-center select-none data-disabled:opacity-50 max-md:pointer-events-none max-md:touch-pan-y max-md:data-horizontal:py-5 data-vertical:h-full data-vertical:min-h-40 data-vertical:w-auto data-vertical:flex-col",
+        "relative flex w-full touch-pan-y items-center select-none data-disabled:opacity-50 max-md:pointer-events-none data-horizontal:py-[7px] max-md:data-horizontal:py-[21px] data-vertical:h-full data-vertical:min-h-40 data-vertical:w-auto data-vertical:flex-col",
         className
       )}
       {...props}
       onPointerDown={(event) => {
-        // A finger or a pen waits to go sideways only where an up or down move is the
-        // browser's, to scroll with (`touch-pan-y`, below 768 px). From 768 px the slider
-        // keeps every move (`touch-none`): waiting there would hold the thumb still under a
-        // finger that drifts up or down, and then make it jump.
-        const scrolls =
-          getComputedStyle(event.currentTarget).touchAction !== "none"
-        finger.current =
-          event.pointerType !== "mouse" && scrolls
-            ? { x: event.clientX, y: event.clientY, sideways: false }
-            : null
+        const mouse = event.pointerType === "mouse"
         const hit =
           event.target instanceof Element
             ? event.target.closest<HTMLElement>(THUMB)
             : null
+        if (!mouse && !hit) {
+          // A finger on the line or on the bars over it: Radix leaves a prevented event alone,
+          // and the browser scrolls all the same.
+          event.preventDefault()
+        }
+        finger.current = mouse
+          ? null
+          : { x: event.clientX, y: event.clientY, sideways: false }
         const meant =
-          hit && thumbsFor(event.currentTarget, hit, event.clientX, event.clientY)
+          hit &&
+          thumbsFor(
+            event.currentTarget,
+            hit,
+            event.clientX,
+            event.clientY,
+            mouse ? 0 : FINGERTIP_PX
+          )
         undecided.current = null
         if (meant instanceof HTMLElement) {
           if (meant !== hit) {
@@ -188,7 +200,7 @@ function Slider({
     >
       <SliderPrimitive.Track
         data-slot="slider-track"
-        className="relative grow overflow-hidden rounded-full bg-muted data-horizontal:h-1 data-horizontal:w-full data-vertical:h-full data-vertical:w-1"
+        className="relative grow overflow-hidden bg-ash data-horizontal:h-0.5 data-horizontal:w-full data-vertical:h-full data-vertical:w-0.5"
       >
         <SliderPrimitive.Range
           data-slot="slider-range"
@@ -201,7 +213,7 @@ function Slider({
           key={index}
           aria-label={thumbLabels?.[index]}
           aria-valuetext={thumbTexts?.[index]}
-          className="relative block size-3.5 shrink-0 rounded-full border-[1.5px] border-primary bg-background transition-colors select-none after:absolute after:-inset-2 max-md:pointer-events-auto max-md:size-5 max-md:after:-inset-3.5 hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
+          className="relative block h-4 w-1.5 shrink-0 cursor-ew-resize rounded-[2px] bg-primary select-none after:absolute after:-inset-x-2.5 after:-inset-y-1.5 hover:bg-foreground-soft disabled:pointer-events-none disabled:opacity-50 max-md:pointer-events-auto max-md:h-6 max-md:w-2 max-md:after:-inset-x-[18px] max-md:after:-inset-y-2.5"
         />
       ))}
     </SliderPrimitive.Root>

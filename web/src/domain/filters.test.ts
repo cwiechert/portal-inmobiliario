@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   activeGroups,
   applyFilters,
-  clearGroup,
+  choiceCounts,
   countDiscarded,
   countOutliers,
   countUndated,
@@ -350,13 +350,13 @@ describe('the views of the marks', () => {
   });
 });
 
-describe('activeGroups and clearGroup', () => {
+describe('activeGroups', () => {
   it('finds nothing set at the start', () => {
     expect(activeGroups(NO_FILTERS)).toEqual([]);
     expect(activeGroups({ ...NO_FILTERS, q: '  ' })).toEqual([]);
   });
 
-  it('lists what is set in the order of the bar, a range once', () => {
+  it('lists what is set in the order of the controls, a range once', () => {
     const filters: Filters = {
       ...NO_FILTERS,
       zone: [
@@ -376,7 +376,7 @@ describe('activeGroups and clearGroup', () => {
     expect(activeGroups({ ...NO_FILTERS, mine: 'all', outl: true })).toEqual(['mine', 'outl']);
   });
 
-  it('clears any group back to nothing set', () => {
+  it('lists every group once, in their order', () => {
     const all: Filters = {
       q: 'x',
       type: 'house',
@@ -401,10 +401,46 @@ describe('activeGroups and clearGroup', () => {
       ],
     };
     expect(activeGroups(all)).toEqual([...FILTER_GROUPS]);
-    const cleared = Object.assign({}, all, ...FILTER_GROUPS.map(clearGroup));
-    expect(cleared).toEqual(NO_FILTERS);
-    expect(activeGroups({ ...all, ...clearGroup('price') })).not.toContain('price');
-    expect(activeGroups({ ...all, ...clearGroup('days') })).not.toContain('days');
+  });
+});
+
+describe('choiceCounts', () => {
+  const rows = [
+    row('A', { bedrooms: 1, bathrooms: 1, furnished: true }),
+    row('B', { bedrooms: 2, bathrooms: 2, furnished: false }),
+    row('C', { bedrooms: 2, bathrooms: 3, furnished: null }),
+    row('D', { bedrooms: 6, bathrooms: 4, property_type: 'house' }),
+    row('E', { bedrooms: null, bathrooms: null }),
+  ];
+  const counts = (filters: Partial<Filters>) =>
+    choiceCounts(rows, { ...NO_FILTERS, ...filters }, NO_MARKS);
+
+  it('counts what is behind each choice, the last bedrooms and every bathrooms "or more"', () => {
+    expect(counts({})).toMatchObject({
+      type: [4, 1],
+      beds: [1, 2, 0, 0, 1],
+      baths: [4, 3, 2, 1],
+    });
+    expect(counts({}).furn[0]).toBe(1);
+  });
+
+  it('leaves the choices of a filter as they are when that filter is set', () => {
+    expect(counts({ beds: [2] }).beds).toEqual(counts({}).beds);
+    expect(counts({ type: 'house' }).type).toEqual([4, 1]);
+  });
+
+  it('counts among what the other filters keep', () => {
+    expect(counts({ beds: [2] })).toMatchObject({ type: [2, 0], baths: [2, 2, 1, 0] });
+    expect(counts({ type: 'house' }).beds).toEqual([0, 0, 0, 0, 1]);
+  });
+
+  it('counts the new ones by the rule of their tag', () => {
+    const dated = [
+      row('N', { days_on_market: 1, listed_date_source: 'published' }),
+      row('O', { days_on_market: 40, listed_date_source: 'published' }),
+    ];
+    expect(choiceCounts(dated, NO_FILTERS, NO_MARKS).fresh).toBe(dated.filter(isNew).length);
+    expect(dated.filter(isNew).map(({ id }) => id)).toEqual(['N']);
   });
 });
 
@@ -465,16 +501,16 @@ describe('rangeDomains', () => {
     });
   });
 
-  it('goes in wider steps of pesos for the sales', () => {
+  it('goes in steps of UF for the sales', () => {
     const sale = { operation: 'sale' as const };
     const rows = [
-      row('A', { ...sale, area_m2: 96, total_clp: 341_000_000, total_clp_per_m2: 3_552_083 }),
-      row('B', { ...sale, area_m2: 410, total_clp: 2_068_000_000, total_clp_per_m2: 5_043_902 }),
+      row('A', { ...sale, area_m2: 96, price_uf: 8_223.51, price_uf_per_m2: 85.662 }),
+      row('B', { ...sale, area_m2: 410, price_uf: 49_870, price_uf_per_m2: 121.634 }),
     ];
     expect(rangeDomains(rows, 'sale')).toEqual({
-      price: { min: 350_000_000, max: 2_060_000_000, step: 10_000_000 },
+      price: { min: 8_500, max: 49_500, step: 250 },
       area: { min: 95, max: 410, step: 5 },
-      ppm2: { min: 3_550_000, max: 5_050_000, step: 50_000 },
+      ppm2: { min: 86, max: 122, step: 1 },
       days: null,
     });
   });

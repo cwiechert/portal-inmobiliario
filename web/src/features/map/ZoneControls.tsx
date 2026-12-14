@@ -44,10 +44,11 @@ export function ZoneControls({ zone, onZone }: Props) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      // A filter's popover or list that is open closes first, and the drawing stays.
+      // An open list or dialog (Account) closes first, or the fields of a range the user types
+      // in, and the drawing stays.
       const inOverlay =
         event.target instanceof Element &&
-        event.target.closest('[role="dialog"], [role="listbox"]') !== null;
+        event.target.closest('[role="dialog"], [role="listbox"], [data-range-fields]') !== null;
       if (event.key === 'Escape' && !inOverlay) {
         event.preventDefault();
         useUiStore.getState().endDraft();

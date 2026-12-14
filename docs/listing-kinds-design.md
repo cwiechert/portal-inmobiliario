@@ -1,5 +1,9 @@
 # Rent and sale, apartments and houses, pictures from the portal
 
+> **Changed on 2026-12-15 (amendment 26 of `docs/web-app-design.md`, which wins).** A sale is
+> shown, filtered and ordered in UF, with the pesos in small type. Decision 3 (section 8), and
+> what sections 0, 5.3 and 5.4 say of a sale in pesos, is how it was first delivered.
+
 The design for milestones 13.1 to 13.6 (between 13 and 14 of `docs/web-app-design.md`, where it
 is amendment 22). Approved by the owner on 2026-12-07; every push and every change of the
 database is still asked for at its step (section 3). Migrations 010 to 013. Checked against

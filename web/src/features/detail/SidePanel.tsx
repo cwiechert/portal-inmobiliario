@@ -6,7 +6,7 @@ import type { ListingRow } from '@/data/schema';
 import type { LocationGroup } from '@/domain/locations';
 import { membersByPrice } from '@/domain/selection';
 import { ResultsList } from '@/features/list/ResultsList';
-import type { Waiting } from '@/features/list/resultsParts';
+import { focusCount, type Waiting } from '@/features/list/resultsParts';
 import { en } from '@/i18n/en';
 import { useIsPhone } from '@/lib/useIsPhone';
 import { useUiStore } from '@/state/uiStore';
@@ -195,7 +195,7 @@ export function SidePanel(props: Props) {
         if (row) {
           focusRow(row);
         } else {
-          table?.querySelector<HTMLElement>('[data-results-count]')?.focus({ preventScroll: true });
+          focusCount();
         }
         return;
       }
@@ -214,10 +214,12 @@ export function SidePanel(props: Props) {
         focusRow(row);
       } else {
         // The first row of the page; with no row at all (the filters keep nothing), the count.
-        const fallback =
-          list.current?.querySelector<HTMLElement>(TAB_STOP_ROW) ??
-          list.current?.querySelector<HTMLElement>('[data-results-count]');
-        fallback?.focus({ preventScroll: true });
+        const first = list.current?.querySelector<HTMLElement>(TAB_STOP_ROW);
+        if (first) {
+          first.focus({ preventScroll: true });
+        } else {
+          focusCount();
+        }
       }
       return;
     }
@@ -246,10 +248,12 @@ export function SidePanel(props: Props) {
     const focused = document.activeElement;
     const lost = focused === null || focused === document.body || focused.closest('[inert]');
     if (phone && was && !offScreen && !open && lost) {
-      const target =
-        rowInSight(list.current) ??
-        list.current?.querySelector<HTMLElement>('[data-results-count]');
-      target?.focus({ preventScroll: true });
+      const row = rowInSight(list.current);
+      if (row) {
+        row.focus({ preventScroll: true });
+      } else {
+        focusCount();
+      }
     }
   }, [phone, offScreen, open]);
 

@@ -1,6 +1,7 @@
 // What is selected, worked out from the URL (`?id=` and `?loc=`) and the loaded listings.
 import type { ListingRow } from '@/data/schema';
 import { type LocationGroup, locationKey } from './locations';
+import { amountOf } from './price';
 
 /**
  * The location to mark on the map: the open location, or the one of the open listing. Null when
@@ -18,15 +19,15 @@ export function selectedLocationKey(
 }
 
 /**
- * The listings of a location, cheapest first by the rent plus the building fees; those without
- * a price in pesos go last.
+ * The listings of a location, cheapest first (a rent with its building fees); those without a
+ * known price go last.
  */
 export function membersByPrice(
   group: LocationGroup | undefined,
   byId: ReadonlyMap<string, ListingRow>,
 ): ListingRow[] {
   const members = (group?.ids ?? []).flatMap((id) => byId.get(id) ?? []);
-  const price = (row: ListingRow) => row.total_clp ?? Number.POSITIVE_INFINITY;
+  const price = (row: ListingRow) => amountOf(row) ?? Number.POSITIVE_INFINITY;
   return members.sort((a, b) => price(a) - price(b) || (a.id < b.id ? -1 : 1));
 }
 

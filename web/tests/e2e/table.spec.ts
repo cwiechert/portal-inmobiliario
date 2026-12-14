@@ -1,5 +1,6 @@
 import {
   collectErrors,
+  count,
   expect,
   highlighted,
   jumpTo,
@@ -96,9 +97,7 @@ test('the header swaps the map and the table; the map turns small, shows every l
 
   // The same listings, order and page as the list, one line each.
   const table = tableOf(page);
-  await expect(table.getByRole('heading', { level: 2 })).toHaveText(
-    '1.177 of 1.180 active listings',
-  );
+  await expect(count(page)).toHaveText('1.177 homes for rent of 1.180 active listings');
   await expect(table.getByText('Listings 1 to 100', { exact: true })).toBeVisible();
   await expect(table.getByRole('navigation', { name: 'Pages' })).toContainText('Page 1 of 12');
   await expect(tableRows(page)).toHaveCount(100);
@@ -306,12 +305,14 @@ test('a listing opened from somewhere else brings the table to its page', async 
   await expect.poll(() => query(page).p).toBe('4');
   await page.keyboard.press('Escape');
   await expect.poll(() => query(page)).toEqual({ v: 'table', p: '4' });
-  await expect(tableOf(page).getByRole('heading', { level: 2 })).toBeFocused();
+  await expect(count(page)).toBeFocused();
 });
 
 test('the small map follows the filters, and a marker on it opens its listing under it', async ({
   page,
 }) => {
+  // A window with room for the column of the filters next to the table.
+  await page.setViewportSize({ width: 1680, height: 900 });
   await openApp(page, '/?v=table');
   const whole = await view(page);
   const search = page.getByRole('searchbox');
@@ -410,6 +411,14 @@ test('below 1280 px the title column goes; narrower still, the table scrolls sid
   await expect(header(page, 'Title')).toBeHidden();
   await expect(tableRows(page).first().getByRole('cell')).toHaveCount(8);
   expect(await sidewaysOf(page)).toEqual([0, 0]);
+
+  // The line over the table has no room to say what the colours are; a wider window does.
+  const legend = tableOf(page).getByText('Price per m²: low');
+  await expect(legend).toHaveCount(1);
+  await expect(legend).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(legend).toBeVisible();
+  await page.setViewportSize({ width: 1150, height: 800 });
 
   // Nor with a rent of three figures in UF whose common expenses were not read. It stays on
   // one line, the height of any row. (A page with a project needs a window some 20 px wider.)
@@ -650,8 +659,7 @@ test('a favourite the portal dropped that joins from another device leaves the s
   // that joins, at a place inside the box the others span: the same box, so the same frame.
   await page.addInitScript(() => sessionStorage.setItem('pi:mock-user-state', '[]'));
   await openApp(page, '/?v=table&mine=all');
-  const count = tableOf(page).getByRole('heading', { level: 2 });
-  await expect(count).toHaveText('1.177 of 1.180 listings');
+  await expect(count(page)).toHaveText('1.177 listings of 1.180');
   // The reader looks closer at one part of the map.
   await jumpTo(page, [-70.58, -33.41], 14);
   const before = await view(page);
@@ -663,7 +671,7 @@ test('a favourite the portal dropped that joins from another device leaves the s
     }),
   );
   await returnToTab(page);
-  await expect(count).toHaveText('1.178 of 1.181 listings');
+  await expect(count(page)).toHaveText('1.178 listings of 1.181');
   await page.waitForTimeout(400); // longer than the pause before the map follows the filters
   await whenIdle(page);
   expect(await view(page)).toEqual(before);

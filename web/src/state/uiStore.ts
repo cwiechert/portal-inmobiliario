@@ -1,6 +1,7 @@
 // State that changes many times a second or matters only on screen: what the pointer is on,
-// which row the keyboard is on, the marker tapped on a phone, and the zone while it is being
-// drawn. Nothing here is saved; what must survive a reload is in the URL (state/urlState.ts).
+// which row the keyboard is on, the marker tapped on a phone, the zone while it is being drawn,
+// and whether the column of the filters is folded. Nothing here is saved; what must survive a
+// reload is in the URL (state/urlState.ts).
 import { create } from 'zustand';
 import { type Corner, MAX_CORNERS, MIN_CORNERS, type Zone } from '@/domain/zone';
 
@@ -24,11 +25,14 @@ type UiState = {
   draft: readonly Corner[] | null;
   /** Phone layout: the location tapped on the map, whose card is showing; null when none. */
   tapped: string | null;
+  /** True once the column of the filters was folded, to give its room to the map. */
+  columnHidden: boolean;
   setHover: (next: Hover) => void;
   /** Clears the hover only if `source` set it, so the map never clears a row's hover. */
   clearHover: (source: HoverSource) => void;
   setActiveRow: (id: string | null) => void;
   setTapped: (locKey: string | null) => void;
+  toggleColumn: () => void;
   startDraft: () => void;
   addDraftCorner: (corner: Corner) => void;
   /** Leaves the drawing, whatever was drawn. */
@@ -40,6 +44,7 @@ export const useUiStore = create<UiState>()((set) => ({
   activeRowId: null,
   draft: null,
   tapped: null,
+  columnHidden: false,
   setHover: (next) =>
     set((state) => {
       const { hover } = state;
@@ -53,6 +58,7 @@ export const useUiStore = create<UiState>()((set) => ({
     set((state) => (state.hover.source === source ? { hover: NO_HOVER } : state)),
   setActiveRow: (id) => set({ activeRowId: id }),
   setTapped: (locKey) => set({ tapped: locKey }),
+  toggleColumn: () => set((state) => ({ columnHidden: !state.columnHidden })),
   // A marker under the pointer stops being hovered, and a card goes away: clicks now add corners.
   startDraft: () => set({ draft: [], hover: NO_HOVER, tapped: null }),
   addDraftCorner: (corner) =>

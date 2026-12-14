@@ -478,7 +478,7 @@ test('a picture is asked for large and without a referrer, and is drawn whole on
     fit: 'contain',
     fills: true,
     slide: '370x277.5',
-    ground: 'rgb(232, 236, 240)',
+    ground: 'rgb(223, 226, 231)',
   });
 
   // Three pictures are in the document, each asked for without a referrer, and a screen
