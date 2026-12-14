@@ -1,7 +1,7 @@
 // The filters of the bar above the map (design 4.8). A filter that is not set lets every listing
 // through; once it is set, a listing that lacks the value it looks at does not match.
 // The names are the keys of the URL, where the filters live (state/urlState.ts).
-import type { ListingRow } from '@/data/schema';
+import type { ListingRow, Operation } from '@/data/schema';
 import { percentile } from '@/lib/stats';
 import { fold } from '@/lib/text';
 import { inMineView, type Marks, type Mine } from './marks';
@@ -20,7 +20,10 @@ export type Filters = {
   q: string;
   /** Null shows both types. */
   type: (typeof TYPES)[number] | null;
-  /** Monthly price in pesos (the rent plus the building fees), both ends included. */
+  /**
+   * Price in pesos, both ends included: what a month of a rent costs (the rent plus the building
+   * fees), or the price of a sale.
+   */
   pmin: number | null;
   pmax: number | null;
   beds: readonly (typeof BEDS)[number][];
@@ -87,17 +90,42 @@ export const FILTER_GROUPS = [
 export type FilterGroup = (typeof FILTER_GROUPS)[number];
 
 /**
- * The filters with a slider: the column they read, their URL keys and the slider's step. `ends`
+ * The filters with a slider: the column they read, their URL keys and the slider's step, which
+ * follows the size of the figures: a home costs some hundred times its rent of a month. `ends`
  * are the ends of a slider that are not measured on the listings.
  */
 export const RANGES = {
-  price: { column: 'total_clp', min: 'pmin', max: 'pmax', step: 50_000, ends: null },
-  area: { column: 'area_m2', min: 'amin', max: 'amax', step: 5, ends: null },
-  ppm2: { column: 'total_clp_per_m2', min: 'ppmin', max: 'ppmax', step: 500, ends: null },
+  price: {
+    column: 'total_clp',
+    min: 'pmin',
+    max: 'pmax',
+    step: { rent: 50_000, sale: 10_000_000 },
+    ends: null,
+  },
+  area: {
+    column: 'area_m2',
+    min: 'amin',
+    max: 'amax',
+    step: { rent: 5, sale: 5 },
+    ends: null,
+  },
+  ppm2: {
+    column: 'total_clp_per_m2',
+    min: 'ppmin',
+    max: 'ppmax',
+    step: { rent: 500, sale: 50_000 },
+    ends: null,
+  },
   // Half of the listings are under a month old and a few are years old: measured ends would
   // leave less than a pixel per day. Three months keep every day within reach of the pointer;
   // a longer time is typed in the fields.
-  days: { column: 'days_on_market', min: 'dmin', max: 'dmax', step: 1, ends: [0, 90] },
+  days: {
+    column: 'days_on_market',
+    min: 'dmin',
+    max: 'dmax',
+    step: { rent: 1, sale: 1 },
+    ends: [0, 90],
+  },
 } as const;
 export type RangeName = keyof typeof RANGES;
 
@@ -133,6 +161,23 @@ function inRange(value: number | null, min: number | null, max: number | null): 
   return value !== null && (min === null || value >= min) && (max === null || value <= max);
 }
 
+/**
+ * The title of a row as the search reads it, folded once per row and not once per letter typed:
+ * with the 15,500 sales that alone is half a second a letter on a slow phone.
+ */
+const foldedTitles = new WeakMap<ListingRow, string>();
+function foldedTitle(row: ListingRow): string | null {
+  if (row.title === null) {
+    return null;
+  }
+  let folded = foldedTitles.get(row);
+  if (folded === undefined) {
+    folded = fold(row.title);
+    foldedTitles.set(row, folded);
+  }
+  return folded;
+}
+
 /** The checks a listing must pass; `skip` leaves one control out. */
 function checksFor(filters: Filters, marks: Marks, skip?: FilterGroup): Check[] {
   const checks = new Map<FilterGroup, Check>();
@@ -147,7 +192,7 @@ function checksFor(filters: Filters, marks: Marks, skip?: FilterGroup): Check[] 
       if (row.id.toLowerCase() === id) {
         return true;
       }
-      const title = row.title === null ? null : fold(row.title);
+      const title = foldedTitle(row);
       return title !== null && terms.every((term) => title.includes(term));
     });
   }
@@ -336,12 +381,17 @@ export function rangeDomain(values: readonly number[], step: number): RangeDomai
 /**
  * The ends of the sliders. They are measured on the listed ones that are not outliers,
  * whatever the filters and the marks say, so the sliders keep their scale while those change. A
- * range with `ends` of its own takes those, as long as some listing has the value.
+ * range with `ends` of its own takes those, as long as some listing has the value. `rows` are
+ * all rents or all sales, which `operation` says.
  */
-export function rangeDomains(rows: readonly ListingRow[]): Record<RangeName, RangeDomain | null> {
+export function rangeDomains(
+  rows: readonly ListingRow[],
+  operation: Operation,
+): Record<RangeName, RangeDomain | null> {
   const normal = rows.filter((row) => row.delisted_at === null && !isOutlier(row));
   const domainOf = (name: RangeName): RangeDomain | null => {
-    const { step, ends } = RANGES[name];
+    const { ends } = RANGES[name];
+    const step = RANGES[name].step[operation];
     const values = rangeValues(normal, name);
     if (ends === null || values.length === 0) {
       return rangeDomain(values, step);

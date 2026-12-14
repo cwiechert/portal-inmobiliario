@@ -6,6 +6,7 @@ import type { ListingRow } from '@/data/schema';
 import type { LocationGroup } from '@/domain/locations';
 import { membersByPrice } from '@/domain/selection';
 import { ResultsList } from '@/features/list/ResultsList';
+import type { Waiting } from '@/features/list/resultsParts';
 import { en } from '@/i18n/en';
 import { useIsPhone } from '@/lib/useIsPhone';
 import { useUiStore } from '@/state/uiStore';
@@ -14,6 +15,9 @@ import { DetailPanel } from './DetailPanel';
 import { GroupPanel } from './GroupPanel';
 
 type Props = {
+  /** The open listing and the open location; null also while the listings are not there. */
+  id: string | null;
+  loc: string | null;
   /** The listings the filters keep, in the order of the list. */
   rows: readonly ListingRow[];
   /** How many listings the view of the marks is about, whatever the other filters. */
@@ -23,6 +27,8 @@ type Props = {
   /** How many discarded listings the everyday view hides. */
   discarded: number;
   dropped: number;
+  /** Set while the listings of the mode are not there. */
+  waiting: Waiting | null;
   /** Every loaded listing: an open one stays readable when it stops matching the filters. */
   byId: ReadonlyMap<string, ListingRow>;
   /** The locations of the listings the filters keep. */
@@ -86,9 +92,9 @@ function rowInSight(list: HTMLElement | null): HTMLElement | null {
  * the table: the column, under the small map, shows what is open, or a hint.
  */
 export function SidePanel(props: Props) {
-  const { rows, total, outliers, discarded, dropped, byId, groupByKey } = props;
+  const { id, loc, rows, total, outliers, discarded, dropped, waiting, byId, groupByKey } = props;
   const { allGroupByKey, tableView } = props;
-  const { id, loc, v, filters, sort, select } = useUrlState();
+  const { v, filters, sort, select } = useUrlState();
   const phone = useIsPhone();
   let shown: Shown = 'results';
   if (id !== null) {
@@ -177,6 +183,10 @@ export function SidePanel(props: Props) {
     const active = useUiStore.getState().activeRowId;
 
     if (shown === 'results') {
+      // The other mode was chosen, which closes what was open: the choice keeps the focus.
+      if (document.activeElement?.closest('[data-mode-selector]')) {
+        return;
+      }
       // The table view: its rows are next to this column and stayed in sight. Back on the row
       // of the listing that was open; when that row is on another page, on the count.
       if (tableView) {
@@ -284,6 +294,7 @@ export function SidePanel(props: Props) {
             outliers={outliers}
             discarded={discarded}
             dropped={dropped}
+            waiting={waiting}
             covered={open || offScreen}
           />
         )}

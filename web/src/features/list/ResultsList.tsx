@@ -19,10 +19,12 @@ import {
   DiscardedNote,
   DroppedNote,
   NoResults,
+  NotLoaded,
   OutliersNote,
   ResultsCount,
   RowRange,
   useStartAtTop,
+  type Waiting,
 } from './resultsParts';
 
 type Props = {
@@ -36,6 +38,8 @@ type Props = {
   discarded: number;
   /** Rows the server sent that could not be read. */
   dropped: number;
+  /** Set while the listings of the mode are not there: `rows` is empty then. */
+  waiting: Waiting | null;
   /** True while the list is not on screen: a panel covers it, or the phone shows the map. */
   covered: boolean;
 };
@@ -46,7 +50,7 @@ type Props = {
  * the pages can be turned at the end of the list too.
  */
 export function ResultsList(props: Props) {
-  const { rows: allRows, total, outliers, discarded, dropped, covered } = props;
+  const { rows: allRows, total, outliers, discarded, dropped, waiting, covered } = props;
   const { p, sort, select, setPage, setSort } = useUrlState();
   const phone = useIsPhone();
   const { page, pages, start, rows } = listPage(allRows, p);
@@ -64,9 +68,10 @@ export function ResultsList(props: Props) {
       className="flex min-h-0 flex-1 flex-col max-md:overflow-y-auto max-md:overscroll-contain"
     >
       <div className="flex shrink-0 flex-col gap-1.5 border-b px-4 py-2.5 max-md:gap-0 max-md:py-1">
-        <div className="flex items-center justify-between gap-3">
-          <ResultsCount shown={allRows.length} total={total} />
-          <Pager page={page} pages={pages} onPage={setPage} short={phone} />
+        {/* As high without the pager, which an empty list has no use for. */}
+        <div className="flex min-h-7 items-center justify-between gap-3 max-md:min-h-11">
+          <ResultsCount shown={allRows.length} total={total} waiting={waiting} />
+          {allRows.length > 0 && <Pager page={page} pages={pages} onPage={setPage} short={phone} />}
         </div>
         {/* The range of rows and the order, and under them, across the heading, what the view
             hides: there the two notes share a line, so the first discard (whose place is kept,
@@ -107,7 +112,11 @@ export function ResultsList(props: Props) {
         </div>
         <DroppedNote dropped={dropped} />
       </div>
-      {allRows.length === 0 && <NoResults total={total} onClear={focusFirstRowNext} />}
+      {waiting !== null ? (
+        <NotLoaded waiting={waiting} />
+      ) : (
+        allRows.length === 0 && <NoResults total={total} onClear={focusFirstRowNext} />
+      )}
       <ul
         ref={scroller}
         data-rows

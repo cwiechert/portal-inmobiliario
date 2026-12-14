@@ -85,6 +85,26 @@ describe('fetchAllPages', () => {
     expect(calls).toEqual([null, 'MLC000001', null, 'MLC000001']);
   });
 
+  it('says after each page how many rows have arrived, and starts again with a second try', async () => {
+    const said: [number, number][] = [];
+    const { fetchPage } = server(rowsFor(5), (call, current) => {
+      if (call === 2) {
+        current.pop(); // the last page of the first try comes short of the count
+      }
+    });
+
+    await fetchAllPages(fetchPage, keyOf, 2, (read, total) => said.push([read, total]));
+
+    expect(said).toEqual([
+      [2, 5],
+      [4, 5],
+      [4, 5],
+      [2, 4],
+      [4, 4],
+      [4, 4],
+    ]);
+  });
+
   it('fails after a second mismatch', async () => {
     const table = rowsFor(4);
     // The count says 5, but only 4 rows exist.

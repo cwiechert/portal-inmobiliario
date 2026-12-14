@@ -16,6 +16,7 @@ function text(listing: Listing, layout: 'inline' | 'stacked' = 'inline'): string
 }
 
 const pesos: Listing = {
+  operation: 'rent',
   is_project: false,
   page_read_at: '2026-12-04T08:21:47',
   price: 1_700_000,
@@ -25,6 +26,7 @@ const pesos: Listing = {
   total_clp: 1_866_000,
 };
 const uf: Listing = {
+  operation: 'rent',
   is_project: false,
   page_read_at: '2026-12-04T08:21:47',
   price: 45,
@@ -61,6 +63,16 @@ describe('PriceText', () => {
   it('writes "from" before the price of a project', () => {
     expect(text({ ...pesos, is_project: true })).toBe('from $1.866.000 $1.700.000 + $166.000');
     expect(text({ ...uf, is_project: true }, 'stacked')).toBe('from $2.032.000UF 45,00 + $166.000');
+  });
+
+  it('writes the published price after that of a sale, and nothing after one in pesos', () => {
+    const sale = { operation: 'sale', common_expenses_clp: null, page_read_at: null } as const;
+    const house = { ...uf, ...sale, price: 20_900, price_clp: 866_669_705, total_clp: 866_669_705 };
+    expect(text(house)).toBe('$866.669.705 UF 20.900,00');
+    expect(text({ ...house, is_project: true }, 'stacked')).toBe('from $866.669.705UF 20.900,00');
+    expect(text({ ...pesos, ...sale })).toBe('$1.866.000');
+    // Without a rate the published price is the price itself.
+    expect(text({ ...house, price_clp: null, total_clp: null })).toBe('UF 20.900,00');
   });
 
   it('writes nothing after a rent that could not be turned into pesos', () => {

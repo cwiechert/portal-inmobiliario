@@ -2,7 +2,7 @@ import { X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { CoverImage } from '@/components/CoverImage';
 import { KindTags } from '@/components/KindTags';
-import { factsLine } from '@/components/listingText';
+import { flatParts } from '@/components/listingText';
 import { MarkerDot } from '@/components/MarkerDot';
 import { PriceText } from '@/components/PriceText';
 import { Button } from '@/components/ui/button';
@@ -11,7 +11,7 @@ import type { LocationGroup } from '@/domain/locations';
 import { getCurrentMap } from '@/features/map/mapInstance';
 import { MarkSigns } from '@/features/marks/MarkButtons';
 import { en } from '@/i18n/en';
-import { formatClp, formatInteger, formatPerM2 } from '@/lib/format';
+import { formatClp, formatInteger } from '@/lib/format';
 import { animationMs } from '@/lib/motion';
 
 type Props = {
@@ -86,7 +86,9 @@ export function PhoneMapCard({ group, members, onOpen, onHide }: Props) {
  * title.
  */
 function One({ listing }: { listing: ListingRow }) {
-  const facts = factsLine(listing);
+  const parts = flatParts(listing);
+  // On two lines for a sale, whose millions per m² do not fit next to the rest of the flat.
+  const lines = listing.operation === 'sale' ? parts : [parts.join(' · ')];
   return (
     <>
       <CoverImage id={listing.cover_id} className="h-[60px] w-20" />
@@ -94,11 +96,11 @@ function One({ listing }: { listing: ListingRow }) {
         <span className="text-md font-semibold tracking-tight">
           <PriceText listing={listing} layout="stacked" />
         </span>
-        <span className="truncate tabular-nums text-foreground-soft">
-          {facts}
-          {facts !== '' && listing.total_clp_per_m2 !== null && ' · '}
-          {listing.total_clp_per_m2 !== null && formatPerM2(listing.total_clp_per_m2)}
-        </span>
+        {lines.map((line) => (
+          <span key={line} className="truncate tabular-nums text-foreground-soft">
+            {line}
+          </span>
+        ))}
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <MarkSigns id={listing.id} />
           <span className="min-w-0 flex-1 truncate">{listing.title ?? listing.id}</span>

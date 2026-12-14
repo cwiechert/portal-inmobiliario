@@ -835,6 +835,26 @@
 >       so it can be set next to it, and what it keeps is always what the tag says. The bar is
 >       one line from a window of 1152 px on while no list is set, and from 1221 px whatever is
 >       set (a list that is set shows its choice, which is longer than its name).
+> 24. **Rent and sale (milestone 13.5, 2026-12-14).** The design is section 5 of
+>     `docs/listing-kinds-design.md` (parts marked C); what changes of this document:
+>     - **Two modes.** A selector on the header band, `Rent` and `Sale` (`op=sale` in the
+>       address, each change an entry of the history). Every mode loads its own listings when
+>       it is first on screen, and waits then for the ones kept after the portal dropped them
+>       (amendment 21: once per mode, no longer in the first view alone). Meanwhile the map and
+>       the panel stay, and the list, the table and the phone's button say `Loading listings
+>       for sale… 2.000 of 4.752`; a load that failed, or that waits for a connection, has its
+>       text and `Retry` in the place of the rows. A change of mode keeps the view, the
+>       order, the zone and the filters that mean the same in both; the two price ranges and
+>       Furnishing go, and what was open closes.
+>     - **A mode without listings** is empty and says it: `There are no listings for sale yet.`
+>     - **A sale** shows its price in pesos with the published UF in small type, and nothing of a
+>       rent: no fees, no "per month", no Furnishing (column or filter). No price limit makes a
+>       sale an outlier yet; its area and its rooms do.
+>     - **The marks** are of one listing, so each mode has its own favourites on screen. The
+>       export (amendment 21) has those of both, asks the server for what it writes, has two
+>       columns more (`operation`, `property_type`) and is `properties-marks-<today>.csv`.
+>     - **The band.** The user's address shows from 1280 px: between 768 px and there its room
+>       is the selector's.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

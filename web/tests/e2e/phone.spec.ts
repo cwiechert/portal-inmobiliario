@@ -7,6 +7,7 @@ import {
   highlighted,
   jumpTo,
   markerPoint,
+  mode,
   openApp,
   type Page,
   pictureId,
@@ -1218,4 +1219,135 @@ test('every control is at least 44 px high and wide', async ({ page }) => {
   await rows(page).first().tap();
   await expect(details(page)).toContainText('1 of 18');
   expect(await tooSmall()).toEqual([]);
+});
+
+test('the header has the choice of the mode in the room it had, and the sales show on every part of the phone', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+  // Two lines: the name, the choice and the button to sign out, and under them the rates.
+  const band = await header(page).boundingBox();
+  expect(band?.height).toBe(70);
+
+  await mode(page, 'Sale').tap();
+  await whenIdle(page);
+  const toList = mapRegion(page).getByRole('button', { name: 'See the list' });
+  await expect(toList).toContainText('599 of 600 active listings');
+  expect((await header(page).boundingBox())?.height).toBe(70);
+
+  // Its card: the price as published on a line of its own, and nothing about fees.
+  await jumpTo(page, [-70.613914, -33.42271], 17); // SALE100021
+  await tapMarker(page, '-33.422710,-70.613914');
+  await expect(card(page).getByText('UF 110.000,00', { exact: true })).toHaveCSS(
+    'display',
+    'block',
+  );
+  await expect(card(page)).toContainText('$4.561.419.500');
+
+  // The filters: the price is not one per month, and there is no furnishing to choose.
+  await filtersButton(page).tap();
+  await expect.poll(() => coversScreen(page, sheet(page))).toBe(true);
+  await expect(sheet(page).getByText('Price', { exact: true })).toBeVisible();
+  await expect(sheet(page)).not.toContainText('per month');
+  await expect(sheet(page)).not.toContainText('Furnishing');
+  await sheet(page).getByRole('button', { name: 'Show 599 listings' }).tap();
+  await expect(sheet(page)).toBeHidden();
+
+  // An open listing covers the choice with the rest of the header.
+  await view(page, 'List').tap();
+  await rows(page).first().tap();
+  await expect(details(page)).toBeVisible();
+  await expect(header(page)).toHaveAttribute('inert');
+  await details(page).getByRole('button', { name: 'Close' }).tap();
+
+  // Back in the rents, the list is still the view.
+  await mode(page, 'Rent').tap();
+  await expect(sidePanel(page).getByRole('heading', { level: 2 })).toHaveText(ALL);
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+  expect(errors).toEqual([]);
+});
+
+test('the button under the map says that the sales were not loaded, and a tap on it tries again', async ({
+  page,
+}) => {
+  await openApp(page);
+  await page.evaluate(() => (window as unknown as TestWindow).__test.failNextListings());
+  await mode(page, 'Sale').tap();
+  const button = mapSection(page).locator('[data-see-list]');
+  // First on their way, which does not keep the list from being opened.
+  await expect(button).toHaveText('Loading listings for sale…See the list');
+  await expect(button).toHaveText(
+    'Listings for sale not loadedNo connection to the server. Check the internet connection and try again.Retry',
+  );
+  // Every word of it in sight, also on a narrow phone.
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const cut = await button.evaluate(
+      (element) =>
+        [element, ...element.querySelectorAll('span')].filter(
+          (item) => item.scrollWidth > item.clientWidth || item.scrollHeight > item.clientHeight,
+        ).length,
+    );
+    expect(cut).toBe(0);
+  }
+  // The filters can be opened meanwhile: they have no count to say.
+  await filtersButton(page).tap();
+  await sheet(page).getByRole('button', { name: 'Show listings', exact: true }).tap();
+  await expect(sheet(page)).toBeHidden();
+
+  await button.tap();
+  await expect(button).toHaveText('599 of 600 active listingsSee the list');
+});
+
+test('the card of a sale says its price per m² whole on a narrow phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openApp(page, '/?op=sale');
+  await jumpTo(page, [-70.613914, -33.42271], 17); // SALE100021, the longest figures
+  await tapMarker(page, '-33.422710,-70.613914');
+  for (const text of ['5 bd · 4 ba · 900 m²', '$5.068.244/m²', 'UF 110.000,00']) {
+    const line = card(page).getByText(text, { exact: true });
+    await expect(line).toBeVisible();
+    expect(await line.evaluate((item) => item.scrollWidth - item.clientWidth)).toBe(0);
+  }
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+});
+
+test('the card of a marker goes with the change of mode, also where the other mode has a listing', async ({
+  page,
+}) => {
+  // MOCK000061 and SALE100023 are at the same place. Both modes in memory: nothing is waited for.
+  await openApp(page);
+  await mode(page, 'Sale').tap();
+  await whenIdle(page);
+  await jumpTo(page, SINGLE, 17);
+  await tapMarker(page, SINGLE_KEY);
+  await expect(card(page)).toContainText('for sale');
+
+  await mode(page, 'Rent').tap();
+  await expect(mapRegion(page)).toContainText(ALL);
+  await expect(card(page)).toHaveCount(0);
+  await tapMarker(page, SINGLE_KEY);
+  await expect(card(page)).toContainText('$1.113.000');
+
+  // Back does it too, which is no press of the choice.
+  await page.goBack();
+  await expect(mapRegion(page)).toContainText('599 of 600 active listings');
+  await expect(card(page)).toHaveCount(0);
+  await expect.poll(() => highlighted(page)).toEqual([]);
+});
+
+test('an empty mode says so in the list of the phone', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.addInitScript(() =>
+    sessionStorage.setItem('pi:mock-empty-kinds', '["sale-apartment","sale-house"]'),
+  );
+  await openApp(page, '/?op=sale');
+  const toList = mapRegion(page).getByRole('button', { name: 'See the list' });
+  await expect(toList).toContainText('0 active listings');
+  await toList.tap();
+  await expect(sidePanel(page)).toContainText('There are no listings for sale yet.');
+  await expect(rows(page)).toHaveCount(0);
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+  expect(errors).toEqual([]);
 });

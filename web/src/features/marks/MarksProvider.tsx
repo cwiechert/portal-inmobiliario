@@ -50,12 +50,15 @@ type Props = {
   marks: Marks;
   /** Every loaded listing: whether a listing leaves a view depends on whether it is listed. */
   byId: ReadonlyMap<string, ListingRow>;
+  /** The open listing and the open location. */
+  id: string | null;
+  loc: string | null;
   children: ReactNode;
 };
 
-export function MarksProvider({ marks, byId, children }: Props) {
+export function MarksProvider({ marks, byId, id: openId, loc, children }: Props) {
   const { mutateAsync } = useSetListingState();
-  const { id: openId, loc, filters, select } = useUrlState();
+  const { filters, select } = useUrlState();
   // What the two functions read when they are called. They stay the same functions, so a row
   // is drawn again only when the marks change.
   const latest = useRef({ marks, byId, mine: filters.mine, openId, loc, select });

@@ -4,6 +4,7 @@
 import {
   generateListingPage,
   generateListings,
+  generateSales,
   MOCK_RATES,
   MOCK_SEARCH_AREA,
 } from '../mocks/generate';
@@ -24,7 +25,25 @@ const SESSION: Session = { userId: '00000000-0000-4000-8000-000000000001', email
 /** A short wait, so loading states show up as they do against the real server. */
 const LATENCY_MS = 150;
 
-const everyListing = generateListings();
+/**
+ * The kinds to leave out, as a JSON list of `rent-apartment`, `rent-house`, `sale-apartment` and
+ * `sale-house`: a mode as it is while its listings are not loaded. It is read once, when the page
+ * loads, so it is set before that (`addInitScript`).
+ */
+const EMPTY_KINDS_KEY = 'pi:mock-empty-kinds';
+
+function emptyKinds(): string[] {
+  try {
+    return JSON.parse(sessionStorage.getItem(EMPTY_KINDS_KEY) ?? '[]') as string[];
+  } catch {
+    return [];
+  }
+}
+
+const leftOut = emptyKinds();
+const everyListing = [...generateListings(), ...generateSales()].filter(
+  (row) => !leftOut.includes(`${row.operation}-${row.property_type}`),
+);
 const listings = everyListing
   .filter((row) => row.delisted_at === null)
   .sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -103,6 +122,8 @@ function takeMarksFromElsewhere() {
 const FAIL_READS_KEY = 'pi:mock-fail-reads';
 /** Set by `window.__test.failNextPage()`: how many readings of a listing's page still fail. */
 const FAIL_PAGES_KEY = 'pi:mock-fail-pages';
+/** Set by `window.__test.failNextListings()`: how many loads of the listings still fail. */
+const FAIL_LISTINGS_KEY = 'pi:mock-fail-listings';
 
 /** True while the readings counted under `key` are to fail; each call uses one up. */
 function takeForcedReadFailure(key: string): boolean {
@@ -236,18 +257,27 @@ export const mockApi: Api = {
     return MOCK_SEARCH_AREA;
   },
 
-  async fetchActiveListingsPage(afterId, limit) {
+  async fetchActiveListingsPage(operation, afterId, limit) {
     await wait();
     requireSession();
-    const start = afterId === null ? 0 : listings.findIndex((row) => row.id > afterId);
-    const rows = start === -1 ? [] : listings.slice(start, start + limit);
-    return { rows, count: afterId === null ? listings.length : null };
+    if (takeForcedReadFailure(FAIL_LISTINGS_KEY)) {
+      throw new ApiError('network', 'Mock load failed on request');
+    }
+    const all = listings.filter((row) => row.operation === operation);
+    const start = afterId === null ? 0 : all.findIndex((row) => row.id > afterId);
+    const rows = start === -1 ? [] : all.slice(start, start + limit);
+    return { rows, count: afterId === null ? all.length : null };
   },
 
-  async fetchListingsByIds(ids) {
+  async fetchListingsByIds(ids, operation) {
     await wait();
     requireSession();
-    return everyListing.filter((row) => ids.includes(row.id));
+    if (takeForcedReadFailure(FAIL_LISTINGS_KEY)) {
+      throw new ApiError('network', 'Mock load failed on request');
+    }
+    return everyListing.filter(
+      (row) => ids.includes(row.id) && (operation === null || row.operation === operation),
+    );
   },
 
   async fetchListingPage(id) {

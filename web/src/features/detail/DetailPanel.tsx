@@ -40,7 +40,7 @@ type Props = {
  * rest of its pictures and its specifications) follows, when that page was read.
  */
 export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
-  const { select } = useUrlState();
+  const { op, select } = useUrlState();
   const rates = useRates();
   const listing = byId.get(id);
   const close = () => select({ id: null, loc: null });
@@ -50,7 +50,7 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
       <>
         <PanelHeader onClose={close} />
         <p className="px-4 py-3 text-sm wrap-anywhere text-muted-foreground">
-          {en.panel.notActive(id)}
+          {en.panel.notActive(id, op)}
         </p>
       </>
     );
@@ -158,10 +158,12 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
             {price.lowest && <span className="text-muted-foreground">{`${en.listing.from} `}</span>}
             <span className="text-2xl font-semibold tracking-tight">
               {price.main ?? en.shell.missing}
-            </span>{' '}
-            <span className="text-muted-foreground">{en.listing.perMonth}</span>
+            </span>
+            {listing.operation === 'rent' && (
+              <span className="text-muted-foreground">{` ${en.listing.perMonth}`}</span>
+            )}
           </p>
-          {/* What the price is made of. Nothing without a rate: it is the published rent. */}
+          {/* What a rent is made of. Nothing without a rate: it is the published rent. */}
           {price.rent !== null && (
             <p className="text-foreground-soft">
               {price.fee !== null

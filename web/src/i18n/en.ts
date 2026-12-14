@@ -16,10 +16,14 @@ const COUNTED_IN_VIEW = {
   all: ['listing', 'listings'],
 } as const;
 
+/** What the listings of a mode are, inside a sentence. */
+const OFFERED = { rent: 'for rent', sale: 'for sale' } as const;
+type Operation = keyof typeof OFFERED;
+
 export const en = {
   app: {
-    name: 'Rentals',
-    tagline: 'Rental listings in north-east Santiago',
+    name: 'Properties',
+    tagline: 'Homes for rent and for sale in north-east Santiago',
   },
   login: {
     email: 'Email',
@@ -30,13 +34,19 @@ export const en = {
   shell: {
     signedInAs: 'Signed in as',
     signOut: 'Sign out',
+    /** The choice of the header between the two modes. */
+    mode: 'Rent or sale',
+    modes: { rent: 'Rent', sale: 'Sale' },
     /** The choice of the header, from 768 px: the big map with the list, or the table. */
     view: 'View',
     viewMap: 'Map',
     viewTable: 'Table',
     ufToday: 'UF today',
     usdToday: 'Dollar today',
-    loadingListings: 'Loading listings…',
+    loadingListings: (operation: Operation) => `Loading listings ${OFFERED[operation]}…`,
+    /** After it, once the first of them have arrived: `3.000 of 4.752`. */
+    loadedSoFar: (read: string, total: string) => `${read} of ${total}`,
+    listingsNotLoaded: (operation: Operation) => `Listings ${OFFERED[operation]} not loaded`,
     droppedRows: (count: string) => `${counted(count, 'row', 'rows')} could not be read`,
     pagination: 'Pages',
     /** The second pager of the phone's list, under its last row. */
@@ -86,13 +96,17 @@ export const en = {
     showDiscarded: 'Show',
     showDiscardedLabel: 'Show the discarded listings',
     none: 'No listing matches these filters.',
-    noneAtAll: 'There are no active listings.',
-    /** A view of the marks that holds nothing, whatever the other filters. */
+    /** A mode without a single listing. The sales are being loaded kind by kind: "yet". */
+    noneAtAll: {
+      rent: 'There are no listings for rent.',
+      sale: 'There are no listings for sale yet.',
+    },
+    /** A view of the marks that holds nothing in this mode, whatever the other filters. */
     noneInView: {
-      fav: 'No favourites yet. The star on a listing keeps it here, also after the portal drops it.',
-      noted: 'No listing has a note yet.',
-      discarded: 'No listing is discarded.',
-      all: 'There are no listings.',
+      fav: (operation: Operation) =>
+        `No favourites ${OFFERED[operation]} yet. The star on a listing keeps it here, also after the portal drops it.`,
+      noted: (operation: Operation) => `No listing ${OFFERED[operation]} has a note yet.`,
+      discarded: (operation: Operation) => `No listing ${OFFERED[operation]} is discarded.`,
     },
   },
   filters: {
@@ -102,8 +116,8 @@ export const en = {
     type: 'Type',
     types: { apartment: 'Apartment', house: 'House' },
     price: 'Price',
-    priceTitle: 'Price per month',
-    /** Under the fields of the price range: what the price is. */
+    priceTitle: { rent: 'Price per month', sale: 'Price' },
+    /** Under the fields of the price range: what the price of a rent is. */
     priceNote: 'Rent plus common expenses, when the listing states them.',
     bedsShort: 'Beds',
     /** The chips: `1` … `4`, and `5+` for the last. */
@@ -208,9 +222,10 @@ export const en = {
     noteNotSaved: 'The note could not be saved.',
     export: 'Export my marks',
     exportHint: 'Favourites, discarded listings and notes, as a CSV file',
-    /** `rentals-marks-2026-12-06.csv`. */
+    /** `properties-marks-2026-12-06.csv`. */
     exportFile: (date: string | null) =>
-      date === null ? 'rentals-marks.csv' : `rentals-marks-${date}.csv`,
+      date === null ? 'properties-marks.csv' : `properties-marks-${date}.csv`,
+    notExported: 'The marks could not be exported.',
   },
   /** The table view (from 768 px): the results as a table, next to the small map. */
   table: {
@@ -242,6 +257,8 @@ export const en = {
     outliers: 'Outliers',
     outliersHint: 'Listings whose figures look wrong stay out of the results unless shown.',
     show: (count: string) => `Show ${counted(count, 'listing', 'listings')}`,
+    /** The same button while there is no count to say. */
+    showUncounted: 'Show listings',
   },
   /** The phone layout: the map or the list, one at a time. */
   phone: {
@@ -291,7 +308,8 @@ export const en = {
     position: (index: string, total: string) => `${index} of ${total}`,
     previousListing: 'Previous listing',
     nextListing: 'Next listing',
-    notActive: (id: string) => `Listing ${id} is not among the active listings.`,
+    notActive: (id: string, operation: Operation) =>
+      `Listing ${id} is not among the active listings ${OFFERED[operation]}.`,
     notInResults: 'This listing does not match the current filters.',
     noLocation: 'There is no active listing at this location.',
     noneMatchHere: (count: string) =>
@@ -318,8 +336,9 @@ export const en = {
     restNotLoaded: 'The rest of this listing could not be loaded.',
   },
   listing: {
+    /** After the price of an open rent. */
     perMonth: 'per month',
-    /** What the price is made of, under the price of an open listing. */
+    /** What that price is made of, under it. */
     rentPlusFee: (rent: string, fee: string) => `Rent ${rent} + common expenses ${fee}`,
     /** Also for a page that states one which does not count: Specifications then lists it. */
     noFeeAdded: 'No common expenses added: the price is the rent alone.',

@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { displayPrice } from './price';
 
-/** An ordinary listing: one home, whose page was read. */
-const READ = { page_read_at: '2026-12-04T08:21:47', is_project: false };
+/** An ordinary rent: one home, whose page was read. */
+const READ = {
+  operation: 'rent' as const,
+  page_read_at: '2026-12-04T08:21:47',
+  is_project: false,
+};
 const PLAIN = { feeUnread: false, lowest: false };
 
 describe('displayPrice', () => {
@@ -124,6 +128,7 @@ describe('displayPrice', () => {
 
   it('tells a fee that is not known yet from one the page does not state', () => {
     const uf = {
+      operation: 'rent' as const,
       price: 26,
       currency: 'CLF' as const,
       price_clp: 1_078_154,
@@ -141,6 +146,28 @@ describe('displayPrice', () => {
     expect(displayPrice({ ...uf, common_expenses_clp: 90_000, page_read_at: null })).toMatchObject({
       fee: '$90.000',
       feeUnread: false,
+    });
+  });
+
+  it('shows a sale as its price alone: nothing about a rent or a fee', () => {
+    const sale = { ...READ, operation: 'sale' as const, common_expenses_clp: null };
+    const alone = { ...PLAIN, rent: null, fee: null };
+    expect(
+      displayPrice({
+        ...sale,
+        price: 20_900,
+        currency: 'CLF',
+        price_clp: 866_669_705,
+        total_clp: 866_669_705,
+      }),
+    ).toEqual({ ...alone, main: '$866.669.705', original: 'UF 20.900,00' });
+
+    // Nor is a fee waited for while its page was not read.
+    const pesos = { price: 868_000_000, price_clp: 868_000_000, total_clp: 868_000_000 };
+    expect(displayPrice({ ...sale, ...pesos, currency: 'CLP', page_read_at: null })).toEqual({
+      ...alone,
+      main: '$868.000.000',
+      original: null,
     });
   });
 

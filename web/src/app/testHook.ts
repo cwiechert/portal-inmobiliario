@@ -11,9 +11,10 @@ export type TestHook = {
   /** The MapLibre map, or null while it is loading or when it could not start. */
   readonly map: MapLibreMap | null;
   /**
-   * Resolves once the listings have loaded, no query or mutation is pending, and the map has
-   * drawn everything, labels included, and is not moving. Call it after signing in: on the login page it waits until a
-   * sign-in gets that far.
+   * Resolves once the load of the listings on screen has ended (well or not), no query or
+   * mutation is pending, and the map has drawn everything, labels included, and is not moving.
+   * Call it after signing in: on the login page it waits until a sign-in gets that far. The map
+   * is only made once a first load went well, so it never resolves if that one fails.
    */
   whenIdle(): Promise<void>;
   /** How many locations the map source holds (not how many are on screen). */
@@ -29,6 +30,8 @@ export type TestHook = {
   failNextRead(): void;
   /** Makes the next reading of a listing's page fail, and its one more try (mock mode only). */
   failNextPage(): void;
+  /** Makes the next load of the listings fail, and its one more try (mock mode only). */
+  failNextListings(): void;
   /**
    * A mark made with the same account on another device: the next reading of the marks brings
    * it (mock mode only).
@@ -107,9 +110,13 @@ export function installTestHook(queryClient: QueryClient) {
         !map.isMoving() &&
         map.getSource(LOCATIONS_SOURCE) !== undefined &&
         isSettled(map));
+    const loads = queryClient
+      .getQueryCache()
+      .findAll({ queryKey: activeListingsKey, type: 'active' });
     return (
       mapIdle &&
-      queryClient.getQueryState(activeListingsKey)?.status === 'success' &&
+      loads.length > 0 &&
+      loads.every(({ state }) => state.status !== 'pending' || state.fetchStatus === 'paused') &&
       queryClient.isFetching() === 0 &&
       queryClient.isMutating() === 0
     );
@@ -153,6 +160,10 @@ export function installTestHook(queryClient: QueryClient) {
 
     failNextPage() {
       sessionStorage.setItem('pi:mock-fail-pages', '2');
+    },
+
+    failNextListings() {
+      sessionStorage.setItem('pi:mock-fail-listings', '2');
     },
 
     markElsewhere(patch) {

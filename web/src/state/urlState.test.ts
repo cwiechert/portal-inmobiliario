@@ -71,6 +71,16 @@ describe('URL parsers', () => {
     expect(urlParsers.v.defaultValue).toBe('map');
   });
 
+  it('reads the mode, falling back to the rents for anything unknown', () => {
+    expect(urlParsers.op.parseServerSide('sale')).toBe('sale');
+    expect(urlParsers.op.parseServerSide('rent')).toBe('rent');
+    expect(urlParsers.op.parseServerSide('buy')).toBe('rent');
+    expect(urlParsers.op.parseServerSide(undefined)).toBe('rent');
+    // The rents are the app as it was: they are not named in the address.
+    expect(serializeUrlState({ op: 'rent' })).toBe('');
+    expect(serializeUrlState({ op: 'sale', v: 'table' })).toBe('?op=sale&v=table');
+  });
+
   it('round-trips a selection', () => {
     const search = serializeUrlState({ v: 'table', id: 'MLC1525161537' });
     expect(search).toBe('?v=table&id=MLC1525161537');

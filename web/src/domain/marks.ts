@@ -53,6 +53,16 @@ export function inMineView(
   }
 }
 
+/**
+ * The listings the app works on: the listed ones, and the marked ones (`kept`) that were loaded
+ * because they were not. One that the portal lists again is in both until the app is opened
+ * again, and counts once, as listed.
+ */
+export function loadedRows(rows: readonly ListingRow[], kept: readonly ListingRow[]): ListingRow[] {
+  const listed = new Set(kept.length === 0 ? [] : rows.map((row) => row.id));
+  return [...rows, ...kept.filter((row) => !listed.has(row.id))];
+}
+
 /** The ids of the favourites and of the listings with a note, in order. */
 export function keptIds(marks: Marks): string[] {
   return [...marks]
@@ -71,29 +81,46 @@ function csvCell(value: string): string {
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
-export const MARKS_CSV_HEADER = ['listing_id', 'status', 'note', 'title', 'url', 'listed'] as const;
+export const MARKS_CSV_HEADER = [
+  'listing_id',
+  'status',
+  'note',
+  'title',
+  'url',
+  'listed',
+  'operation',
+  'property_type',
+] as const;
+
+/** The ids of every listing with a status or a note, in order: the lines of the file. */
+export function markedIds(marks: Marks): string[] {
+  return [...marks]
+    .filter(([, mark]) => mark.status !== null || hasNote(mark))
+    .map(([id]) => id)
+    .sort();
+}
 
 /**
- * The marks as a CSV file: one line per listing with a status or a note, by listing id. The
- * title and the address come from the listings that are loaded; `listed` says whether the portal
- * still has it (empty for a listing that is not loaded, such as a discarded one it dropped).
+ * The marks as a CSV file: one line per listing with a status or a note, by listing id, rents
+ * and sales together. What the listing is comes from `byId`; `listed` says whether the portal
+ * still has it. Those cells are empty for a listing that the database no longer has.
  */
 export function marksCsv(marks: Marks, byId: ReadonlyMap<string, ListingRow>): string {
-  const lines = [...marks]
-    .filter(([, mark]) => mark.status !== null || hasNote(mark))
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([id, mark]) => {
-      const listing = byId.get(id);
-      const listed = listing ? (listing.delisted_at === null ? 'yes' : 'no') : '';
-      return [
-        id,
-        mark.status ?? '',
-        hasNote(mark) ? (mark.note ?? '') : '',
-        listing?.title ?? '',
-        listing?.url ?? '',
-        listed,
-      ];
-    });
+  const lines = markedIds(marks).map((id) => {
+    const mark = marks.get(id);
+    const listing = byId.get(id);
+    const listed = listing ? (listing.delisted_at === null ? 'yes' : 'no') : '';
+    return [
+      id,
+      mark?.status ?? '',
+      hasNote(mark) ? (mark?.note ?? '') : '',
+      listing?.title ?? '',
+      listing?.url ?? '',
+      listed,
+      listing?.operation ?? '',
+      listing?.property_type ?? '',
+    ];
+  });
   return [[...MARKS_CSV_HEADER], ...lines]
     .map((cells) => cells.map(csvCell).join(','))
     .join('\r\n')

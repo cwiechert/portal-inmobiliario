@@ -26,6 +26,7 @@ import { en } from '@/i18n/en';
 import { formatInteger } from '@/lib/format';
 import { useUrlState } from '@/state/urlState';
 import { Choice } from './Choice';
+import { RANGE_NAME } from './labels';
 import { RangeEditor, rangeBars } from './RangeFilter';
 
 type Props = {
@@ -38,8 +39,10 @@ type Props = {
   marks: Marks;
   /** How many listings the view of the marks is about. */
   total: number;
-  /** How many of them pass the filters. */
-  shown: number;
+  /** How many of them pass the filters; null while the listings are not there. */
+  shown: number | null;
+  /** Said in the place of that count: the listings are loading, or the view is empty. */
+  notice: string | null;
 };
 
 /**
@@ -54,7 +57,7 @@ type CloseWatcherLike = { onclose: (() => void) | null; destroy(): void };
  * once, like there: the button at the bottom says how many listings are left and closes the
  * sheet. The name of a filter is in semibold and its choices are not, chosen or not.
  */
-export function FilterSheet({ rows, marks, total, shown }: Props) {
+export function FilterSheet({ rows, marks, total, shown, notice }: Props) {
   const { filters, clearFilters } = useUrlState();
   const [open, setOpen] = useState(false);
   const inUse = activeGroups(filters).length;
@@ -115,7 +118,7 @@ export function FilterSheet({ rows, marks, total, shown }: Props) {
           </Button>
           <SheetClose asChild>
             <Button type="button" className="min-w-0 flex-1 tabular-nums">
-              {en.sheet.show(formatInteger(shown))}
+              {shown === null ? en.sheet.showUncounted : en.sheet.show(formatInteger(shown))}
             </Button>
           </SheetClose>
         </div>
@@ -124,18 +127,18 @@ export function FilterSheet({ rows, marks, total, shown }: Props) {
           closed (a zone, the outliers), and the bar of a wide screen, which says it there, is
           not on a phone. An open sheet leaves a live region outside it within hearing. */}
       <p aria-live="polite" className="sr-only">
-        {en.filters.matching(formatInteger(shown), formatInteger(total))}
+        {notice ?? en.filters.matching(formatInteger(shown ?? 0), formatInteger(total))}
       </p>
     </Sheet>
   );
 }
 
 function Controls({ rows, marks }: { rows: readonly ListingRow[]; marks: Marks }) {
-  const { filters, setFilters } = useUrlState();
+  const { op, filters, setFilters } = useUrlState();
   const searchId = useId();
   const bedsLabel = useId();
   const mineLabel = useId();
-  const domains = useMemo(() => rangeDomains(rows), [rows]);
+  const domains = useMemo(() => rangeDomains(rows, op), [rows, op]);
   // The bars follow the other filters, which change right here while the sheet is open.
   const bars = useMemo(() => {
     const barsOf = (name: RangeName) =>
@@ -154,6 +157,7 @@ function Controls({ rows, marks }: { rows: readonly ListingRow[]; marks: Marks }
     <Part>
       <RangeEditor
         name={name}
+        title={name === 'price' ? en.filters.priceTitle[op] : RANGE_NAME[name]}
         min={filters[RANGES[name].min]}
         max={filters[RANGES[name].max]}
         domain={domains[name]}
@@ -193,7 +197,7 @@ function Controls({ rows, marks }: { rows: readonly ListingRow[]; marks: Marks }
         />
       </Part>
 
-      {range('price', en.filters.priceNote)}
+      {range('price', op === 'rent' ? en.filters.priceNote : null)}
 
       <Part>
         <p id={bedsLabel} className="font-semibold tracking-tight">
@@ -239,18 +243,21 @@ function Controls({ rows, marks }: { rows: readonly ListingRow[]; marks: Marks }
       </Part>
 
       {range('area')}
-      {range('ppm2', en.filters.ppm2Note)}
+      {range('ppm2', op === 'rent' ? en.filters.ppm2Note : null)}
 
-      <Part>
-        <OneOf
-          label={en.filters.furnishing}
-          value={filters.furn}
-          options={FURNISHED.map((value) => ({ value, label: en.filters.furnished[value] }))}
-          onChange={(value) =>
-            setFilters({ furn: FURNISHED.find((option) => option === value) ?? null })
-          }
-        />
-      </Part>
+      {/* The portal does not say whether a home for sale is furnished. */}
+      {op === 'rent' && (
+        <Part>
+          <OneOf
+            label={en.filters.furnishing}
+            value={filters.furn}
+            options={FURNISHED.map((value) => ({ value, label: en.filters.furnished[value] }))}
+            onChange={(value) =>
+              setFilters({ furn: FURNISHED.find((option) => option === value) ?? null })
+            }
+          />
+        </Part>
+      )}
 
       {range('days', undated > 0 ? en.filters.undated(formatInteger(undated)) : null)}
 

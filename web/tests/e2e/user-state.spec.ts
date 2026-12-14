@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import {
+  chooseMode,
   collectErrors,
   expect,
   jumpTo,
@@ -337,7 +338,7 @@ test('a listing discarded from its panel closes it, and is found again under Dis
   await pressed.click();
   await expect(pressed).toHaveAttribute('aria-pressed', 'false');
   await details(page).getByRole('button', { name: 'Close' }).click();
-  await expect(sidePanel(page)).toContainText('No listing is discarded.');
+  await expect(sidePanel(page)).toContainText('No listing for rent is discarded.');
   expect(errors).toEqual([]);
 });
 
@@ -399,17 +400,68 @@ test('the marks are exported as a CSV file', async ({ page }) => {
   await page.getByRole('button', { name: 'Export my marks' }).click();
   const file = await download;
   // The date is the pipeline's "today", not the browser's.
-  expect(file.suggestedFilename()).toBe('rentals-marks-2026-12-04.csv');
+  expect(file.suggestedFilename()).toBe('properties-marks-2026-12-04.csv');
   const text = await readFile(await file.path(), 'utf8');
   // The mark in front tells Excel the file is UTF-8; the lines end as CSV asks.
   expect(text.split('\r\n')).toEqual([
-    '﻿listing_id,status,note,title,url,listed',
-    'MOCK000071,favorite,,3 bedroom apartment in Providencia,https://example.com/listings/MOCK000071,no',
-    'MOCK000118,discarded,,2 bedroom apartment in Lo Barnechea,https://example.com/listings/MOCK000118,yes',
-    'MOCK000130,favorite,Ask whether it is still free,2 bedroom apartment in Lo Barnechea,https://example.com/listings/MOCK000130,no',
-    'MOCK000189,favorite,,1 bedroom apartment in Providencia,https://example.com/listings/MOCK000189,no',
+    '﻿listing_id,status,note,title,url,listed,operation,property_type',
+    'MOCK000071,favorite,,3 bedroom apartment in Providencia,https://example.com/listings/MOCK000071,no,rent,apartment',
+    'MOCK000118,discarded,,2 bedroom apartment in Lo Barnechea,https://example.com/listings/MOCK000118,yes,rent,apartment',
+    'MOCK000130,favorite,Ask whether it is still free,2 bedroom apartment in Lo Barnechea,https://example.com/listings/MOCK000130,no,rent,apartment',
+    'MOCK000189,favorite,,1 bedroom apartment in Providencia,https://example.com/listings/MOCK000189,no,rent,apartment',
     '',
   ]);
+});
+
+test('marks that cannot be exported say so at once, also without a connection', async ({
+  context,
+  page,
+}) => {
+  await openApp(page);
+  const saved: string[] = [];
+  page.on('download', (file) => saved.push(file.suggestedFilename()));
+  await context.setOffline(true);
+  await page.evaluate(() => (window as unknown as TestWindow).__test.failNextListings());
+  const button = page.getByRole('button', { name: 'Export my marks' });
+  await button.click();
+  await expect(page.locator('[data-sonner-toast]')).toContainText(
+    'The marks could not be exported. No connection to the server.',
+  );
+  await expect(button).toHaveAttribute('aria-disabled', 'false');
+  // The press was answered: no file comes later by itself.
+  await context.setOffline(false);
+  await whenIdle(page);
+  expect(saved).toEqual([]);
+});
+
+test('each mode has its own favourites, and the file holds the marks of both', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openApp(page, '/?op=sale');
+  const SALE = 'SALE100030'; // the first of the sales
+  await item(page, SALE).hover();
+  await star(page, SALE).click();
+  await whenIdle(page);
+  await chooseMine(page, 'Favourites');
+  await expect(count(page)).toHaveText('1 favourite');
+  expect(await rowIds(page)).toEqual([SALE]);
+
+  // With the sales alone in memory: the file does not need the rents to be loaded.
+  await page.reload();
+  await whenIdle(page);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export my marks' }).click();
+  const text = await readFile(await (await download).path(), 'utf8');
+  expect(
+    text
+      .split('\r\n')
+      .slice(1, -1)
+      .map((line) => line.split(',').slice(-3).join()),
+  ).toEqual(['no,rent,apartment', 'no,rent,apartment', 'no,rent,apartment', 'yes,sale,apartment']);
+
+  await chooseMode(page, 'Rent');
+  await expect(count(page)).toHaveText('3 favourites');
+  expect((await rowIds(page)).sort()).toEqual(KEPT);
+  expect(errors).toEqual([]);
 });
 
 test('a row of the table has the two buttons, and they do not open the listing', async ({
@@ -582,7 +634,7 @@ test('the last row of a view leaves by the keyboard, and the count takes the foc
   await page.keyboard.press('Tab');
   await expect(discard(page, NEWEST)).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(sidePanel(page)).toContainText('No listing is discarded.');
+  await expect(sidePanel(page)).toContainText('No listing for rent is discarded.');
   await expect(count(page)).toBeFocused();
   // It can be put back for a moment.
   await message(page, 'Listing removed from this view.')

@@ -20,6 +20,17 @@ describe('qualityFlags', () => {
     expect(qualityFlags(row({ price_uf_per_m2: 3.4 }))).toEqual(['ppm2_high']);
   });
 
+  it('judges the rooms and the area of a sale, and not its price: it has no limits yet', () => {
+    // A house for UF 20.900: a thousand times the limits of a rent.
+    const sale = { operation: 'sale', price_uf: 20_900, price_uf_per_m2: 100 } as const;
+    expect(qualityFlags(row(sale))).toEqual([]);
+    expect(qualityFlags(row({ ...sale, price_uf_per_m2: 0.01 }))).toEqual([]);
+    expect(qualityFlags(row({ ...sale, area_m2: 5200, bedrooms: 12 }))).toEqual([
+      'bedrooms',
+      'area_large',
+    ]);
+  });
+
   it('keeps the values at the limits', () => {
     const limits = row({
       bedrooms: 10,

@@ -7,6 +7,8 @@ export const CurrencySchema = z.enum(['CLF', 'CLP', 'USD']);
 export type Currency = z.infer<typeof CurrencySchema>;
 
 export const OperationSchema = z.enum(['rent', 'sale']);
+/** What a listing is offered for. It is also the mode of the app: rents and sales never mix. */
+export type Operation = z.infer<typeof OperationSchema>;
 export const PropertyTypeSchema = z.enum(['apartment', 'house']);
 
 export const ListedDateSourceSchema = z.enum(['published', 'first_seen', 'unknown']);

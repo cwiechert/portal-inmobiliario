@@ -26,7 +26,7 @@ import { en } from '@/i18n/en';
 import { formatInteger } from '@/lib/format';
 import { useUrlState } from '@/state/urlState';
 import { Choice } from './Choice';
-import { filterChips } from './labels';
+import { filterChips, RANGE_NAME } from './labels';
 import { RangeFilter } from './RangeFilter';
 
 type Props = {
@@ -41,6 +41,8 @@ type Props = {
   total: number;
   /** How many of them pass the filters. */
   shown: number;
+  /** Said in the place of that count: the listings are loading, or the view is empty. */
+  notice: string | null;
 };
 
 /**
@@ -50,12 +52,12 @@ type Props = {
  * Every control has the same weight of letter (`font-normal`), set or not: one that is set is
  * told by its colour.
  */
-export function FilterBar({ rows, marks, total, shown }: Props) {
-  const { filters, setFilters, clearFilters } = useUrlState();
+export function FilterBar({ rows, marks, total, shown, notice }: Props) {
+  const { op, filters, setFilters, clearFilters } = useUrlState();
   const search = useRef<HTMLInputElement>(null);
   const bedsLabel = useId();
 
-  const domains = useMemo(() => rangeDomains(rows), [rows]);
+  const domains = useMemo(() => rangeDomains(rows, op), [rows, op]);
   const undated = useMemo(() => countUndated(rows, filters, marks), [rows, filters, marks]);
   const chips = filterChips(filters);
   const most = BEDS[BEDS.length - 1];
@@ -64,6 +66,7 @@ export function FilterBar({ rows, marks, total, shown }: Props) {
     <RangeFilter
       name={name}
       label={label}
+      title={name === 'price' ? en.filters.priceTitle[op] : RANGE_NAME[name]}
       min={filters[RANGES[name].min]}
       max={filters[RANGES[name].max]}
       domain={domains[name]}
@@ -114,7 +117,7 @@ export function FilterBar({ rows, marks, total, shown }: Props) {
           }
         />
 
-        {range('price', en.filters.price, en.filters.priceNote)}
+        {range('price', en.filters.price, op === 'rent' ? en.filters.priceNote : null)}
 
         <div className="flex shrink-0 items-center gap-1.5">
           <span id={bedsLabel} className="text-xs text-muted-foreground">
@@ -159,17 +162,20 @@ export function FilterBar({ rows, marks, total, shown }: Props) {
         />
 
         {range('area', en.filters.area)}
-        {range('ppm2', en.filters.ppm2Short, en.filters.ppm2Note)}
+        {range('ppm2', en.filters.ppm2Short, op === 'rent' ? en.filters.ppm2Note : null)}
 
-        <Choice
-          label={en.filters.furnishing}
-          placeholder={en.filters.furnishing}
-          value={filters.furn}
-          options={FURNISHED.map((value) => ({ value, label: en.filters.furnished[value] }))}
-          onChange={(value) =>
-            setFilters({ furn: FURNISHED.find((option) => option === value) ?? null })
-          }
-        />
+        {/* The portal does not say whether a home for sale is furnished. */}
+        {op === 'rent' && (
+          <Choice
+            label={en.filters.furnishing}
+            placeholder={en.filters.furnishing}
+            value={filters.furn}
+            options={FURNISHED.map((value) => ({ value, label: en.filters.furnished[value] }))}
+            onChange={(value) =>
+              setFilters({ furn: FURNISHED.find((option) => option === value) ?? null })
+            }
+          />
+        )}
 
         {range(
           'days',
@@ -241,7 +247,7 @@ export function FilterBar({ rows, marks, total, shown }: Props) {
 
       {/* The count is on screen as the heading of the results; this says it when it changes. */}
       <p aria-live="polite" className="sr-only">
-        {en.filters.matching(formatInteger(shown), formatInteger(total))}
+        {notice ?? en.filters.matching(formatInteger(shown), formatInteger(total))}
       </p>
     </search>
   );

@@ -17,12 +17,6 @@ import { type Api, ApiError, PICTURE_ID_PATTERN, type Session } from './types';
 
 /** The view of every kind of listing (migration 010). */
 const LISTINGS_VIEW = 'all_listings_v';
-/**
- * What this version of the app shows: the rents, apartments and houses. Every request for
- * listings says so, the one by id too: the database holds sales before a version of the app can
- * show them, and this one must stay right if it is ever put back in production by then.
- */
-const SHOWN_OPERATION = 'rent';
 /** Ids travel in the address of the request: few enough per request to keep it short. */
 const IDS_CHUNK = 200;
 
@@ -122,11 +116,11 @@ export const supabaseApi: Api = {
     return data;
   },
 
-  async fetchActiveListingsPage(afterId, limit) {
+  async fetchActiveListingsPage(operation, afterId, limit) {
     let query = supabase
       .from(LISTINGS_VIEW)
       .select(LISTING_COLUMNS, afterId === null ? { count: 'exact' } : undefined)
-      .eq('operation', SHOWN_OPERATION)
+      .eq('operation', operation)
       .is('delisted_at', null);
     if (afterId !== null) {
       query = query.gt('id', afterId);
@@ -138,18 +132,22 @@ export const supabaseApi: Api = {
     return { rows: data ?? [], count: count ?? null };
   },
 
-  async fetchListingsByIds(ids) {
+  async fetchListingsByIds(ids, operation) {
     const chunks: string[][] = [];
     for (let start = 0; start < ids.length; start += IDS_CHUNK) {
       chunks.push(ids.slice(start, start + IDS_CHUNK));
     }
     const found = await Promise.all(
       chunks.map(async (chunk) => {
-        const { data, error, status } = await supabase
-          .from(LISTINGS_VIEW)
-          .select(LISTING_COLUMNS)
-          .eq('operation', SHOWN_OPERATION)
-          .in('id', chunk);
+        let query = supabase.from(LISTINGS_VIEW).select(LISTING_COLUMNS);
+        if (operation !== null) {
+          query = query.eq('operation', operation);
+        } else {
+          // The file of the marks, which somebody waits for: the library asks again for seven
+          // seconds before it says that there is no connection.
+          query = query.retry(false);
+        }
+        const { data, error, status } = await query.in('id', chunk);
         if (error) {
           throw fromDataError(error, status);
         }

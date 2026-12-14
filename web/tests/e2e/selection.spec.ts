@@ -215,7 +215,7 @@ test('a listing that is not active says so', async ({ page }) => {
   await openApp(page, '/?id=NOPE');
 
   const panel = sidePanel(page);
-  await expect(panel).toContainText('Listing NOPE is not among the active listings.');
+  await expect(panel).toContainText('Listing NOPE is not among the active listings for rent.');
   await panel.getByRole('button', { name: 'Close' }).click();
   await expect(rows(page)).toHaveCount(100);
 });

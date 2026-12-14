@@ -2,7 +2,9 @@
 // or with the selected listing. The table view (`?v=table`, design 4.7) shows the results as a
 // table instead, with the same map small at the top of the right column and what is open under
 // it. Below 768 px it is the phone layout (design 5.5, amendment 17): the map or the list, one
-// at a time, and an open listing or building over the whole screen.
+// at a time, and an open listing or building over the whole screen. All of it shows the rents or
+// the sales, one mode at a time (`?op=`, listing-kinds-design.md section 5).
+import type { UseQueryResult } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { ChevronRight } from 'lucide-react';
 import {
@@ -16,7 +18,7 @@ import {
   useState,
 } from 'react';
 import { useApi } from '@/api';
-import { ApiError, type ApiErrorCode } from '@/api/types';
+import { type ApiErrorCode, errorCodeOf } from '@/api/types';
 import { ErrorBoundary } from '@/app/ErrorBoundary';
 import { useSession } from '@/auth/AuthProvider';
 import { MarkerDot } from '@/components/MarkerDot';
@@ -25,17 +27,18 @@ import { Toaster } from '@/components/ui/sonner';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useActiveListings, useMarkedListings } from '@/data/listings';
 import { useRates } from '@/data/rates';
-import type { ListingRow, SearchArea } from '@/data/schema';
+import type { ListingRow, Operation, SearchArea } from '@/data/schema';
 import { useSearchArea } from '@/data/searchArea';
 import { type UserStateMap, useUserState } from '@/data/userState';
 import { applyFilters, countDiscarded, countOutliers, viewBase } from '@/domain/filters';
 import { type Bounds, boundsOf, groupByLocation, toLocationCollection } from '@/domain/locations';
-import { keptIds } from '@/domain/marks';
+import { keptIds, loadedRows } from '@/domain/marks';
 import { areaBounds, toAreaOutline, unionBounds } from '@/domain/searchArea';
 import { membersByPrice, selectedLocationKey } from '@/domain/selection';
 import { sortListings } from '@/domain/sort';
 import { SidePanel } from '@/features/detail/SidePanel';
 import { FilterBar } from '@/features/filters/FilterBar';
+import { CountText, emptyViewText, LoadedSoFar, type Waiting } from '@/features/list/resultsParts';
 import { setCurrentMap } from '@/features/map/mapInstance';
 import { ExportMarksButton } from '@/features/marks/ExportMarksButton';
 import { MarksProvider } from '@/features/marks/MarksProvider';
@@ -43,19 +46,15 @@ import { PhoneBar } from '@/features/phone/PhoneBar';
 import { PhoneMapCard } from '@/features/phone/PhoneMapCard';
 import { ListingsTable } from '@/features/table/ListingsTable';
 import { en } from '@/i18n/en';
-import { formatCompactPrice, formatInteger, formatRate } from '@/lib/format';
+import { formatCompactPrice, formatRate } from '@/lib/format';
 import { useIsPhone } from '@/lib/useIsPhone';
 import { useUiStore } from '@/state/uiStore';
-import { useUrlState, VIEWS } from '@/state/urlState';
+import { OPERATIONS, useUrlState, VIEWS } from '@/state/urlState';
 
 // MapLibre is large: it is downloaded only after sign-in, when there are listings to show.
 const ListingsMap = lazy(() =>
   import('@/features/map/ListingsMap').then((module) => ({ default: module.ListingsMap })),
 );
-
-function errorCode(error: unknown): ApiErrorCode {
-  return error instanceof ApiError ? error.code : 'unknown';
-}
 
 /** The messages on a phone: above the bar under the map (44 px), 16 px clear of it. */
 const PHONE_MESSAGES = { bottom: 60 };
@@ -73,10 +72,11 @@ export function AppShell() {
   const [signOutError, setSignOutError] = useState<ApiErrorCode | null>(null);
   const { id, loc } = useUrlState();
   // On a phone an open listing or building covers the whole screen, this header included.
-  // Only once there are listings: while they load, or if they do not, nothing covers it.
+  // Only once the listings of the mode are there: while they load, or if they do not, nothing
+  // covers it, and the other mode can be chosen.
   const phone = useIsPhone();
-  const loaded = useListingsLoaded();
-  const covered = phone && loaded && (id !== null || loc !== null);
+  const { started, ready } = useListingsData();
+  const covered = phone && ready && (id !== null || loc !== null);
 
   // AuthProvider clears the cached data once the session is gone. supabase-js removes the local
   // session before it calls the server, so an error here only shows if this page is still up.
@@ -84,7 +84,7 @@ export function AppShell() {
     try {
       await api.signOut();
     } catch (error) {
-      setSignOutError(errorCode(error));
+      setSignOutError(errorCodeOf(error));
     }
   }
 
@@ -102,16 +102,17 @@ export function AppShell() {
           <MarkerDot className="border-primary-foreground" />
           {en.app.name}
         </h1>
+        <ModeToggle />
         {/* The phone has its own choice, between the map and the list, in the bar below. */}
         {!phone && <ViewToggle />}
         <RatesLine />
         <div className="order-2 ml-auto flex items-center gap-3 text-xs md:order-3">
-          <span className="hidden text-primary-soft lg:inline">
+          <span className="hidden text-primary-soft xl:inline">
             {en.shell.signedInAs} {session.email}
           </span>
           {/* Not on a phone, whose band has no room for it. */}
           {/* With nothing to export yet it is fainter, in the paper of the band and not in ink. */}
-          {loaded && !phone && (
+          {started && !phone && (
             <ExportMarksButton className="border-primary-foreground/40 bg-transparent hover:bg-primary-foreground/15 hover:text-primary-foreground aria-disabled:border-primary-foreground/25 aria-disabled:text-primary-foreground/60" />
           )}
           <Button
@@ -150,14 +151,50 @@ export function AppShell() {
   );
 }
 
+/** A choice on the petrol band: the chosen one is paper with petrol text. */
+const BAND_CHOICE =
+  'border-primary-foreground/40 px-3 text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground data-[state=on]:border-primary-foreground data-[state=on]:bg-primary-foreground data-[state=on]:text-primary';
+
+/**
+ * Rents or sales: the `op` of the URL, and each change a step of the history (`setMode` says
+ * what goes along). It is there before any listing is, so a mode that does not load does not
+ * keep the user from the other one.
+ */
+function ModeToggle() {
+  const { op, setMode } = useUrlState();
+  return (
+    <ToggleGroup
+      type="single"
+      variant="outline"
+      size="sm"
+      spacing={0}
+      aria-label={en.shell.mode}
+      // SidePanel leaves the focus here when the change closes what was open.
+      data-mode-selector
+      value={op}
+      onValueChange={(next) => {
+        // A click on the mode already showing would leave none chosen: it changes nothing.
+        const mode = OPERATIONS.find((option) => option === next);
+        if (mode && mode !== op) {
+          setMode(mode);
+        }
+      }}
+    >
+      {OPERATIONS.map((mode) => (
+        <ToggleGroupItem key={mode} value={mode} className={BAND_CHOICE}>
+          {en.shell.modes[mode]}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+}
+
 /**
  * The big map with the list, or the table with the small map: the `v` of the URL, and each
- * change a step of the history. On the petrol band the chosen one is paper with petrol text.
+ * change a step of the history.
  */
 function ViewToggle() {
   const { v, setView } = useUrlState();
-  const item =
-    'border-primary-foreground/40 px-3 text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground data-[state=on]:border-primary-foreground data-[state=on]:bg-primary-foreground data-[state=on]:text-primary';
   return (
     <ToggleGroup
       type="single"
@@ -174,10 +211,10 @@ function ViewToggle() {
         }
       }}
     >
-      <ToggleGroupItem value="map" className={item}>
+      <ToggleGroupItem value="map" className={BAND_CHOICE}>
         {en.shell.viewMap}
       </ToggleGroupItem>
-      <ToggleGroupItem value="table" className={item}>
+      <ToggleGroupItem value="table" className={BAND_CHOICE}>
         {en.shell.viewTable}
       </ToggleGroupItem>
     </ToggleGroup>
@@ -202,9 +239,10 @@ function RatesLine() {
 }
 
 /**
- * The favourites and the listings with a note that are not among the active ones: the ids to
- * load besides those. An id that was asked for stays in the list while the app is open, so a
- * listing the user has just unmarked can still be read, and marked again.
+ * The favourites and the listings with a note that are not among the active ones of a mode: the
+ * ids to load besides those. An id that was asked for stays in the list while the app is open,
+ * so a listing the user has just unmarked can still be read, and marked again. Without `rows`
+ * (the mode is not on screen, or not loaded yet) the list stays as it is.
  */
 function useKeptIds(rows: readonly ListingRow[] | undefined, marks: UserStateMap | undefined) {
   const asked = useRef<readonly string[]>([]);
@@ -225,34 +263,71 @@ function useKeptIds(rows: readonly ListingRow[] | undefined, marks: UserStateMap
   }, [rows, marks]);
 }
 
-/** What `Listings` waits for before it shows the map and the panel. */
+/**
+ * Why a reading has given nothing: the code of its error, or null while it is on its way (or
+ * done). Without a connection a reading does not fail: it waits for one (`paused`), and goes on
+ * by itself when it is back. To the user that is a reading that could not be made.
+ */
+function whyNotRead(query: UseQueryResult): ApiErrorCode | null {
+  if (query.isLoadingError) {
+    return errorCodeOf(query.error);
+  }
+  return query.isPending && query.fetchStatus === 'paused' ? 'network' : null;
+}
+
+/**
+ * What `Listings` shows, and what it waits for. Before anything else a message: that the
+ * listings are loading, or what could not be read. Once a mode has shown (`started`), the map
+ * and the panel stay, also while the listings of the other mode are not there (`ready` is
+ * false then).
+ */
 function useListingsData() {
-  const listings = useActiveListings();
+  const { op } = useUrlState();
+  const listings = useActiveListings(op);
   // Asked for together with the listings, so the map can frame both from its first draw. If it
   // cannot be read, the map simply has no outline.
   const searchArea = useSearchArea();
   // The marks decide which listings show (a discarded one does not), so they come first too.
   const marks = useUserState();
-  const marked = useMarkedListings(useKeptIds(listings.data?.rows, marks.data));
-  // The searched area and the listings kept after the portal dropped them are waited for by
-  // the first view only; if they cannot be read, the app works without them. Once the view has
-  // shown, they join a screen that stays: the first favourite the portal dropped, marked on
-  // another device, or the area read again after it failed. Both are pending again then, and
-  // waiting would take the map, the list and what is open away to build them anew.
-  const shown = useRef(false);
-  const pending =
-    listings.isPending ||
-    marks.isPending ||
-    (!shown.current &&
-      (searchArea.isPending || (marked.isPending && marked.fetchStatus !== 'idle')));
-  shown.current = !pending && !listings.isLoadingError && !marks.isLoadingError;
-  return { listings, searchArea, marks, marked, pending };
-}
+  // Those of each mode have a list of ids and a reading of their own: the ones read for the
+  // rents stay as they are while the sales are on screen.
+  const rows = listings.data?.rows;
+  const rentIds = useKeptIds(op === 'rent' ? rows : undefined, marks.data);
+  const saleIds = useKeptIds(op === 'sale' ? rows : undefined, marks.data);
+  const keptRents = useMarkedListings(rentIds, 'rent');
+  const keptSales = useMarkedListings(saleIds, 'sale');
+  const kept = op === 'rent' ? keptRents : keptSales;
 
-/** True once `Listings` shows the map and the panel, and no longer a message. */
-function useListingsLoaded(): boolean {
-  const { listings, marks, pending } = useListingsData();
-  return !pending && !listings.isLoadingError && !marks.isLoadingError;
+  // The searched area is waited for by the first view only, and the listings kept after the
+  // portal dropped them by the first view of each mode; if they cannot be read, the app works
+  // without them. Once a mode has shown, they join a screen that stays: the first favourite the
+  // portal dropped, marked on another device, or the area read again after it failed. Both are
+  // pending again then, and waiting would take the map, the list and what is open away to
+  // build them anew.
+  const shown = useRef(new Set<Operation>());
+  const first = shown.current.size === 0;
+  const keptPending = kept.isPending && kept.fetchStatus === 'fetching' && !shown.current.has(op);
+  const areaPending = first && searchArea.isPending && searchArea.fetchStatus === 'fetching';
+  const noMarks = whyNotRead(marks);
+  const notLoaded = whyNotRead(listings);
+  const pending =
+    (marks.isPending && noMarks === null) ||
+    (first && ((listings.isPending && notLoaded === null) || keptPending || areaPending));
+  // Only what could not be read at all. The marks are read again each time the window gets the
+  // focus back, and the listings when they are old: when that fails, what was read before
+  // stays, and so does the screen.
+  let failed: { code: ApiErrorCode; retry: () => void } | null = null;
+  if (!pending && noMarks !== null) {
+    failed = { code: noMarks, retry: () => void marks.refetch() };
+  } else if (!pending && first && notLoaded !== null) {
+    failed = { code: notLoaded, retry: () => void listings.refetch() };
+  }
+  const started = !pending && failed === null;
+  const ready = started && !listings.isPending && !listings.isLoadingError && !keptPending;
+  if (ready) {
+    shown.current.add(op);
+  }
+  return { listings, searchArea, marks, kept, failed, started, ready, notLoaded };
 }
 
 /**
@@ -279,43 +354,55 @@ function useSameBounds(bounds: Bounds | null): Bounds | null {
 const NO_ROWS: ListingRow[] = [];
 
 function Listings() {
-  const { listings, searchArea, marks, marked, pending } = useListingsData();
+  const { op } = useUrlState();
+  const { listings, searchArea, marks, kept, failed, started, ready, notLoaded } =
+    useListingsData();
 
-  // `pending` says it all; the two named again tell the compiler which data is there below.
-  if (pending || listings.isPending || marks.isPending) {
-    return (
-      <p
-        role="status"
-        className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground"
-      >
-        {en.shell.loadingListings}
-      </p>
-    );
-  }
-  // Only what could not be read at all. The marks are read again each time the window gets the
-  // focus back: when that fails, the ones read before stay, and so does the screen.
-  if (listings.isLoadingError || marks.isLoadingError) {
-    const failed = listings.isLoadingError ? listings : marks;
+  if (failed !== null) {
     return (
       <div
         role="alert"
         className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm"
       >
-        <p className="text-destructive">{en.errors[errorCode(failed.error)]}</p>
-        <Button type="button" variant="outline" onClick={() => failed.refetch()}>
+        <p className="text-destructive">{en.errors[failed.code]}</p>
+        <Button type="button" variant="outline" onClick={failed.retry}>
           {en.shell.retry}
         </Button>
       </div>
     );
   }
+  // `started` says it all; the marks named again tell the compiler that they are there below.
+  if (!started || marks.data === undefined) {
+    return (
+      <p
+        role="status"
+        className="flex flex-1 items-center justify-center p-6 text-sm tabular-nums text-muted-foreground"
+      >
+        {en.shell.loadingListings(op)}
+        {/* Not for a screen reader, which would say every page that arrives. */}
+        <span aria-hidden="true" className="whitespace-pre">
+          <LoadedSoFar operation={op} />
+        </span>
+      </p>
+    );
+  }
 
+  let waiting: Waiting | null = null;
+  if (!ready) {
+    waiting =
+      notLoaded === null
+        ? { failed: null }
+        : { failed: notLoaded, retry: () => void listings.refetch() };
+  }
   return (
     <ListingsView
-      rows={listings.data.rows}
-      kept={marked.data ?? NO_ROWS}
+      // The same arrays while they wait: nothing is drawn again for a page that arrives.
+      rows={(ready && listings.data?.rows) || NO_ROWS}
+      kept={(ready && kept.data) || NO_ROWS}
       marks={marks.data}
-      dropped={listings.data.dropped}
+      dropped={ready ? (listings.data?.dropped ?? 0) : 0}
       searchArea={searchArea.data ?? null}
+      waiting={waiting}
     />
   );
 }
@@ -326,7 +413,7 @@ function priceLabel(priceClp: number, isLowest: boolean): string {
 }
 
 function ListingsView(props: {
-  /** The active listings. */
+  /** The active listings of the mode. */
   rows: ListingRow[];
   /** The favourites and the listings with a note that the portal no longer lists. */
   kept: ListingRow[];
@@ -334,16 +421,22 @@ function ListingsView(props: {
   marks: UserStateMap;
   dropped: number;
   searchArea: SearchArea | null;
+  /** Set while the listings of the mode are not there: `rows` and `kept` are empty then. */
+  waiting: Waiting | null;
 }) {
-  const { rows, kept, marks, dropped, searchArea } = props;
-  const { id, loc, v, sort, filters, select, setFilters, setView } = useUrlState();
+  const { rows, kept, marks, dropped, searchArea, waiting } = props;
+  const { op, v, sort, filters, select, setFilters, setView, ...address } = useUrlState();
+  // What the address says is open shows once the listings are there: until then nothing could
+  // tell whether it is among them.
+  const id = waiting === null ? address.id : null;
+  const loc = waiting === null ? address.loc : null;
   const phone = useIsPhone();
   const tapped = useUiStore((state) => state.tapped);
   const open = id !== null || loc !== null;
   // Derived once per load: every listing that is loaded, whatever the filters say. The first
   // view of the map frames the active ones.
   const { loaded, byId, dataBounds } = useMemo(() => {
-    const every = kept.length === 0 ? rows : [...rows, ...kept];
+    const every = loadedRows(rows, kept);
     return {
       loaded: every,
       byId: new Map(every.map((row) => [row.id, row])),
@@ -417,22 +510,45 @@ function ListingsView(props: {
       useUiStore.getState().setTapped(null);
     }
   }, [tapped, tappedGroup]);
-  // Nor does it outlive this view (the session ends, or the listings fail to load again).
-  useEffect(() => () => useUiStore.getState().setTapped(null), []);
+  // Nor does it outlive this view (the session ends), or the mode it was opened in: where a
+  // rent and a sale share a place it would turn into the card of a listing nobody tapped.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the change of mode is what it is for
+  useEffect(() => () => useUiStore.getState().setTapped(null), [op]);
   // The phone shows the map or the list, and an open listing or building covers either.
   const mapHidden = phone && v !== 'map';
   // A computer's table view: the table on the left, the map small above what is open. The map
   // is the same element in both views (it only changes cell), so it is never made again.
   const docked = !phone && v === 'table';
+  const failure = waiting !== null && waiting.failed !== null ? waiting : null;
+  // What a screen reader hears in the place of the count, when there is something else to say.
+  let notice = emptyViewText(total, filters.mine, op);
+  if (waiting !== null) {
+    notice =
+      waiting.failed === null
+        ? en.shell.loadingListings(op)
+        : `${en.shell.listingsNotLoaded(op)}. ${en.errors[waiting.failed]}`;
+  }
 
   return (
-    <MarksProvider marks={marks} byId={byId}>
+    <MarksProvider marks={marks} byId={byId} id={id} loc={loc}>
       {phone ? (
         <div inert={open} className="shrink-0">
-          <PhoneBar rows={loaded} marks={marks} total={total} shown={matching.length} />
+          <PhoneBar
+            rows={loaded}
+            marks={marks}
+            total={total}
+            shown={waiting === null ? matching.length : null}
+            notice={notice}
+          />
         </div>
       ) : (
-        <FilterBar rows={loaded} marks={marks} total={total} shown={matching.length} />
+        <FilterBar
+          rows={loaded}
+          marks={marks}
+          total={total}
+          shown={matching.length}
+          notice={notice}
+        />
       )}
       {/* From 768 px a grid of two columns, the right one 420 px. Map view: the map, and the
           panel next to it. Table view: the table over both rows of the left column; on the
@@ -451,6 +567,8 @@ function ListingsView(props: {
             outliers={outliers}
             discarded={discarded}
             dropped={dropped}
+            waiting={waiting}
+            id={id}
           />
         )}
         {/* A hidden map keeps its size and its place, so it is as it was when it shows again.
@@ -514,30 +632,46 @@ function ListingsView(props: {
                 // Where the focus goes when a panel closes over a map with no card, and when
                 // the card is hidden.
                 data-see-list
-                onClick={() => setView('table')}
-                className="w-full justify-between rounded-none px-4 tabular-nums"
+                onClick={() => (failure !== null ? failure.retry() : setView('table'))}
+                className={cn(
+                  'w-full justify-between rounded-none px-4 tabular-nums',
+                  // Two or three lines: the text that says why.
+                  failure !== null && 'h-auto gap-4 py-2 max-md:h-auto max-md:min-h-11',
+                )}
               >
-                <span className="truncate font-semibold">
-                  {en.results.count(
-                    formatInteger(matching.length),
-                    formatInteger(total),
-                    filters.mine ?? 'none',
+                <span className="flex min-w-0 flex-col items-start text-left">
+                  <span className="max-w-full truncate font-semibold">
+                    <CountText shown={matching.length} total={total} waiting={waiting} />
+                  </span>
+                  {failure !== null && (
+                    <span className="text-xs font-normal whitespace-normal text-foreground-soft">
+                      {en.errors[failure.failed]}
+                    </span>
                   )}
                 </span>
                 <span className="flex items-center gap-1 font-normal text-foreground-soft">
-                  {en.phone.seeList}
-                  <ChevronRight aria-hidden="true" />
+                  {failure !== null ? (
+                    en.shell.retry
+                  ) : (
+                    <>
+                      {en.phone.seeList}
+                      <ChevronRight aria-hidden="true" />
+                    </>
+                  )}
                 </span>
               </Button>
             </div>
           )}
         </section>
         <SidePanel
+          id={id}
+          loc={loc}
           rows={visible}
           total={total}
           outliers={outliers}
           discarded={discarded}
           dropped={dropped}
+          waiting={waiting}
           byId={byId}
           groupByKey={groupByKey}
           allGroupByKey={allGroupByKey}

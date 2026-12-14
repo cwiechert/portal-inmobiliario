@@ -24,8 +24,8 @@ type DataAnswer = {
 };
 
 /**
- * A table of the database that records what it is asked. `select`, `eq`, `is`, `gt` and `order`
- * go on with the request; `in`, `limit`, `upsert` and `maybeSingle` end it, as they do in the
+ * A table of the database that records what it is asked. `select`, `eq`, `is`, `gt`, `order`
+ * and `retry` go on with the request; `in`, `limit`, `upsert` and `maybeSingle` end it, as they do in the
  * Api, and give the answer.
  */
 function table(answer: DataAnswer | ((call: unknown[]) => DataAnswer) = {}) {
@@ -53,6 +53,7 @@ function table(answer: DataAnswer | ((call: unknown[]) => DataAnswer) = {}) {
     is: goesOn('is'),
     gt: goesOn('gt'),
     order: goesOn('order'),
+    retry: goesOn('retry'),
     in: ends('in'),
     limit: ends('limit'),
     upsert: ends('upsert'),
@@ -74,18 +75,18 @@ beforeEach(() => {
 });
 
 /**
- * What this version of the app shows: the filter is part of every request for listings, so the
- * app gets no sale once the database holds them. Nothing tells the two types apart: it shows
- * apartments and houses.
+ * The mode is part of the request, so a load never brings the listings of the other one. Nothing
+ * tells the two types apart: each mode shows apartments and houses.
  */
 const RENTS = ['eq', 'operation', 'rent'];
+const SALES = ['eq', 'operation', 'sale'];
 
 describe('fetchActiveListingsPage', () => {
   it('reads the first page of the listed rents from all_listings_v, with the count', async () => {
     const row = { id: 'MLC1' };
     const calls = table({ data: [row], count: 1 });
 
-    expect(await supabaseApi.fetchActiveListingsPage(null, 1_000)).toEqual({
+    expect(await supabaseApi.fetchActiveListingsPage('rent', null, 1_000)).toEqual({
       rows: [row],
       count: 1,
     });
@@ -102,7 +103,7 @@ describe('fetchActiveListingsPage', () => {
   it('reads a later page from the last id of the one before, with the same filters', async () => {
     const calls = table();
 
-    expect(await supabaseApi.fetchActiveListingsPage('MLC5', 1_000)).toEqual({
+    expect(await supabaseApi.fetchActiveListingsPage('sale', 'MLC5', 1_000)).toEqual({
       rows: [],
       count: null,
     });
@@ -110,7 +111,7 @@ describe('fetchActiveListingsPage', () => {
     // Without counting again.
     expect(calls).toEqual([
       ['select', LISTING_COLUMNS, undefined],
-      RENTS,
+      SALES,
       ['is', 'delisted_at', null],
       ['gt', 'id', 'MLC5'],
       ['order', 'id'],
@@ -120,7 +121,7 @@ describe('fetchActiveListingsPage', () => {
 
   it('fails with the kind of the error', async () => {
     table({ data: null, error: { message: 'permission denied', code: '42501' }, status: 403 });
-    await expect(supabaseApi.fetchActiveListingsPage(null, 1_000)).rejects.toMatchObject({
+    await expect(supabaseApi.fetchActiveListingsPage('sale', null, 1_000)).rejects.toMatchObject({
       name: 'ApiError',
       code: 'forbidden',
     });
@@ -134,29 +135,40 @@ describe('fetchListingsByIds', () => {
     const calls = table((given) => ({ data: (given[1] as string[]).map((id) => ({ id })) }));
     const ids = idsOf(450);
 
-    const rows = await supabaseApi.fetchListingsByIds(ids);
+    const rows = await supabaseApi.fetchListingsByIds(ids, 'sale');
     expect(db.from.mock.calls).toEqual(Array.from({ length: 3 }, () => ['all_listings_v']));
-    // Each request by its ids and as a rent, and by nothing else: a listing the portal
-    // dropped is what this request is for, and the id of a sale brings no row.
+    // Each request by its ids and as a sale, and by nothing else: a listing the portal
+    // dropped is what this request is for, and the id of a rent brings no row.
     expect(calls).toEqual(
       [ids.slice(0, 200), ids.slice(200, 400), ids.slice(400)].flatMap((chunk) => [
         ['select', LISTING_COLUMNS],
-        RENTS,
+        SALES,
         ['in', 'id', chunk],
       ]),
     );
     expect(rows.map((row) => (row as { id: string }).id)).toEqual(ids);
   });
 
+  it('asks for the rents and the sales together, and once, when no mode is named', async () => {
+    const calls = table();
+    await supabaseApi.fetchListingsByIds(['MLC1', 'MLC2'], null);
+    // Without the attempts the library makes by itself: the one who asked waits for an answer.
+    expect(calls).toEqual([
+      ['select', LISTING_COLUMNS],
+      ['retry', false],
+      ['in', 'id', ['MLC1', 'MLC2']],
+    ]);
+  });
+
   it('asks for nothing when there is no id', async () => {
     table();
-    expect(await supabaseApi.fetchListingsByIds([])).toEqual([]);
+    expect(await supabaseApi.fetchListingsByIds([], 'rent')).toEqual([]);
     expect(db.from).not.toHaveBeenCalled();
   });
 
   it('fails with the kind of the error', async () => {
     table({ data: null, error: { message: 'permission denied', code: '42501' }, status: 403 });
-    await expect(supabaseApi.fetchListingsByIds(idsOf(2))).rejects.toMatchObject({
+    await expect(supabaseApi.fetchListingsByIds(idsOf(2), 'rent')).rejects.toMatchObject({
       name: 'ApiError',
       code: 'forbidden',
     });

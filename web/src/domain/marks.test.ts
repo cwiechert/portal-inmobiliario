@@ -4,9 +4,11 @@ import {
   inMineView,
   isKept,
   keptIds,
+  loadedRows,
   type Mark,
   type Marks,
   MINE,
+  markedIds,
   marksCsv,
 } from './marks';
 import { listing } from './testListing';
@@ -75,10 +77,55 @@ describe('keptIds', () => {
   });
 });
 
+describe('loadedRows', () => {
+  const row = (id: string, delisted: string | null = null) =>
+    listing(id, -33.4, -70.6, { delisted_at: delisted });
+
+  it('puts the kept listings after the listed ones', () => {
+    const rows = [row('B'), row('A')];
+    expect(loadedRows(rows, [row('G', gone.delisted_at)]).map(({ id }) => id)).toEqual([
+      'B',
+      'A',
+      'G',
+    ]);
+    expect(loadedRows(rows, [])).toEqual(rows);
+    expect(loadedRows([], [])).toEqual([]);
+  });
+
+  it('counts a kept listing that the portal lists again once, as listed', () => {
+    // The kept one was read while it was not listed, and the listed ones again after that.
+    const all = loadedRows([row('A'), row('B')], [row('B', gone.delisted_at)]);
+    expect(all.map(({ id, delisted_at }) => [id, delisted_at])).toEqual([
+      ['A', null],
+      ['B', null],
+    ]);
+  });
+});
+
+describe('markedIds', () => {
+  it('are the listings with a status or a note, in order', () => {
+    const marks: Marks = new Map([
+      ['C', discarded],
+      ['A', noted],
+      ['D', cleared],
+      ['B', favourite],
+    ]);
+    expect(markedIds(marks)).toEqual(['A', 'B', 'C']);
+  });
+});
+
 describe('marksCsv', () => {
   const byId = new Map([
     ['A', listing('A', -33.4, -70.6, { title: 'Flat, with a view', url: 'https://example.com/A' })],
-    ['B', listing('B', -33.4, -70.6, { title: 'He said "bright"', delisted_at: gone.delisted_at })],
+    [
+      'B',
+      listing('B', -33.4, -70.6, {
+        title: 'He said "bright"',
+        delisted_at: gone.delisted_at,
+        operation: 'sale',
+        property_type: 'house',
+      }),
+    ],
     ['E', listing('E', -33.4, -70.6, { title: '=HYPERLINK("https://evil.example")' })],
   ]);
 
@@ -86,15 +133,15 @@ describe('marksCsv', () => {
     const marks: Marks = new Map([
       ['B', { status: 'favorite', note: 'Two lines\nof note' }],
       ['A', noted],
-      ['C', discarded], // not loaded: the portal dropped it
+      ['C', discarded], // the database no longer has it
       ['D', cleared], // nothing to say
     ]);
     expect(marksCsv(marks, byId)).toBe(
       [
-        'listing_id,status,note,title,url,listed',
-        'A,,Visit on Saturday,"Flat, with a view",https://example.com/A,yes',
-        'B,favorite,"Two lines\nof note","He said ""bright""",,no',
-        'C,discarded,,,,',
+        'listing_id,status,note,title,url,listed,operation,property_type',
+        'A,,Visit on Saturday,"Flat, with a view",https://example.com/A,yes,rent,apartment',
+        'B,favorite,"Two lines\nof note","He said ""bright""",,no,sale,house',
+        'C,discarded,,,,,,',
         '',
       ].join('\r\n'),
     );
@@ -103,11 +150,13 @@ describe('marksCsv', () => {
   it('keeps a spreadsheet from running a title or a note as a formula', () => {
     const marks: Marks = new Map([['E', { status: 'favorite', note: '+56 9 1234 5678' }]]);
     expect(marksCsv(marks, byId).split('\r\n')[1]).toBe(
-      `E,favorite,'+56 9 1234 5678,"'=HYPERLINK(""https://evil.example"")",,yes`,
+      `E,favorite,'+56 9 1234 5678,"'=HYPERLINK(""https://evil.example"")",,yes,rent,apartment`,
     );
   });
 
   it('is the header alone without marks', () => {
-    expect(marksCsv(new Map(), byId)).toBe('listing_id,status,note,title,url,listed\r\n');
+    expect(marksCsv(new Map(), byId)).toBe(
+      'listing_id,status,note,title,url,listed,operation,property_type\r\n',
+    );
   });
 });

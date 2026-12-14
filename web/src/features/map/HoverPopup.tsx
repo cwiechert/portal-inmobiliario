@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import { Popup, useMap } from 'react-map-gl/maplibre';
 import { CoverImage } from '@/components/CoverImage';
 import { KindTags } from '@/components/KindTags';
-import { factsLine, priceLine } from '@/components/listingText';
+import { factsLine, flatParts, priceLine } from '@/components/listingText';
 import { PriceText } from '@/components/PriceText';
 import type { ListingRow } from '@/data/schema';
 import type { LocationGroup } from '@/domain/locations';
 import { membersByPrice } from '@/domain/selection';
 import { MarkSigns } from '@/features/marks/MarkButtons';
 import { en } from '@/i18n/en';
-import { formatClp, formatInteger, formatPerM2 } from '@/lib/format';
+import { formatClp, formatInteger } from '@/lib/format';
 import { useUiStore } from '@/state/uiStore';
 
 /** The cover is asked for only after the pointer has rested this long on a marker. */
@@ -106,10 +106,8 @@ function PreviewCover({ id }: { id: string | null }) {
 }
 
 function ListingPreview({ listing, cover }: { listing: ListingRow; cover: boolean }) {
-  const facts = factsLine(listing);
-
   return (
-    <div className="flex w-56 flex-col text-sm">
+    <div className="flex w-60 flex-col text-sm">
       {cover && <PreviewCover id={listing.cover_id} />}
       {/* As a row of the list: the price, with what it is made of under it here, the flat, then
           the title. */}
@@ -122,10 +120,10 @@ function ListingPreview({ listing, cover }: { listing: ListingRow; cover: boolea
             <MarkSigns id={listing.id} />
           </span>
         </div>
-        <p className="tabular-nums text-foreground-soft">
-          {facts}
-          {facts !== '' && listing.total_clp_per_m2 !== null && ' · '}
-          {listing.total_clp_per_m2 !== null && formatPerM2(listing.total_clp_per_m2)}
+        {/* One line for a sale too: a second one would make the popup too high for the map of a
+            low window, and cut it. */}
+        <p className="truncate tabular-nums text-foreground-soft">
+          {flatParts(listing).join(' · ')}
         </p>
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <span className="min-w-0 flex-1 truncate">{listing.title ?? listing.id}</span>

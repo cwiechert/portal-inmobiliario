@@ -6,15 +6,19 @@ import {
   RatesSchema,
   SearchAreaSchema,
 } from '@/data/schema';
+import { isOutlier } from '@/domain/quality';
 import {
   generateListingPage,
   generateListings,
+  generateSales,
   MOCK_LISTING_COUNT,
   MOCK_RATES,
+  MOCK_SALE_COUNT,
   MOCK_SEARCH_AREA,
 } from './generate';
 
 const rows = generateListings();
+const sales = generateSales();
 
 function locationKey(row: { lat: number; lon: number }) {
   return `${row.lat.toFixed(6)},${row.lon.toFixed(6)}`;
@@ -383,5 +387,83 @@ describe('mock pages', () => {
     // MOCK000015 has no cover on its card, and its page has pictures all the same.
     expect(rows[14]?.cover_id).toBeNull();
     expect(pages[14]?.picture_ids).toHaveLength(19);
+  });
+});
+
+describe('mock sales', () => {
+  const byId = new Map(sales.map((row) => [row.id, row]));
+
+  it('parse with the same schema as real data, inside the searched area', () => {
+    expect(parseRows(ListingRowSchema, sales)).toMatchObject({ dropped: 0 });
+    for (const row of sales) {
+      expect(row.lat > MOCK_SEARCH_AREA.lat_min && row.lat < MOCK_SEARCH_AREA.lat_max).toBe(true);
+      expect(row.lon > MOCK_SEARCH_AREA.lon_min && row.lon < MOCK_SEARCH_AREA.lon_max).toBe(true);
+    }
+  });
+
+  it('are the same on every run, with ids and covers that no rent has', () => {
+    expect(generateSales()).toEqual(sales);
+    expect(sales).toHaveLength(MOCK_SALE_COUNT);
+    const ids = new Set([...rows, ...sales].map((row) => row.id));
+    expect(ids.size).toBe(MOCK_LISTING_COUNT + MOCK_SALE_COUNT);
+    const covers = [...rows, ...sales].flatMap((row) => row.cover_id ?? []);
+    expect(new Set(covers).size).toBe(covers.length);
+  });
+
+  it('say of a sale what the view says: no fee, no furnishing, its price as the total', () => {
+    for (const row of sales) {
+      expect(row).toMatchObject({
+        operation: 'sale',
+        furnished: null,
+        common_expenses_clp: null,
+        delisted_at: null,
+      });
+      expect(row.total_clp).toBe(row.price_clp);
+      expect(row.total_clp_per_m2).toBe(row.price_clp_per_m2);
+      // The date is on the page of the listing: none without it.
+      expect(row.listed_date === null).toBe(row.page_read_at === null);
+      expect(row.days_on_market === null).toBe(row.page_read_at === null);
+    }
+  });
+
+  it('are houses and apartments, twelve of them in one building', () => {
+    const houses = sales.filter((row) => row.property_type === 'house');
+    expect(houses.length).toBeGreaterThan(250);
+    expect(sales.length - houses.length).toBeGreaterThan(250);
+    const tower = sales.filter(
+      (row) => locationKey(row) === locationKey(sales[0] ?? { lat: 0, lon: 0 }),
+    );
+    expect(tower).toHaveLength(12);
+    expect(tower.every((row) => row.property_type === 'apartment')).toBe(true);
+    const unread = sales.filter((row) => row.page_read_at === null).length;
+    expect(unread).toBeGreaterThan(150);
+    expect(unread).toBeLessThan(250);
+  });
+
+  it('have the ones the specs name', () => {
+    const house = { property_type: 'house', is_project: false };
+    expect(byId.get('SALE100021')).toMatchObject({
+      ...house,
+      price: 110_000,
+      currency: 'CLF',
+      total_clp: 4_561_419_500,
+      page_read_at: '2026-12-03T08:21:47',
+    });
+    expect(byId.get('SALE100022')).toMatchObject({ ...house, currency: 'CLP' });
+    const unread = byId.get('SALE100023');
+    expect(unread).toMatchObject({ ...house, page_read_at: null });
+    const sameAs = rows.filter((row) => unread && locationKey(row) === locationKey(unread));
+    expect(sameAs.map((row) => row.id)).toEqual(['MOCK000061']);
+    expect(byId.get('SALE100024')).toMatchObject({ ...house, area_m2: 5200 });
+    expect(byId.get('SALE100025')).toMatchObject({ property_type: 'apartment', is_project: true });
+    // The wide one is the only outlier.
+    expect(sales.filter(isOutlier).map((row) => row.id)).toEqual(['SALE100024']);
+  });
+
+  it('have a page that states a fee, which is not in the price', () => {
+    const page = ListingPageSchema.parse(generateListingPage(byId.get('SALE100021') as never));
+    expect(page.picture_ids[0]).toBe('100021-MLC00000100021_122026');
+    expect(page.specs?.map(([name]) => name)).toContain('Gastos comunes');
+    expect(generateListingPage(byId.get('SALE100023') as never)).toBeNull();
   });
 });

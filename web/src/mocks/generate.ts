@@ -1,7 +1,7 @@
 // Synthetic data for mock mode and end-to-end tests. Nothing here comes from the real database.
-// The generator is seeded, so every run produces the same 1,200 listings. Derived columns follow
-// the formulas of all_listings_v (sql/migrations/010_kinds_and_pages.sql), so the rows look like
-// real ones.
+// The generators are seeded, so every run produces the same 1,200 rents and 600 sales. Derived
+// columns follow the formulas of all_listings_v (sql/migrations/010_kinds_and_pages.sql), so the
+// rows look like real ones.
 import type { Currency, ListingPage, ListingRow, Rates, SearchArea } from '@/data/schema';
 
 /** check-bundle.mjs fails a normal build that contains `41467.45`, this module's UF value. */
@@ -28,6 +28,10 @@ export const MOCK_SEARCH_AREA: SearchArea = {
 export const MOCK_LISTING_COUNT = 1200;
 /** Ids look like `MOCK000001`. */
 export const MOCK_ID_PREFIX = 'MOCK';
+export const MOCK_SALE_COUNT = 600;
+/** Ids look like `SALE100001`: as long as the others, with numbers that no rent has. */
+export const SALE_ID_PREFIX = 'SALE';
+const FIRST_SALE = 100_001;
 
 const SEED = 20261204;
 /** The building fees are drawn from numbers of their own (see `generateListings`). */
@@ -44,6 +48,24 @@ const PROJECTS = 0.01;
 const UNREAD = 0.5;
 /** MOCK000560, a large house: the longest rent a row can show whose page was not read. */
 const LARGE_HOUSE = 559;
+/** The sales are drawn from numbers of their own (see `generateSales`). */
+const SALE_SEED = 20261215;
+/** The first sales are apartments of one building. */
+const SALE_TOWER = 12;
+/** Of the sales, those whose page was not read yet: they have no date. */
+const UNREAD_SALES = 1 / 3;
+/**
+ * The sales the end-to-end tests name, by their place. SALE100021 is a house at UF 110.000, the
+ * longest price a row can show; SALE100022 is published in pesos; the page of SALE100023 was not
+ * read, and it is where MOCK000061 is; SALE100024 has 5.200 m² (the one outlier); SALE100025 is a project.
+ */
+const DEAR_SALE = 20;
+const SALE_IN_PESOS = 21;
+const UNREAD_SALE = 22;
+const WIDE_SALE = 23;
+const SALE_PROJECT = 24;
+/** Where MOCK000061 is, alone among the rents: a marker of both modes. */
+const SHARED_PLACE = { lat: -33.404826, lon: -70.564239 };
 const DELISTED = 20;
 const UNDATED = 30;
 const CHANGED = 40;
@@ -322,6 +344,111 @@ export function generateListings(): ListingRow[] {
 }
 
 /**
+ * The sales, all of them listed: half of them houses, each alone at its place, and half
+ * apartments. A price is the area at UF 60 to 150 per m², in round figures. No fee joins it, and
+ * nothing says whether a home is furnished, as in the real ones.
+ */
+export function generateSales(): ListingRow[] {
+  const random = makeRandom(SALE_SEED);
+  const today = MOCK_RATES.today_cl;
+  const uf = MOCK_RATES.uf_clp ?? 1;
+  const drawPlace = () => {
+    const area = random.pick(AREAS);
+    return {
+      area,
+      lat: round(area.lat + (random.next() - 0.5) * 0.03, 6),
+      lon: round(area.lon + (random.next() - 0.5) * 0.03, 6),
+    };
+  };
+  const tower = drawPlace();
+
+  return Array.from({ length: MOCK_SALE_COUNT }, (_, index): ListingRow => {
+    const number = String(FIRST_SALE + index);
+    const id = `${SALE_ID_PREFIX}${number}`;
+    const named = index >= DEAR_SALE && index <= SALE_PROJECT;
+    // Every number is drawn for every sale, so one does not depend on what the others are.
+    const ownPlace = drawPlace();
+    const drawnHouse = random.chance(0.5);
+    const drawnRooms = random.next();
+    const drawnArea = random.next();
+    const ufPerM2 = 60 + random.next() * 90;
+    const drawnUnread = random.chance(UNREAD_SALES);
+    // Squared: most of them recent, as in the real ones.
+    const drawnDays = Math.floor(700 * random.next() ** 2);
+
+    const inTower = index < SALE_TOWER;
+    const place = inTower
+      ? tower
+      : index === UNREAD_SALE
+        ? { ...ownPlace, ...SHARED_PLACE }
+        : ownPlace;
+    const isHouse = named ? index !== SALE_PROJECT : drawnHouse && !inTower;
+    const [fewest, most] = isHouse ? [3, 6] : [1, 4];
+    const bedrooms = fewest + Math.floor(drawnRooms * (most - fewest + 1));
+    const [smallest, largest] = isHouse ? [90, 400] : [30, 200];
+    let area = Math.round(smallest + drawnArea * (largest - smallest));
+    let inUf = Math.round((area * ufPerM2) / 50) * 50;
+    if (index === DEAR_SALE) {
+      area = 900;
+      inUf = 110_000;
+    } else if (index === WIDE_SALE) {
+      area = 5200;
+      inUf = 60_000;
+    }
+
+    const currency: Currency = index === SALE_IN_PESOS ? 'CLP' : 'CLF';
+    const price = currency === 'CLF' ? inUf : Math.round((inUf * uf) / 1_000_000) * 1_000_000;
+    const priceClp = Math.round(toClp(price, currency));
+    const priceUf = priceClp / uf;
+
+    const isUnread = index === UNREAD_SALE || (drawnUnread && !named);
+    const listedDate = isUnread ? null : addDays(today, -drawnDays);
+    const firstSeen = addDays(today, -1);
+
+    return {
+      id,
+      operation: 'sale',
+      property_type: isHouse ? 'house' : 'apartment',
+      is_project: index === SALE_PROJECT,
+      title: `${bedrooms} bedroom ${isHouse ? 'house' : 'apartment'} for sale in ${place.area.name}`,
+      url: `https://example.com/listings/${id}`,
+      lat: place.lat,
+      lon: place.lon,
+      price,
+      currency,
+      price_clp: priceClp,
+      price_uf: round(priceUf, 2),
+      bedrooms,
+      bathrooms: Math.max(1, bedrooms - 1),
+      useful_area_m2: area,
+      total_area_m2: isHouse ? null : area,
+      area_m2: area,
+      price_clp_per_m2: Math.round(priceClp / area),
+      price_uf_per_m2: round(priceUf / area, 3),
+      furnished: null,
+      first_seen_at: `${firstSeen}${SYNC_TIME}`,
+      last_seen_at: `${today}${SYNC_TIME}`,
+      delisted_at: null,
+      listed_date: listedDate,
+      listed_date_source: listedDate === null ? 'unknown' : 'published',
+      days_on_market: listedDate === null ? null : daysBetween(listedDate, today),
+      min_days_on_market: 1,
+      cover_id: `${number}-MLC${number.padStart(11, '0')}_122026`,
+      page_read_at: isUnread ? null : `${firstSeen}${PAGE_TIME}`,
+      price_changed_at: null,
+      prev_price: null,
+      prev_currency: null,
+      price_change_pct: null,
+      drop_from_peak_pct: 0,
+      price_change_count: 0,
+      common_expenses_clp: null,
+      total_clp: priceClp,
+      total_clp_per_m2: Math.round(priceClp / area),
+    };
+  });
+}
+
+/**
  * The land of a house, which its page states as the total area: `1.040 m²`, from a little over
  * the built area to four times that. Null where the page does not state it.
  */
@@ -367,9 +494,11 @@ export function generateListingPage(listing: ListingRow): ListingPage | null {
   };
   const m2 = (value: number | null) => (value === null ? null : `${value} m²`);
   const count = (value: number | null) => (value === null ? null : String(value));
-  // `173.000 CLP`: the fee the row has. A house without one states a fee all the same, of about
-  // 1% of its rent: too low for the view to count it, as those of many real houses are.
+  // `173.000 CLP`: the fee the row has. A house for rent without one states a fee all the same,
+  // of about 1% of its rent: too low for the view to count it, as those of many real houses are.
+  // So does every sale, $1.000 per m²: a fee never joins the price of a sale.
   const pesos = (value: number | null) => (value === null ? null : `${withPoints(value)} CLP`);
+  const saleFee = listing.operation === 'sale' ? (listing.area_m2 ?? 0) * 1000 : null;
   const lowFee = isHouse ? Math.ceil((listing.price_clp ?? 0) / 100_000) * 1000 : null;
   state('Superficie total', isHouse ? landOf(listing, number) : m2(listing.total_area_m2));
   state('Superficie útil', m2(listing.useful_area_m2));
@@ -377,7 +506,7 @@ export function generateListingPage(listing: ListingRow): ListingPage | null {
   state('Baños', count(listing.bathrooms));
   state('Estacionamientos', String(random.int(0, 2)));
   state('Bodegas', String(random.int(0, 1)));
-  state('Gastos comunes', pesos(listing.common_expenses_clp ?? lowFee));
+  state('Gastos comunes', pesos(listing.common_expenses_clp ?? saleFee ?? lowFee));
   state('Número de piso de la unidad', String(random.int(1, 24)));
   state('Orientación', random.pick(ORIENTATIONS));
   state('Admite mascotas', random.pick(['Sí', 'No']));

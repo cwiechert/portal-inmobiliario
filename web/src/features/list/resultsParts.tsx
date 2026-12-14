@@ -1,30 +1,78 @@
 // What the list and the table of the results both show around their rows: the count, which
-// rows of it are on the page, the lines about the outliers and the discarded listings, and the
-// message of an empty result.
+// rows of it are on the page, the lines about the outliers and the discarded listings, and what
+// takes the place of the rows while there are none.
 import { cn } from 'cn';
 import { type RefObject, useEffect, useRef } from 'react';
+import type { ApiErrorCode } from '@/api/types';
 import { Button } from '@/components/ui/button';
-import { activeGroups } from '@/domain/filters';
+import { useLoadProgress } from '@/data/listings';
+import type { Operation } from '@/data/schema';
+import { activeGroups, type Filters } from '@/domain/filters';
 import { en } from '@/i18n/en';
 import { formatInteger } from '@/lib/format';
 import { useUrlState } from '@/state/urlState';
 
 /**
- * How many listings the filters keep, of how many the view of the marks is about, as the
- * heading of the results. It takes the focus when a panel closes and there is no row to return
- * to (see SidePanel).
+ * Why the listings of the mode on screen are not there, while the rest of the app is: they are
+ * on their way (`failed` is null), or they could not be loaded.
  */
-export function ResultsCount({ shown, total }: { shown: number; total: number }) {
-  const { filters } = useUrlState();
+export type Waiting = { failed: null } | { failed: ApiErrorCode; retry: () => void };
+
+/**
+ * ` 3.000 of 4.752`, after "Loading listings for sale…": how many have arrived. Nothing before
+ * the first of them, nor when there are none to come.
+ */
+export function LoadedSoFar({ operation }: { operation: Operation }) {
+  const progress = useLoadProgress((state) => state[operation]);
+  if (progress === null || progress.total === 0) {
+    return null;
+  }
+  return ` ${en.shell.loadedSoFar(formatInteger(progress.read), formatInteger(progress.total))}`;
+}
+
+/**
+ * How many listings the filters keep, of how many the view of the marks is about; or, while
+ * there are none to count, that they are loading or could not be loaded.
+ */
+export function CountText(props: { shown: number; total: number; waiting: Waiting | null }) {
+  const { shown, total, waiting } = props;
+  const { op, filters } = useUrlState();
+  if (waiting === null) {
+    return en.results.count(formatInteger(shown), formatInteger(total), filters.mine ?? 'none');
+  }
+  if (waiting.failed !== null) {
+    return en.shell.listingsNotLoaded(op);
+  }
+  return (
+    <>
+      {en.shell.loadingListings(op)}
+      <LoadedSoFar operation={op} />
+    </>
+  );
+}
+
+/**
+ * That text as the heading of the results. It takes the focus when a panel closes and there is
+ * no row to return to (see SidePanel), and when "Retry" goes away.
+ */
+export function ResultsCount(props: Parameters<typeof CountText>[0]) {
   return (
     <h2
       data-results-count
       tabIndex={-1}
       className="text-md font-semibold tracking-tight tabular-nums outline-none max-md:text-sm"
     >
-      {en.results.count(formatInteger(shown), formatInteger(total), filters.mine ?? 'none')}
+      <CountText {...props} />
     </h2>
   );
+}
+
+/** Gives the focus to the count of the results that `element` belongs to. */
+function focusCount(element: Element | null) {
+  element
+    ?.closest('section')
+    ?.querySelector<HTMLElement>('[data-results-count]')
+    ?.focus({ preventScroll: true });
 }
 
 /** `Listings 101 to 200`: the rows of the page, counted from `start` (from 0). */
@@ -97,10 +145,7 @@ export function DiscardedNote({ discarded }: { discarded: number }) {
         onClick={(event) => {
           // The line goes away with the view it leaves, and this button with it: the count,
           // which now says how many are discarded, takes the focus.
-          event.currentTarget
-            .closest('section')
-            ?.querySelector<HTMLElement>('[data-results-count]')
-            ?.focus({ preventScroll: true });
+          focusCount(event.currentTarget);
           setFilters({ mine: 'discarded' });
         }}
         className="h-auto px-0 underline decoration-primary/40 underline-offset-[3px] hover:decoration-primary"
@@ -124,22 +169,38 @@ export function DroppedNote({ dropped }: { dropped: number }) {
 }
 
 /**
- * In the place of the rows when no listing matches. `total` is how many listings the view of
- * the marks is about: with none, the message says that the view is empty, not that the filters
- * are too narrow. `onClear` is called as "Clear filters" is pressed: the button goes away with
- * this message, so the caller places the focus.
+ * The sentence for a view that holds no listing whatever the other filters, or null when it
+ * holds some. `total` is how many the view of the marks (`mine`) is about: without a view, or
+ * with the one of everything, none means that the mode itself is empty.
+ */
+export function emptyViewText(
+  total: number,
+  mine: Filters['mine'],
+  operation: Operation,
+): string | null {
+  if (total > 0) {
+    return null;
+  }
+  return mine === null || mine === 'all'
+    ? en.results.noneAtAll[operation]
+    : en.results.noneInView[mine](operation);
+}
+
+/**
+ * In the place of the rows when no listing matches: that the filters are too narrow, or that
+ * the view is empty (`emptyViewText`). `onClear` is called as "Clear filters" is pressed: the
+ * button goes away with this message, so the caller places the focus. An empty mode has no
+ * such button: no filter hides anything there.
  */
 export function NoResults({ total, onClear }: { total: number; onClear: () => void }) {
-  const { filters, clearFilters } = useUrlState();
-  const filtered = activeGroups(filters).length > 0;
-  let message: string = filtered ? en.results.none : en.results.noneAtAll;
-  if (filters.mine !== null && total === 0) {
-    message = en.results.noneInView[filters.mine];
-  }
+  const { op, filters, clearFilters } = useUrlState();
+  const emptyMode = total === 0 && (filters.mine === null || filters.mine === 'all');
   return (
     <div className="flex flex-col items-start gap-3 px-4 py-6 text-sm">
-      <p className="text-foreground-soft">{message}</p>
-      {filtered && (
+      <p className="text-foreground-soft">
+        {emptyViewText(total, filters.mine, op) ?? en.results.none}
+      </p>
+      {activeGroups(filters).length > 0 && !emptyMode && (
         <Button
           type="button"
           variant="outline"
@@ -155,16 +216,40 @@ export function NoResults({ total, onClear }: { total: number; onClear: () => vo
   );
 }
 
+/** In the place of the rows when the listings of the mode could not be loaded. */
+export function NotLoaded({ waiting }: { waiting: Waiting }) {
+  if (waiting.failed === null) {
+    return null;
+  }
+  return (
+    <div className="flex flex-col items-start gap-3 px-4 py-6 text-sm">
+      <p className="text-destructive">{en.errors[waiting.failed]}</p>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={(event) => {
+          // The button goes away while they load again: the heading, which then says so, takes
+          // the focus.
+          focusCount(event.currentTarget);
+          waiting.retry();
+        }}
+      >
+        {en.shell.retry}
+      </Button>
+    </div>
+  );
+}
+
 /**
- * Another page, another order or other filters: the rows start at their top again. Not when
- * the same list changes under the reader (a listing gets a mark, or leaves because it was
- * discarded): the rows then stay where they are. Rows that are covered are hidden and cannot be
- * scrolled, so they do when they show again. `rowCount` is how many listings the list holds, on
- * all its pages; `scroller` is the box that holds the rows; `outer` is a second box that may
- * scroll them (the phone's list).
+ * Another mode, another page, another order or other filters: the rows start at their top
+ * again. Not when the same list changes under the reader (a listing gets a mark, or leaves
+ * because it was discarded): the rows then stay where they are. Rows that are covered are
+ * hidden and cannot be scrolled, nor can those that have not arrived, so they do once they
+ * show. `rowCount` is how many listings the list holds, on all its pages; `scroller` is the box
+ * that holds the rows; `outer` is a second box that may scroll them (the phone's list).
  *
- * Returns the `onClear` of `NoResults`: once it was called, the focus goes to the first row as
- * soon as there is one.
+ * Returns the `onClear` of `NoResults`: once it was called, the focus goes to the first row of
+ * the results that the button gave, or to their count when there is none.
  */
 export function useStartAtTop(
   rowCount: number,
@@ -184,14 +269,19 @@ export function useStartAtTop(
       shown.current = { filters, sort, page };
       atOldPlace.current = true;
     }
-    if (atOldPlace.current && !covered) {
+    if (atOldPlace.current && !covered && rowCount > 0) {
       atOldPlace.current = false;
       scroller.current?.scrollTo({ top: 0 });
       outer?.current?.scrollTo({ top: 0 });
     }
-    if (focusFirstRow.current && rowCount > 0) {
+    if (focusFirstRow.current) {
       focusFirstRow.current = false;
-      scroller.current?.querySelector<HTMLElement>('[data-row]')?.focus({ preventScroll: true });
+      const first = scroller.current?.querySelector<HTMLElement>('[data-row]');
+      if (first) {
+        first.focus({ preventScroll: true });
+      } else {
+        focusCount(scroller.current);
+      }
     }
   }, [filters, sort, rowCount, page, covered, scroller, outer]);
   return () => {

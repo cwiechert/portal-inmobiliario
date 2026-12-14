@@ -14,6 +14,7 @@ import {
   useQueryStates,
 } from 'nuqs';
 import { useMemo } from 'react';
+import { type Operation, OperationSchema } from '@/data/schema';
 import { BATHS, BEDS, type Filters, FURNISHED, NO_FILTERS, TYPES } from '@/domain/filters';
 import { MINE } from '@/domain/marks';
 import { DEFAULT_SORT, SORT_KEYS, type SortKey } from '@/domain/sort';
@@ -21,6 +22,9 @@ import { decodeZone, encodeZone, sameZone } from '@/domain/zone';
 
 export const VIEWS = ['map', 'table'] as const;
 export type View = (typeof VIEWS)[number];
+
+/** The two modes of the app: the rents, and the sales. They are never shown together. */
+export const OPERATIONS = OperationSchema.options;
 
 /** A non-blank string: `?id=` or `?id=%20` counts as absent. */
 const parseAsKey = createParser({
@@ -58,6 +62,8 @@ const filterParsers = {
 };
 
 export const urlParsers = {
+  /** The mode: rents, or sales (`?op=sale`). */
+  op: parseAsStringLiteral(OPERATIONS).withDefault('rent'),
   /** Map or table view. */
   v: parseAsStringLiteral(VIEWS).withDefault('map'),
   /** The listing open in the detail panel. */
@@ -151,6 +157,23 @@ export function useUrlState() {
     void setState({ v: view }, { history: 'push' });
   };
 
+  /**
+   * The other mode: an entry of the history, so Back returns to the first one as it was. What
+   * means the same in both stays (the view, the order, the zone, the bedrooms, the marks). What
+   * was open is not in the other mode; a price of one says nothing about the other, and the
+   * portal does not say whether a home for sale is furnished.
+   */
+  const setMode = (operation: Operation) => {
+    panelEntryPushed = false;
+    void setState(
+      {
+        ...{ op: operation, pmin: null, pmax: null, ppmin: null, ppmax: null, furn: null },
+        ...{ id: null, loc: null, p: null },
+      },
+      { history: 'push' },
+    );
+  };
+
   const setPage = (page: number) => {
     panelEntryPushed = false;
     void setState({ p: page }, { history: 'push' });
@@ -165,15 +188,18 @@ export function useUrlState() {
   };
 
   // The filters as one object that stays the same while none of them changes (opening a listing
-  // must not filter two thousand rows again). nuqs keeps the arrays it parsed or was given.
-  const { q, type, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax } = state;
+  // must not filter thousands of rows again). nuqs keeps the arrays it parsed or was given. The
+  // mode is among them, though it is no filter: with another one the results are others, and
+  // whatever tells that by this object (`useStartAtTop`, `SidePanel`) has to see it.
+  const { op, q, type, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax } = state;
   const { furn, dmin, dmax, fresh, mine, outl, zone } = state;
-  const filters: Filters = useMemo(
+  const filters: Filters & { op: Operation } = useMemo(
     () => ({
-      ...{ q, type, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax },
+      ...{ op, q, type, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax },
       ...{ furn, dmin, dmax, fresh, mine, outl, zone },
     }),
     [
+      op,
       q,
       type,
       pmin,
@@ -229,6 +255,7 @@ export function useUrlState() {
     ...state,
     filters,
     select,
+    setMode,
     setView,
     setPage,
     followToPage,

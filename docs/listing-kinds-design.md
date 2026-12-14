@@ -67,6 +67,18 @@ count stays among the specifications, and the panel says "No common expenses add
 state none (risk 12 has the figures). The owner being abroad, the first loads run from a
 relative's Mac in Chile (section 4).
 
+Milestone 13.5 (bundle C) was brought forward at the owner's word on 2026-12-14, before the
+apartments for sale are loaded and while the pages of the houses are still being read: "let it
+look empty when there is nothing, but ready for when the data arrive". So sale mode shows the
+houses, and a mode (or a type) without listings is an answer of the app and not an error. What
+building it changed here: an empty mode says `There are no listings for sale yet.`, with no
+`Clear filters` (5.1); the slider steps are set, and no price limit judges a sale until the
+apartments are there (5.4, step 11); there is no `domain/mode.ts`, each rule sits where its
+rent already was (5.4); the sale's specifications keep "Gastos comunes", which no price holds
+(5.3); the filter of the new listings stays through a change of mode, and a load that the user
+leaves ends on its own (5.1, 5.2); the export asks for what it writes (5.5). The app was tried
+against the 4,752 real rows, and against 15,502 made from them (5.7).
+
 ## 0. What is fixed, the words, the measurements
 
 Fixed by the owner: four kinds (rent and sale × apartment and house) with the rectangle and the
@@ -1226,7 +1238,8 @@ on 2026-12-13 from the Mac (section 4), 4,752 listings, their pages read in the 
 more (section 4). Nothing changes for the job or the app. A stop in the middle costs nothing.
 
 **Step 11. Measurements** (read-only, the assistant): section 7 names them. They set the
-constants of sale mode and say whether the view needs the index.
+constants of sale mode and say whether the view needs the index. Done for the houses on
+2026-12-13 (the end of section 7); the price limits of the outliers wait for the apartments.
 
 ### Milestone 13.5
 
@@ -1237,6 +1250,10 @@ loading and of the focus had no independent check (the header). Before the push:
 batch from the PC for the pages of the listings first seen since step 10 (`python -m
 portal_inmobiliario.listing_details --max-pages 600`, no `--backlog`), and the check on the
 phone against the real data (5.7).
+- Brought forward to 2026-12-14, before steps 9 and 10 are done for the apartments: the mode
+  shows what is loaded. The batch from the PC does not apply (the loads run from the Mac), and
+  the check of 5.7 was made on the PC against the real rows. The apartments come on screen by
+  themselves at the first opening of the app after their search, with no push.
 - After it: two modes. The job is untouched.
 - Undo: Vercel, promote B, at any time.
 - The owner approves: the push.
@@ -1383,9 +1400,11 @@ enum a deployed bundle checks, so no bundle drops a row.
 - One chain of requests per mode (`api/paging.ts`, unchanged but for a progress callback). Two
   chains by type are the named remedy if the whole sale load takes over 8 s in the check of
   5.7 (on the phone, before push C); step 11 times only a mode's first request (risk 6).
-- Query key `['listings', 'active', op]`; `staleTime` 4 hours (today 30 minutes) and
-  `refetchOnReconnect: false` for these queries: the data changes once a day, and a sale load
-  is 16 requests. `gcTime` 24 hours and no refetch on focus, as today.
+- Query key `['listings', 'active', op]`; `staleTime` 4 hours (30 minutes before): the data
+  changes once a day, and a sale load is 16 requests. `gcTime` 24 hours and no refetch on
+  focus, as before. A connection that comes back reads a mode again only if it is older than
+  that. A load the user leaves for the other mode is not cancelled: it ends on its own, and the
+  mode is there on the way back.
 - The first view waits as today (`useListingsData`, `AppShell.tsx:230-251`). A change to a
   mode that is not in memory keeps the view, the map with its camera and `MarksProvider`
   mounted: the list or the table shows `Loading listings for sale… 7.000 of 15.502` (the total
@@ -1397,10 +1416,12 @@ enum a deployed bundle checks, so no bundle drops a row.
   searched area, the kept listings), and `shown` stays true once it was (today nothing can
   turn it back; a query per mode could). After the first view `ListingsView` stays, and
   `Listings` gives it what the mode on screen has: its rows and its kept listings; while it
-  loads `NO_ROWS`, no kept listings and `loading: { read, total }`; after a failed load
-  `NO_ROWS` and the error. A mode loads until the kept listings asked for as its rows
-  arrive have answered as well (one request more, with the whole count in the loading
-  text), as the first view waits for them today (`:244-248`): not at all when there is
+  loads, or after a load that failed, `NO_ROWS`, no kept listings and `waiting` (`Waiting` of
+  `features/list/resultsParts.tsx`: `{ failed: null }`, or the error's code and its `retry`).
+  How far a load is sits in a store of its own (`useLoadProgress`), which only the loading text
+  reads: a page that arrives draws nothing else again. A mode loads until the kept listings asked
+  for as its rows arrive have answered as well (one request more, with the whole count in the
+  loading text), as the first view waits for them today (`:244-248`): not at all when there is
   none to ask, and no longer once that request has failed (the mode shows without them,
   as the first view does). It is waited for once per mode: a mark per mode, set when the
   mode first shows and never taken back, as `shown` is today (`:243-249`), so a kept
@@ -1414,7 +1435,8 @@ enum a deployed bundle checks, so no bundle drops a row.
   (`keepPreviousData` hands on the data of the query that observer last had with data,
   `queryObserver.js:348, :420`), and a mode reached again would be without its own for
   one request. With a call per mode the signal is today's (`:248`): the request is on
-  its way while `marked.isPending` and `marked.fetchStatus` is not `idle`.
+  its way while `marked.isPending` and `marked.fetchStatus` is `fetching` (a reading that is
+  `paused`, without a connection, is not waited for).
 - While the rows of the mode on screen are not there (it is loading, or it failed), two rules
   hold, however that mode was reached: by the selector, or by Back and Forward onto an entry
   of it after a reload or in a restored tab, which run nothing of `setMode`.
@@ -1428,11 +1450,10 @@ enum a deployed bundle checks, so no bundle drops a row.
     neither go to its page nor bring its row into view later (`ListingsTable.tsx:60-71`),
     and the map would count a `loc` as answered before its building exists and not pan to
     it (`Highlight.tsx:47-55`). The header's `covered` (`AppShell.tsx:80`) is outside that
-    view: it reads `useListingsLoaded()` (`:254`), which gets one more term, that the mode
-    on screen has loaded (with `pending` as above it would stay true while a mode loads).
-    The Export button (`:115`) no longer reads it: it stays once the first view has shown,
-    since the export needs no row of the mode (5.5). So no panel says `Listing X is not
-    among the active listings` (`DetailPanel.tsx:41-48`) over rows that are still on their
+    view: it reads `ready` of `useListingsData()`, which is true only while the mode on
+    screen has its rows. The Export button (`:115`) reads `started`: it stays once the first
+    view has shown, since the export needs no row of the mode (5.5). So no panel says `Listing X is
+    not among the active listings` (`DetailPanel.tsx:41-48`) over rows that are still on their
     way, the phone's header is not covered and the selector can be used. When the mode has
     loaded the panel opens and takes the focus, as any panel that opens (on a first load
     the view is built with it open, and no focus is placed). Its kept listings are there by
@@ -1440,13 +1461,14 @@ enum a deployed bundle checks, so no bundle drops a row.
     above; they are asked for only once the rows are there, `:237`): an `id` that is not
     among the rows is the kept listing, or is unknown and treated as today, and a `loc`
     has its building or has none.
-  - **No count is stated.** `shown` and `total` are null for the bar, the list, the table and
-    the phone's button. While the mode loads, the heading of the list and of the table
-    (`resultsParts.tsx:25`) and the button under the phone's map (`AppShell.tsx:514-537`)
-    say the loading text; the two live regions (`FilterBar.tsx:216`, `FilterSheet.tsx:123`)
-    say `Loading listings for sale…` once, never `0 of 0 listings match.`; the sheet's button
-    says `Show listings`; the `Pager` is not drawn (over no rows its live region would say
-    `Page 1 of 1`, `Pager.tsx:36-41`), nor an empty message or `Clear filters`. After a
+  - **No count is stated.** The heading of the list and of the table and the phone's button
+    get `waiting`, and the two live regions `notice`, which take the place of the count;
+    `shown` is null only for the phone's sheet. While the mode loads, the heading of the list and
+    of the table (`resultsParts.tsx:25`) and the button under the phone's map
+    (`AppShell.tsx:514-537`) say the loading text; the two live regions (`FilterBar.tsx:216`,
+    `FilterSheet.tsx:123`) say `Loading listings for sale…` once, never `0 of 0 listings match.`;
+    the sheet's button says `Show listings`; the `Pager` is not drawn (over no rows its live region
+    would say `Page 1 of 1`, `Pager.tsx:36-41`), nor an empty message or `Clear filters`. After a
     failed load the heading says `Listings for sale not loaded` (the mode as the loading
     text names it), and the error's text and `Retry` are in the place of the rows, where
     the empty message goes (`NoResults`, `resultsParts.tsx:132`). That box has no
@@ -1469,18 +1491,33 @@ enum a deployed bundle checks, so no bundle drops a row.
   asks nothing (`enabled`, `data/listings.ts:53`). A marked id of the other mode comes back
   with no row, as an id that was deleted does today: a mark made in one mode is one more
   id, and one more request, of the other when that is on screen again.
+- Without a connection TanStack Query does not let a reading fail: it waits for one
+  (`fetchStatus` is `paused`) and goes on by itself when it is back. That is shown as a load
+  that failed (`No connection to the server…`, with `Retry`), in the first view of the app
+  too, and the listings appear once there is a connection. The searched area and the kept
+  listings are waited for only while their reading is on its way.
 - A mode that fails to load keeps the heading of the list (of the table, in the table view)
   and shows the error's text with `Retry` in the place of its rows (above); the map stays.
   On a phone in the map view that place is hidden (`SidePanel.tsx:101`): there the button
-  under the map shows the error's text and `Retry` where it shows the count and `See the
-  list`, and a tap on it retries. It stays the same element (`data-see-list`), with the
-  focus it may have.
+  under the map shows `Listings for sale not loaded`, the error's text under it, and `Retry`
+  where it shows the count and `See the list`, and a tap on it retries. It stays the same
+  element (`data-see-list`), with the focus it may have.
 - `whenIdle` (`app/testHook.ts:110`) waits for every observed query under
   `['listings', 'active']` to have ended, in success or in error: today it waits for a
   success, which a failed load never gives, and the specs of a failed load wait on it too.
-- `loadedRows(rows, kept)`, a pure function with its test, replaces `[...rows, ...kept]`
-  (`AppShell.tsx:349-356`): no id twice. With a call of `useMarkedListings` per mode `kept`
-  holds no listing of the other mode, so there is none to leave out.
+- `loadedRows(rows, kept)` (`domain/marks.ts`), a pure function with its test, replaces
+  `[...rows, ...kept]` (`AppShell.tsx:349-356`): no id twice. With a call of
+  `useMarkedListings` per mode `kept` holds no listing of the other mode, so there is none to
+  leave out.
+- **A mode with no listing at all** is loaded like any other and says so: the count is `0
+  active listings`, `There are no listings for sale yet.` is in the place of the rows (the
+  table has no header row then) and in the two live regions, the map has no marker and keeps
+  its camera, the sliders have no track (nothing to measure) and their two fields still take a
+  figure. No filter hides anything there, so there is no `Clear filters` in the place of the
+  rows. Its views Favourites, With a note and Discarded say that the view is empty
+  (`noneInView`), and `Clear filters` leads from them to the empty mode. A type that is not loaded
+  yet (apartments for sale, today) is a filter that finds nothing: the usual text, with `Clear
+  filters`.
 
 ### 5.2 URL and state
 
@@ -1493,18 +1530,22 @@ enum a deployed bundle checks, so no bundle drops a row.
   `SidePanel` (its guard `was.filters !== filters`) and `useStartAtTop` see another list with
   no code of their own. `<Listings>` gets no `key`: a remount would drop the message of a
   write that fails during the change, and the map's camera.
-- `op` is read in `filters` and written only by `setMode`. The type `setFilters` takes leaves
-  it out (`Partial<Omit<Filters, 'op'>>`) and `NO_FILTERS` has none, so `Clear filters`
+- `op` is read from `useUrlState()` and written only by `setMode`. The type `Filters` has none
+  (the memoized object carries it only so that its identity changes with the mode), so neither
+  `setFilters` (`Partial<Filters>`) nor `NO_FILTERS` can change it, and `Clear filters`
   (`clearFilters` is `setFilters(NO_FILTERS)`) keeps the mode. It is no group of
   `activeGroups` and has no chip. `type` is a filter like the others and is cleared with them.
 - `setMode(op)` sets, in one update: `op`; `pmin`, `pmax`, `ppmin`, `ppmax` to null (a rent
   and a sale are two orders of magnitude apart: a range of one matches nothing in the other);
-  `furn` to null; `id`, `loc` and `p` to null. It sets `panelEntryPushed = false` and
-  clears `tapped`, the hover and the row the keyboard returns to (`activeRowId`: a listing
-  of the other mode). A zone being drawn goes on: it is of the map, as the `zone` it
+  `furn` to null; `id`, `loc` and `p` to null. It sets `panelEntryPushed = false`. The card
+  of a tapped marker (`tapped`) goes with any change of the mode, Back and Forward too, which
+  run nothing of `setMode`: an effect of `ListingsView` clears it. Where a rent and a sale
+  share a place it would turn into the card of a listing nobody tapped. The hover and the row
+  the keyboard returns to (`activeRowId`) need nothing: no row of one mode has an id of the
+  other. A zone being drawn goes on: it is of the map, as the `zone` it
   becomes, and ending it would move the focus to `Draw zone` (`ZoneControls.tsx:33-39`),
   away from the selector. It keeps `v`, `q`, `beds`, `baths`, `amin`, `amax`, `dmin`,
-  `dmax`, `type`, `mine`, `outl`, `zone`, `sort` and the big map's camera (the small map of
+  `dmax`, `type`, `fresh`, `mine`, `outl`, `zone`, `sort` and the big map's camera (the small map of
   the table view frames the matching listings of the new mode when they arrive, as after
   any change of them: `DockCamera`, amendment 20).
 - The focus stays on the selector when the change closes an open listing. `SidePanel` places
@@ -1586,8 +1627,13 @@ of 191 cards); one published in pesos has no small type, as a rent has none toda
 Per m² in pesos (`$2.549.703/m²`). The pesos of a sale published in UF move a little every day
 with the UF, which is why its UF stays next to them; the price-change figures compare the
 published prices at the day's rate, so that daily move is never taken for a change. The
-longest price (`$4.561.419.500 UF 111.650,00`, about 210 px) must fit the 228 px a row has:
-checked in the specs of C.
+longest price (`$4.561.419.500 UF 110.000,00`, about 210 px) must fit the 228 px a row has:
+checked in the specs of C. A sale's specifications keep "Gastos comunes" as the page states
+it: no price of the app holds it, so that list is the only place that says it. The phone's
+card, narrower than a row, has the price per m² of a sale on a line of its own: `$5.068.244/m²`
+does not fit next to the rest, and was cut on a phone 360 px wide. The popup of the map keeps
+it on one line and is 240 px wide instead of 224: one line more did not fit in the small map of
+a window under some 690 px high, which cut the title.
 
 **Fees not read (B).** A rent with no fee whose page was not read (`page_read_at` is null)
 says `fees unread` in the small type, where one that was read says `rent only`. The panel says
@@ -1622,17 +1668,17 @@ one unit's price. Step 11 counts them among the read pages (a project's page has
 publication date and three or four specifications), and whether they get a tag of their own
 is decided there.
 
-### 5.4 Rules per mode (`domain/mode.ts`, C)
+### 5.4 Rules per mode (C)
 
 | | Rent | Sale |
 |---|---|---|
 | Price shown | `total_clp` in pesos with its parts small (`UF 45,00 + $166.000`, `rent only`, `fees unread`) | `total_clp` in pesos (a sale's total is its price), the published UF small (`UF 11.165,00`) |
 | Price per m² | `total_clp_per_m2`, pesos | the same column, pesos |
-| `pmin`, `pmax` | pesos on `total_clp`, step 50,000 | pesos on `total_clp`; step from step 11 (5,000,000 proposed) |
-| `ppmin`, `ppmax` | pesos on `total_clp_per_m2`, step 500 | pesos on `total_clp_per_m2`; step from step 11 (50,000 proposed) |
+| `pmin`, `pmax` | pesos on `total_clp`, step 50,000 | pesos on `total_clp`, step 10,000,000 |
+| `ppmin`, `ppmax` | pesos on `total_clp_per_m2`, step 500 | pesos on `total_clp_per_m2`, step 50,000 |
 | Ends of the sliders | measured on the listed listings of the mode, as today | the same |
 | Order (`sort`) | today's keys | the same keys |
-| Outliers (judged on `price_uf`, as today) | today's: above UF 1,000; per m² above 3 or below 0.05; area; rooms | area and rooms as for a rent; the price limits from the percentiles of step 11. No guessed limit is ever live |
+| Outliers (judged on `price_uf`, as today) | today's: above UF 1,000; per m² above 3 or below 0.05; area; rooms | area and rooms as for a rent, and no price limit yet: those come from the percentiles of step 11 with the apartments loaded. No guessed limit is ever live |
 | Furnished filter | yes | not shown |
 | Furnished column of the table | yes | left out (`furnished` is `NULL` for every sale) |
 | Words | `Price per month`, `per month`, `rent only`, `fees unread`, the notes that name the rent and the common expenses | `Price`, and none of the others |
@@ -1640,15 +1686,18 @@ is decided there.
 Both modes show pesos through the same formatters and read the same columns (the owner's
 decision 3), so no place that formats a price changes: `formatClp`, `formatPerM2` and
 `formatCompactPrice` (`AppShell.tsx:326`, `$456,1M` for a sale) take a sale's figures as they
-are. `mode.ts` is small. It gives, per mode: the steps of the two price ranges
-(`filters.ts:85, :87`); the outlier limits (`quality.ts:28-30`) with their reasons
-(`en.ts:267-269`); and the words, `priceTitle`, `priceNote` and `ppm2Note` (`en.ts:103, :105,
-:117`) and `perMonth` (`:299`). What a price is made of follows the row and not the mode:
+are. Nor is there a module of the modes: the steps of the two price ranges are a pair per
+range (`RANGES`, `domain/filters.ts`), the price checks of `domain/quality.ts` ask whether the
+row is a rent, and the words are a pair each in `i18n/en.ts` (`priceTitle`, the texts of the
+loading, of an empty view and of an empty mode); the notes of the two price ranges are a rent's
+alone, and the bar and the sheet leave them out for a sale. The steps: 1% of
+the houses for sale are under $339 million and 1% over $3,738 million, so 10 million is 340
+stops between the ends of the slider (a rent has some 150); per m², $1.71 to $8.17 million in
+130 stops of 50,000. What a price is made of follows the row and not the mode:
 `displayPrice` and `PriceText` read the row's `operation`, so a sale never says `rent only` or
 `fees unread` (`madeOf` in `PriceText.tsx`) nor `noFeeAdded` or `noFeeRead` (`DetailPanel.tsx`):
-`feeUnread` of `displayPrice`, which B gives for any unread row without a fee, has to be false
-for a sale. Display strings stay in
-`lib/format.ts`. The app's name is `Properties` (decision 8): one name in `index.html:8`,
+`rent` and `fee` of `displayPrice` are null for a sale, and `feeUnread` false. Display strings stay
+in `lib/format.ts`. The app's name is `Properties` (decision 8): one name in `index.html:8`,
 `en.ts:21, 22, 205-206` and `user-state.spec.ts:402`.
 
 ### 5.5 Marks across modes
@@ -1656,9 +1705,14 @@ for a sale. Display strings stay in
 `user_listing_state` does not change; an id belongs to one kind. `MarksProvider` stays the one
 reader, mounted across a change of mode, so a write on its way ends as today, with its message.
 The views of `mine` filter the listings of the mode on screen: "Favourites" in rent mode are
-the rent favourites. Export writes every mark: when it is pressed it reads by id the marked
-listings that are not in memory (`fetchListingsByIds`, chunks of 200, no kind in that one
-request) and `MARKS_CSV_HEADER` gets `operation` and `property_type`.
+the rent favourites. Export writes every mark: when it is pressed it reads by id all the marked
+listings (`fetchListingsByIds`, chunks of 200, no kind in that one request; the app may hold one
+mode alone, and one way to get a row is simpler than two), and `MARKS_CSV_HEADER` gets
+`operation` and `property_type`. A listing the database no longer has leaves its cells empty.
+If the reading fails nothing is saved, and a message says so, without a connection too
+(`networkMode: 'always'`: left to wait for one, the file would be saved later by itself; and
+`.retry(false)`, since supabase-js asks again for seven seconds). The file is
+`properties-marks-<date>.csv`.
 
 ### 5.6 Mock mode
 
@@ -1671,16 +1725,24 @@ request) and `MARKS_CSV_HEADER` gets `operation` and `property_type`.
   a row by position or title. As built: 116 active houses, each alone at its location, 4 of
   them not read, and 10 projects, all apartments; the houses lost the total area of their
   card, and MOCK000560 also got the price and the area of the largest house.
-- C: `generateSales()`, about 600 rows with ids `SALE000001…`, a seed and coordinates of their
-  own, some unread. The rent rows are not touched. `generate.test.ts` pins one sale next to its
-  four rents (two apartments, two houses). `__test.failNextListings()` makes the next reading of the
-  listings fail, and the one more try a failed reading gets (`queryClient.ts:10-11`), as
-  `failNextRead()` does for the marks: the specs of a failed load need it.
+- C: `generateSales()`, 600 rows with ids `SALE100001…`, a seed and coordinates of their own,
+  188 of them not read and half of them houses. The rent rows are not touched. The first twelve
+  are the apartments of one building, and five have a figure the specs name: SALE100021 the
+  longest price, SALE100022 one published in pesos, SALE100023 one not read, SALE100024 the only
+  outlier (by its area), SALE100025 a project. SALE100023 is where MOCK000061 is, the one place
+  with a listing of each mode. `generate.test.ts` pins sales next to its four rents.
+  `__test.failNextListings()` makes the next reading of the listings fail, and the one more try a
+  failed reading gets (`queryClient.ts:10-11`), as `failNextRead()` does for the marks: the specs
+  of a failed load need it. A kind that is not loaded is the session's key `pi:mock-empty-kinds`, a
+  JSON list such as `["sale-apartment"]`, read once as the page loads.
 
 ### 5.7 Tests, and the check on real data
 
-- Unit: `mode.test.ts`, `gallery.test.ts` (`galleryIds`), `loadedRows`, the type filter and the
-  per-mode ranges in `filters.test.ts`, the CSV header in `marks.test.ts`.
+- Unit: `gallery.test.ts` (`galleryIds`), the type filter and the per-mode ranges in
+  `filters.test.ts`, a sale's price in `price.test.ts` and `PriceText.test.ts`, its outliers in
+  `quality.test.ts`, the `op` key in `urlState.test.ts` (what `setMode` clears and keeps is
+  in `modes.spec.ts`), `loadedRows` and the CSV in `marks.test.ts`, the two requests in
+  `supabaseApi.test.ts`.
 - `gallery.spec.ts` (A): keys, buttons, counter, at most three `img`, the focus, a new width, a
   page that fails, a listing without any picture; on the phone a swipe (`drag`) and the 44 px.
 - `filters.spec.ts`, `list.spec.ts`, `table.spec.ts` (B): the type filter; the 81 px of a row
@@ -1720,7 +1782,16 @@ request) and `MARKS_CSV_HEADER` gets `operation` and `property_type`.
 - Before push C, on the real data: `npm run build`, then `npm run preview -- --host`, opened
   from the phone at the PC's address on port 4173 (and stopped before the next `npm run e2e`,
   which would reuse it): the sale load in seconds, typing in the search box, a mark, the map
-  at 15,502 listings. If the load takes over 8 s: two chains by type (5.1). If typing lags:
+  at 15,502 listings. **How it was done on 2026-12-14**, the owner being abroad and the
+  apartments not loaded: the rows the view gives were read once (read-only) into files outside
+  the repository, a small server on the PC answered the app's own requests from them, each 300
+  ms late, and the build of the app ran against it. With the 4,752 real houses: none dropped by
+  the app's checks, 4,718 shown and 34 outliers hidden, 2.2 s to load, every action answered at
+  once. With 15,502 rows made from them: 5.9 s to load; on a PC slowed down four times, 12 s and
+  about a second for a letter typed in the search. Half of that second was the folding of every
+  title at every letter: each title is folded once now (the first remedy below). The other
+  remedy and the two chains are there if the owner's phone asks for them once the apartments
+  are loaded. If the load takes over 8 s: two chains by type (5.1). If typing lags:
   fold each title once per load, then `useDeferredValue` on the text. If the map or the
   phone's memory does not hold 15,502 listings, push C waits: the named way out is a sale
   mode that loads one type at a time, a change of 5.1 and 5.2 the owner decides then. A page
@@ -1732,7 +1803,8 @@ request) and `MARKS_CSV_HEADER` gets `operation` and `property_type`.
 Cut, because the owner did not ask and they cost hours: a large view of a picture over the
 whole screen, `srcSet`, a filter for projects, counts next to the types, a line that counts
 unread pages, a "last synced" line per kind, a message with a button for an `id` of the other
-mode, "N more favourites are for sale", a sale's stated fee on screen, the land as a number.
+mode, "N more favourites are for sale", a sale's stated fee next to its price (it
+stays among the specifications, 5.3), the land as a number.
 
 ## 6. Budget
 
@@ -1843,6 +1915,16 @@ the largest count per coordinate; the share of projects, and among the read page
 projects whose card gives single figures (5.3);
 the size of the database and of each table; new and ended listings per kind per day; ids that
 came only wrapped; covers changed per day.
+
+**Measured on the houses for sale on 2026-12-13** (4,752 listed, 1,845 pages read): percentiles
+0.5, 1, 50, 99 and 99.5 of `price_uf` 6,019, 8,159, 20,900, 90,009 and 120,000 (from 843, a
+wrong one, to 205,000), and of `price_uf_per_m2` 30.4, 41.1, 100, 196.6 and 208.7 (from 1.0 to
+773). In pesos, 1% and 99%: 339 and 3,738 million; per m² 1.71 and 8.17 million. 67 are
+published in pesos, 5 are projects, 17 have no area, `furnished` is null in all. 4,109
+coordinates, 13 listings at most in one (risk 11 does not show in the houses). The first 1,000
+rows of the view 0.18 s and their count 0.19 s, as owner (risk 6: no index is needed at this
+size). The area and the rooms call 34 of them outliers. The price limits of a rent would call
+every one of them an outlier; a sale has none until these figures are there for both types.
 
 ## 8. Decisions
 

@@ -217,7 +217,7 @@ describe('applyFilters', () => {
     it('gives the slider and its bars only the days of the listings with a date', () => {
       expect(rangeValues(rows, 'days')).toEqual([0, 7, 8]);
       // The ends are fixed, not measured: three months, one day to a step.
-      expect(rangeDomains(rows).days).toEqual({ min: 0, max: 90, step: 1 });
+      expect(rangeDomains(rows, 'rent').days).toEqual({ min: 0, max: 90, step: 1 });
     });
   });
 
@@ -341,10 +341,12 @@ describe('the views of the marks', () => {
     // which the same listing does while it is listed.
     const dear = { total_clp: 9_000_000 };
     const listed = rows.filter((item) => item.delisted_at === null);
-    expect(rangeDomains([...rows, row('GX', { ...dear, delisted_at: gone })])).toEqual(
-      rangeDomains(listed),
+    expect(rangeDomains([...rows, row('GX', { ...dear, delisted_at: gone })], 'rent')).toEqual(
+      rangeDomains(listed, 'rent'),
     );
-    expect(rangeDomains([...rows, row('X', dear)]).price).not.toEqual(rangeDomains(listed).price);
+    expect(rangeDomains([...rows, row('X', dear)], 'rent').price).not.toEqual(
+      rangeDomains(listed, 'rent').price,
+    );
   });
 });
 
@@ -455,7 +457,7 @@ describe('rangeDomains', () => {
         days_on_market: 900,
       }),
     ];
-    expect(rangeDomains(rows)).toEqual({
+    expect(rangeDomains(rows, 'rent')).toEqual({
       price: { min: 800_000, max: 1_900_000, step: 50_000 },
       area: { min: 40, max: 90, step: 5 },
       ppm2: { min: 20_000, max: 21_500, step: 500 },
@@ -463,9 +465,23 @@ describe('rangeDomains', () => {
     });
   });
 
+  it('goes in wider steps of pesos for the sales', () => {
+    const sale = { operation: 'sale' as const };
+    const rows = [
+      row('A', { ...sale, area_m2: 96, total_clp: 341_000_000, total_clp_per_m2: 3_552_083 }),
+      row('B', { ...sale, area_m2: 410, total_clp: 2_068_000_000, total_clp_per_m2: 5_043_902 }),
+    ];
+    expect(rangeDomains(rows, 'sale')).toEqual({
+      price: { min: 350_000_000, max: 2_060_000_000, step: 10_000_000 },
+      area: { min: 95, max: 410, step: 5 },
+      ppm2: { min: 3_550_000, max: 5_050_000, step: 50_000 },
+      days: null,
+    });
+  });
+
   it('has no slider for a column without values', () => {
     const rows = [row('A', { area_m2: null, total_clp_per_m2: null })];
-    expect(rangeDomains(rows)).toEqual({
+    expect(rangeDomains(rows, 'rent')).toEqual({
       price: { min: 1_000_000, max: 1_050_000, step: 50_000 },
       area: null,
       ppm2: null,

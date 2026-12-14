@@ -116,6 +116,11 @@ export const columns = helper.columns([
   }),
 ]);
 
+/** Those of the sales: the portal does not say whether a home for sale is furnished. */
+export const saleColumns = columns.filter(
+  (column) => !('accessorKey' in column && column.accessorKey === 'furnished'),
+);
+
 /**
  * Favourite and Discard, and after them the sign of a note. The buttons are in the Tab order
  * on the one row that is.

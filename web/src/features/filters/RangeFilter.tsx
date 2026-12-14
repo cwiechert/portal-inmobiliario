@@ -8,7 +8,7 @@ import { Slider } from '@/components/ui/slider';
 import { histogram, type RangeDomain, type RangeName } from '@/domain/filters';
 import { en } from '@/i18n/en';
 import { formatInteger } from '@/lib/format';
-import { RANGE_FORMAT, RANGE_NAME, rangeText } from './labels';
+import { RANGE_FORMAT, rangeText } from './labels';
 
 const BARS = 24;
 /** A typed bound keeps at most this many digits, like the URL. */
@@ -16,6 +16,8 @@ const MAX_DIGITS = 12;
 
 type EditorProps = {
   name: RangeName;
+  /** What the range is called over its slider: `Price per month`. */
+  title: string;
   min: number | null;
   max: number | null;
   /** The ends of the slider; null when no listing has the value. */
@@ -47,7 +49,7 @@ export function rangeBars(values: readonly number[], domain: RangeDomain | null)
  * changes when the thumb is let go, so the map and the list are not redrawn on every pixel.
  */
 export function RangeFilter(props: Props) {
-  const { name, label, min, max, note } = props;
+  const { name, label, title, min, max, note } = props;
   const active = min !== null || max !== null;
   // The name starts with the text of the button, so asking for it by voice still finds it.
   const bounds = active ? en.filters.chips.range(label, rangeText(name, min, max)) : undefined;
@@ -73,26 +75,24 @@ export function RangeFilter(props: Props) {
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        aria-label={titleOf(name)}
+        aria-label={title}
         // Said when the popover opens, after its name.
         aria-describedby={note ? noteId : undefined}
         className="w-72 gap-3 p-3"
       >
-        <CountedOnce {...props} noteId={noteId} />
+        <OpenRange {...props} noteId={noteId} />
       </PopoverContent>
     </Popover>
   );
 }
 
-function titleOf(name: RangeName): string {
-  return name === 'price' ? en.filters.priceTitle : RANGE_NAME[name];
-}
-
-/** The inside of the popover: it exists only while the popover is open. */
-function CountedOnce({ values, ...props }: Props & { noteId: string }) {
-  // Counted once: the other filters cannot change while the popover is open.
-  const [bars] = useState(() => rangeBars(values(), props.domain));
-  return <RangeEditor {...props} bars={bars} />;
+/**
+ * The inside of the popover: it exists only while the popover is open, so nothing is counted
+ * for a closed one. The listings can change under an open one (they arrive, or the browser goes
+ * back to other filters or to the other mode), and the bars with them.
+ */
+function OpenRange({ values, ...props }: Props & { noteId: string }) {
+  return <RangeEditor {...props} bars={rangeBars(values(), props.domain)} />;
 }
 
 /**
@@ -100,9 +100,8 @@ function CountedOnce({ values, ...props }: Props & { noteId: string }) {
  * is the inside of the popover, and on a phone a part of the filter sheet.
  */
 export function RangeEditor(props: EditorProps) {
-  const { name, min, max, domain, bars, onChange, note, noteId } = props;
+  const { name, title, min, max, domain, bars, onChange, note, noteId } = props;
   const format = RANGE_FORMAT[name];
-  const title = titleOf(name);
   // Where the thumbs are while one is being dragged, with the bounds the drag started from: once
   // the filter changes, by this slider or by anything else, the thumbs show the filter again.
   // (For a key press the slider reports the release before the move, so clearing this on

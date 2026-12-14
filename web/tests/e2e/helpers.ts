@@ -57,6 +57,8 @@ export type TestWindow = {
     failNextRead(): void;
     /** Mock mode: the next reading of a listing's page fails, and the one more try it gets. */
     failNextPage(): void;
+    /** Mock mode: the next load of the listings fails, and the one more try it gets. */
+    failNextListings(): void;
     /** Mock mode: a mark made on another device, which the next reading of the marks brings. */
     markElsewhere(patch: { property_id: string; status: 'favorite' | 'discarded' | null }): void;
     map: {
@@ -195,6 +197,17 @@ export function rowsInSight(box: Locator) {
       })
       .map((item) => item.getAttribute('data-row') ?? '');
   });
+}
+
+/** One of the two modes in the header: the rents, or the sales. */
+export function mode(page: Page, name: 'Rent' | 'Sale') {
+  return page
+    .getByRole('radiogroup', { name: 'Rent or sale' })
+    .getByRole('radio', { name, exact: true });
+}
+
+export async function chooseMode(page: Page, name: 'Rent' | 'Sale') {
+  await mode(page, name).click();
 }
 
 /**

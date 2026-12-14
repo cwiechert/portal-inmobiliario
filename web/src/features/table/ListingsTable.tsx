@@ -12,15 +12,17 @@ import {
   DiscardedNote,
   DroppedNote,
   NoResults,
+  NotLoaded,
   OutliersNote,
   ResultsCount,
   RowRange,
   useStartAtTop,
+  type Waiting,
 } from '@/features/list/resultsParts';
 import { en } from '@/i18n/en';
 import { useHasActiveRow, useIsHovered, useUiStore } from '@/state/uiStore';
 import { listPage, pageOfIndex, useUrlState } from '@/state/urlState';
-import { columns, features, MarksCell } from './columns';
+import { columns, features, MarksCell, saleColumns } from './columns';
 
 type Props = {
   /** The listings the filters keep, in the order to show them. */
@@ -33,6 +35,10 @@ type Props = {
   discarded: number;
   /** Rows the server sent that could not be read. */
   dropped: number;
+  /** Set while the listings of the mode are not there: `rows` is empty then. */
+  waiting: Waiting | null;
+  /** The open listing; null also while the listings are not there. */
+  id: string | null;
 };
 
 /**
@@ -41,8 +47,9 @@ type Props = {
  * columns the results can be ordered by are buttons. A row opens its listing next to the table,
  * under the small map.
  */
-export function ListingsTable({ rows: allRows, total, outliers, discarded, dropped }: Props) {
-  const { p, id, sort, select, setPage, setSort, followToPage } = useUrlState();
+export function ListingsTable(props: Props) {
+  const { rows: allRows, total, outliers, discarded, dropped, waiting, id } = props;
+  const { op, p, sort, select, setPage, setSort, followToPage } = useUrlState();
   // The table library asks for the same array while its rows are the same.
   const { page, pages, start, rows } = useMemo(() => listPage(allRows, p), [allRows, p]);
   // Without a row the keyboard has been on, the first one is in the Tab order.
@@ -90,7 +97,7 @@ export function ListingsTable({ rows: allRows, total, outliers, discarded, dropp
   }, [sort]);
   const table = useTable({
     features,
-    columns,
+    columns: op === 'sale' ? saleColumns : columns,
     data: rows,
     getRowId: (row) => row.id,
     manualSorting: true,
@@ -104,17 +111,24 @@ export function ListingsTable({ rows: allRows, total, outliers, discarded, dropp
       data-table
       className="flex min-h-0 min-w-0 flex-col bg-background md:col-start-1 md:row-span-2 md:row-start-1"
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-2">
-        <ResultsCount shown={allRows.length} total={total} />
+      {/* Its one line is as high without the pager, which an empty table has no use for. */}
+      <div className="flex min-h-[45px] shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-2">
+        <ResultsCount shown={allRows.length} total={total} waiting={waiting} />
         <RowRange start={start} count={rows.length} />
         <OutliersNote outliers={outliers} />
         <DiscardedNote discarded={discarded} />
         <DroppedNote dropped={dropped} />
-        <div className="ml-auto">
-          <Pager page={page} pages={pages} onPage={setPage} />
-        </div>
+        {allRows.length > 0 && (
+          <div className="ml-auto">
+            <Pager page={page} pages={pages} onPage={setPage} />
+          </div>
+        )}
       </div>
-      {allRows.length === 0 && <NoResults total={total} onClear={focusFirstRowNext} />}
+      {waiting !== null ? (
+        <NotLoaded waiting={waiting} />
+      ) : (
+        allRows.length === 0 && <NoResults total={total} onClear={focusFirstRowNext} />
+      )}
       {/* The box that scrolls the rows, sideways too when the columns do not fit. The header
           row stays at its top, so a row brought into view stops below it (`scroll-pt-9`). A row
           that leaves a page with another one after it is replaced from that one

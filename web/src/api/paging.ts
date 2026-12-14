@@ -15,17 +15,20 @@ type Attempt =
  * out of the pages still to come. The first page brings the total count; if the rows do not add up
  * to it (the data changed during the load), everything is fetched once more, and a second mismatch
  * is an error. Any failed page fails the whole load.
+ *
+ * `onPage` is called after each page with how many rows have arrived, and of how many.
  */
 export async function fetchAllPages(
   fetchPage: FetchPage,
   keyOf: (row: unknown) => string,
   pageSize = PAGE_SIZE,
+  onPage?: (read: number, total: number) => void,
 ): Promise<unknown[]> {
-  const first = await fetchOnce(fetchPage, keyOf, pageSize);
+  const first = await fetchOnce(fetchPage, keyOf, pageSize, onPage);
   if (first.complete) {
     return first.rows;
   }
-  const second = await fetchOnce(fetchPage, keyOf, pageSize);
+  const second = await fetchOnce(fetchPage, keyOf, pageSize, onPage);
   if (second.complete) {
     return second.rows;
   }
@@ -39,6 +42,7 @@ async function fetchOnce(
   fetchPage: FetchPage,
   keyOf: (row: unknown) => string,
   pageSize: number,
+  onPage?: (read: number, total: number) => void,
 ): Promise<Attempt> {
   const first = await fetchPage(null, pageSize);
   const count = first.count;
@@ -52,6 +56,7 @@ async function fetchOnce(
     for (const row of page) {
       byKey.set(keyOf(row), row);
     }
+    onPage?.(byKey.size, count);
     const last = page.at(-1);
     if (page.length < pageSize || last === undefined) {
       break;

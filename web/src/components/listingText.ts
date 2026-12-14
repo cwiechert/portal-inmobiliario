@@ -2,7 +2,7 @@
 import type { ListingRow } from '@/data/schema';
 import { displayPrice } from '@/domain/price';
 import { en } from '@/i18n/en';
-import { formatArea, formatDate, formatDateShort, formatInteger } from '@/lib/format';
+import { formatArea, formatDate, formatDateShort, formatInteger, formatPerM2 } from '@/lib/format';
 
 /** `2 bd · 2 ba · 70 m²`, leaving out what the listing does not say. */
 export function factsLine(listing: Pick<ListingRow, 'bedrooms' | 'bathrooms' | 'area_m2'>): string {
@@ -17,6 +17,15 @@ export function factsLine(listing: Pick<ListingRow, 'bedrooms' | 'bathrooms' | '
     parts.push(formatArea(listing.area_m2));
   }
   return parts.join(' · ');
+}
+
+/**
+ * The flat and its price per m², for what is narrower than a row of the list: the popup of the
+ * map and the phone's card. What is not known is left out.
+ */
+export function flatParts(listing: ListingRow): string[] {
+  const perM2 = listing.total_clp_per_m2 === null ? '' : formatPerM2(listing.total_clp_per_m2);
+  return [factsLine(listing), perM2].filter((part) => part !== '');
 }
 
 /** The price alone, without what it is made of: `$1.866.000`, or `from $1.866.000` of a project. */

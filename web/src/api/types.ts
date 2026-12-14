@@ -1,5 +1,6 @@
 // The seam between the app and its backend. Components reach it through useApi(); the real
 // implementation is supabaseApi.ts. Methods are added in the milestone that first needs them.
+import type { Operation } from '@/data/schema';
 
 export type Session = { userId: string; email: string };
 
@@ -47,6 +48,11 @@ export class ApiError extends Error {
   }
 }
 
+/** What to tell the user about anything that was thrown (`en.errors` has a text per code). */
+export function errorCodeOf(error: unknown): ApiErrorCode {
+  return error instanceof ApiError ? error.code : 'unknown';
+}
+
 export interface Api {
   getSession(): Promise<Session | null>;
   signIn(email: string, password: string): Promise<void>;
@@ -56,9 +62,13 @@ export interface Api {
   fetchRates(): Promise<unknown>;
   /** The area the pipeline searched in its last run, or null before the first recorded run. */
   fetchSearchArea(): Promise<unknown>;
-  fetchActiveListingsPage: FetchPage;
-  /** Listings by id, listed or not any more: the ones the user marked that are no longer active. */
-  fetchListingsByIds(ids: string[]): Promise<unknown[]>;
+  /** The active listings of one operation: the rents, or the sales. */
+  fetchActiveListingsPage(operation: Operation, ...page: Parameters<FetchPage>): Promise<Page>;
+  /**
+   * Listings by id, listed or not any more: the ones the user marked that are no longer active.
+   * Only those of `operation`; null gives them all, whatever they are offered for.
+   */
+  fetchListingsByIds(ids: string[], operation: Operation | null): Promise<unknown[]>;
   /**
    * What the pipeline read on a listing's own page (the ids of its pictures and its
    * specifications), or null for a listing that has no such row.

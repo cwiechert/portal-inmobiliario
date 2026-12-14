@@ -1,7 +1,7 @@
 # portal-inmobiliario
 
-Rental listings from Portal Inmobiliario (north-east Santiago), scraped into Supabase,
-plus a private web app to explore them on a map.
+Homes for rent and for sale from Portal Inmobiliario (north-east Santiago), scraped into
+Supabase, plus a private web app to explore them on a map.
 
 ## Layout
 
