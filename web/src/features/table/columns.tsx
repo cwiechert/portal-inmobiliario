@@ -7,6 +7,7 @@ import {
   rowSortingFeature,
   tableFeatures,
 } from '@tanstack/react-table';
+import { KindTags, NotSeenTag } from '@/components/KindTags';
 import { isNew, listedLine, notSeenLine } from '@/components/listingText';
 import { PriceText } from '@/components/PriceText';
 import { Badge } from '@/components/ui/badge';
@@ -129,16 +130,23 @@ export function MarksCell({ id, tabStop }: { id: string; tabStop: boolean }) {
 
 /**
  * The portal's title, cut where the column ends, and after it the tags the other columns do
- * not already say: New and Outlier (Furnished has a column of its own), or that the portal no
- * longer lists it.
+ * not already say: House, Project, New and Outlier (Furnished has a column of its own), or that
+ * the portal no longer lists it. The column is narrow in a window of 1280 px, where it starts
+ * to show: New, which the Listed column says too, waits for one of 1360 px. What still does
+ * not fit is cut: a tag never makes the table wider than its box.
  */
 function TitleCell({ listing }: { listing: ListingRow }) {
   const notSeen = notSeenLine(listing, 'short');
   return (
-    <span className="flex items-center gap-1.5">
+    <span className="flex items-center gap-1.5 overflow-hidden">
       <span className="truncate text-foreground-soft">{listing.title ?? listing.id}</span>
-      {notSeen !== null && <Badge variant="outline">{notSeen}</Badge>}
-      {notSeen === null && isNew(listing) && <Badge variant="fresh">{en.listing.isNew}</Badge>}
+      {notSeen !== null && <NotSeenTag text={notSeen} />}
+      <KindTags listing={listing} />
+      {notSeen === null && isNew(listing) && (
+        <Badge variant="fresh" className="max-[1360px]:hidden">
+          {en.listing.isNew}
+        </Badge>
+      )}
       {isOutlier(listing) && <Badge variant="outline">{en.quality.badge}</Badge>}
     </span>
   );

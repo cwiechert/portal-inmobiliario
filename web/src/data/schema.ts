@@ -6,10 +6,19 @@ import { z } from 'zod';
 export const CurrencySchema = z.enum(['CLF', 'CLP', 'USD']);
 export type Currency = z.infer<typeof CurrencySchema>;
 
+export const OperationSchema = z.enum(['rent', 'sale']);
+export const PropertyTypeSchema = z.enum(['apartment', 'house']);
+
 export const ListedDateSourceSchema = z.enum(['published', 'first_seen', 'unknown']);
 
 export const ListingRowSchema = z.object({
   id: z.string(),
+  // The kind of the listing.
+  operation: OperationSchema,
+  property_type: PropertyTypeSchema,
+  // True when its card gives ranges ("1 a 2 baños"): it stands for several homes, and its price
+  // is the one of the cheapest.
+  is_project: z.boolean(),
   title: z.string().nullable(),
   url: z.string().nullable(),
   lat: z.number(),

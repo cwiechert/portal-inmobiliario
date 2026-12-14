@@ -9,6 +9,9 @@ export function listing(
 ): ListingRow {
   return {
     id,
+    operation: 'rent',
+    property_type: 'apartment',
+    is_project: false,
     title: id,
     url: null,
     lat,

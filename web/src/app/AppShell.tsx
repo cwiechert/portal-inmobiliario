@@ -320,9 +320,9 @@ function Listings() {
   );
 }
 
-function priceLabel(lowestPriceClp: number, count: number): string {
-  const price = formatCompactPrice(lowestPriceClp, 'clp');
-  return count > 1 ? en.map.from(price) : price;
+function priceLabel(priceClp: number, isLowest: boolean): string {
+  const price = formatCompactPrice(priceClp, 'clp');
+  return isLowest ? en.map.from(price) : price;
 }
 
 function ListingsView(props: {

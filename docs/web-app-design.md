@@ -514,8 +514,9 @@
 >       price is the published rent itself. The app cannot tell a page that states no fee
 >       from one that states junk, so it says only that the price is the rent. The detail
 >       panel says it in full under the price: "Rent $1.866.000 + common expenses $166.000",
->       or "No common expenses stated: the price is the rent alone.", then the "Published at"
->       line as before. The Price and the Price per m² filters carry a note saying what they
+>       or "No common expenses added: the price is the rent alone." (it said "stated" until
+>       milestone 13.3), then the "Published at" line as before. The Price and the Price per
+>       m² filters carry a note saying what they
 >       measure.
 >     - **The row keeps three lines** (81 px, which the specs check): the price with its
 >       parts and nothing else; the facts with the price per m² at the right edge, still one
@@ -640,7 +641,8 @@
 >       do in the popup of the map and on the card of a tapped marker, and the buttons are
 >       in the panel the row opens. A note shows as its sign in every row. The column of the
 >       table has no header in sight ("My marks" for a screen reader), and with it the table
->       scrolls sideways inside its box below about 1130 px (1070 in amendment 20). A button
+>       scrolls sideways inside its box below about 1130 px (1070 in amendment 20; 1170 on a
+>       page with a project, whose price has `from` before it, since milestone 13.3). A button
 >       that is not in sight cannot be pressed, and its place is the row's. The click of a
 >       pointer is a button's only when the pointer went down on that button (`pressedOn` in
 >       `MarkButtons.tsx`): a finger on a screen that has a mouse too makes the row `:hover`

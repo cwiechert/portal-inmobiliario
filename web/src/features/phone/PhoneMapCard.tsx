@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { CoverImage } from '@/components/CoverImage';
+import { KindTags } from '@/components/KindTags';
 import { factsLine } from '@/components/listingText';
 import { MarkerDot } from '@/components/MarkerDot';
 import { PriceText } from '@/components/PriceText';
@@ -100,7 +101,8 @@ function One({ listing }: { listing: ListingRow }) {
         </span>
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <MarkSigns id={listing.id} />
-          <span className="truncate">{listing.title ?? listing.id}</span>
+          <span className="min-w-0 flex-1 truncate">{listing.title ?? listing.id}</span>
+          <KindTags listing={listing} />
         </span>
       </span>
     </>

@@ -18,11 +18,11 @@ import { type Api, ApiError, PICTURE_ID_PATTERN, type Session } from './types';
 /** The view of every kind of listing (migration 010). */
 const LISTINGS_VIEW = 'all_listings_v';
 /**
- * The kind of listing this version of the app shows. Every request for listings names it, the
- * one by id too: the database will hold houses and sales before a version of the app can show
- * them, and this one must stay right if it is ever put back in production by then.
+ * What this version of the app shows: the rents, apartments and houses. Every request for
+ * listings says so, the one by id too: the database holds sales before a version of the app can
+ * show them, and this one must stay right if it is ever put back in production by then.
  */
-const SHOWN_KIND = { operation: 'rent', property_type: 'apartment' } as const;
+const SHOWN_OPERATION = 'rent';
 /** Ids travel in the address of the request: few enough per request to keep it short. */
 const IDS_CHUNK = 200;
 
@@ -126,8 +126,7 @@ export const supabaseApi: Api = {
     let query = supabase
       .from(LISTINGS_VIEW)
       .select(LISTING_COLUMNS, afterId === null ? { count: 'exact' } : undefined)
-      .eq('operation', SHOWN_KIND.operation)
-      .eq('property_type', SHOWN_KIND.property_type)
+      .eq('operation', SHOWN_OPERATION)
       .is('delisted_at', null);
     if (afterId !== null) {
       query = query.gt('id', afterId);
@@ -149,8 +148,7 @@ export const supabaseApi: Api = {
         const { data, error, status } = await supabase
           .from(LISTINGS_VIEW)
           .select(LISTING_COLUMNS)
-          .eq('operation', SHOWN_KIND.operation)
-          .eq('property_type', SHOWN_KIND.property_type)
+          .eq('operation', SHOWN_OPERATION)
           .in('id', chunk);
         if (error) {
           throw fromDataError(error, status);

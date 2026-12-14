@@ -70,6 +70,7 @@ export function filterChips(filters: Filters): Chip[] {
   const { chips } = en.filters;
   const labels: Record<FilterGroup, () => string> = {
     q: () => chips.text(filters.q.trim()),
+    type: () => chips.type(en.filters.types[filters.type ?? 'apartment']),
     price: () => rangeChip('price', filters.pmin, filters.pmax),
     beds: () => chips.beds(bedsText(filters.beds)),
     baths: () => chips.baths(formatInteger(filters.baths ?? 0)),

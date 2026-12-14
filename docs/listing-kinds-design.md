@@ -58,6 +58,15 @@ recorded (2.9); and `test_fetch_data.py` holds what the command does when a kind
 The first real run (step 4, the same day) changed one more: the daily run reads the last pages
 of a first load too (2.6).
 
+Building 13.3 (2026-12-13 and 14) and the independent check of bundle B changed these details,
+all in 5.3 unless another place is named. A house has `Built area` and `Land` in the place of
+the two areas of an apartment. The tags are also in the title cell of the table. The label
+under a project's marker has its `from` too. A fee that a page states and the price does not
+count stays among the specifications, and the panel says "No common expenses added": of the
+354 houses read, 222 state a fee that does not count (203 of them zero), and the panel said they
+state none (risk 12 has the figures). The owner being abroad, the first loads run from a
+relative's Mac in Chile (section 4).
+
 ## 0. What is fixed, the words, the measurements
 
 Fixed by the owner: four kinds (rent and sale × apartment and house) with the rectangle and the
@@ -1184,7 +1193,8 @@ and `verify_db.py --write-checks` passed, V9 included.
 ### Milestone 13.3
 
 **Step 7. Houses for rent, from the PC** (database; commands in section 4): 350 listings and
-their pages, about 25 minutes.
+their pages, about 25 minutes. Done on 2026-12-13 from a Mac in Chile (section 4): 354
+listings, 354 pages read, none failed.
 - After it: the job syncs two kinds from the next morning (about 7 search pages more) and reads
   the pages of new houses inside the cap. The app (A) asks for apartments: no house on screen.
 - Undo, at any time: `scripts/export_user_state.py` first, then `delete from property_data
@@ -1202,7 +1212,8 @@ tag, `fees unread` (5.3). It asks `operation = 'rent'`.
 
 ### Milestone 13.4
 
-**Step 9. Sales: the first searches, from the PC** (database): 15,502 listings.
+**Step 9. Sales: the first searches, from the PC** (database): 15,502 listings. Houses: done
+on 2026-12-13 from the Mac (section 4), 4,752 listings, their pages read in the same sitting.
 - After it: the job syncs four kinds from the next morning: 225 to 250 search pages, the pages
   of new listings up to 100 with rents first, never a first-day row; 17 to 25 minutes. The app
   (B) asks for rents: no sale on screen.
@@ -1263,6 +1274,16 @@ deletion of step 15 is asked on its own. If decision 10 ends in the start from o
 GitHub, that adds a migration, a token and a push, approved on their own (2.12).
 
 ## 4. The first load, from the owner's PC
+
+From 2026-12-13 the owner is abroad, and the loads run from a relative's Mac in Chile instead:
+one file with the project's own modules inside it, run with `uv` (which brings its Python), one
+word per kind (`casas-arriendo`, `casas-venta`, `deptos-venta`). It does the two searches and
+the pages of the tables below in one command, at most 6,000 pages a day, and the same command
+goes on after a stop, since what is done is in the database. The file holds the database's
+address: it is not in this repository, it is deleted when the loads end, and the password is
+changed then. It carries the code of `d5e3fd9` and must not run after milestone 13.6, whose
+tables it does not know. What follows holds for the PC, and for the Mac wherever it speaks of
+the portal.
 
 Before it: step 6 is done. No prefix and no setting is needed for the direct route (2.2), and
 the PC may be in any time zone (`clock.py`).
@@ -1333,7 +1354,8 @@ in 78 minutes went through once without a block, and more than that in a day was
 and no request for a gallery; price, rooms and area from the card; listing date unknown (no
 days on market, never matched by the days filter, last in the date order, as the first-day
 rows of today); a rent says `fees unread` where a read one says `rent only`; a house's land
-is `—`; no specifications. Nothing of a sale's price is missing. Sales are on no screen before
+is the card's total area where the card gave one, else `—`; no specifications. Nothing
+of a sale's price is missing. Sales are on no screen before
 step 12 and the pages of the houses are read in the sitting of their search, so in practice
 only a day's listings above the cap and the failed pages are ever seen like this.
 
@@ -1503,8 +1525,12 @@ and Table one, `en.ts:34`; a click on the chosen one reports `''` and is ignored
 estimate from the widths of today's band): `phone.spec.ts` checks that the band keeps its
 height.
 
-**Type filter (B).** A `Choice` named Type: Any, Apartment, House. A house carries the tag
-`House` (`Badge variant="outline"`) in the row, the popup, the phone's card and the panel.
+**Type filter (B).** A `Choice` named Type: Any, Apartment, House (`?type=`). A house carries
+the tag `House` (`Badge variant="outline"`) in the row, the popup, the phone's card, the panel
+and the title cell of the table. That cell shows from 1280 px, as its other tags do (amendment
+20): in a narrower window no row of the table says the type, and the filter and the open
+listing do. New leaves the cell below 1360 px, where two tags do not fit and the Listed column
+says it already.
 
 **Pictures (A).** `Api.pictureUrl(id, size)` is the only place that builds an address: the real
 `Api` returns `https://http2.mlstatic.com/D_NQ_NP_<id>-V.webp` for `small` (rows, popup, card)
@@ -1564,11 +1590,15 @@ longest price (`$4.561.419.500 UF 111.650,00`, about 210 px) must fit the 228 px
 checked in the specs of C.
 
 **Fees not read (B).** A rent with no fee whose page was not read (`page_read_at` is null)
-says `fees unread` in the small type, where one that was read says `rent only`.
+says `fees unread` in the small type, where one that was read says `rent only`. The panel says
+it in full: "Common expenses not read: the price is the rent alone." (`noFeeRead`), or "No
+common expenses added: ..." (`noFeeAdded`), which is also true of a page that states a fee
+the view does not count.
 
-**A house (B).** In `Facts`, a row `Land`: the text of the page's "Superficie total" as stated
-("425 m²"), else the card's total area, else `—`. Its `Area` is the built one, and its price
-per m² is on that or absent. The land is text and nothing is computed from it: what a seller
+**A house (B).** In `Facts`, `Built area` and `Land` in the place of `Useful area` and `Total
+area`. `Land` is the text of the page's "Superficie total" as stated ("425 m²"), else the
+card's total area, else `—`. `Built area` is `area_m2`, and the price per m² is on that or
+absent. The land is text and nothing is computed from it: what a seller
 states there is not always a land (one page read states a total of 255 m² and a built area of
 580 m²).
 
@@ -1576,13 +1606,15 @@ states there is not always a land (one page read states a total of 255 m² and a
 the note of an open listing whose page was read (they come after the rest, some 1,400 px for 44
 of them: above the note they would push it off the screen while it is being typed), the page's
 pairs as a plain two-column list, as stated (in Spanish, like the titles), without "Gastos
-comunes", which is shown above already. They are drawn as text (React's own escaping, never
+comunes" when that fee is in the price shown above (B; a fee that does not count stays in the
+list, the only place that says it). They are drawn as text (React's own escaping, never
 as HTML): a page's names and texts are written by whoever published it. They are what the 11.6
 hours of the load bring besides
 the pictures: parking, storage room, floor, orientation.
 
 **A project (B).** `is_project` says that the card gives ranges ("1 a 2 baños"): the tag
-`Project`, `from` before its price, and no price-change figure (its price is the lowest of
+`Project`, `from` before its price (in the label under its marker too), and no price-change
+figure (its price is the lowest of
 its units, so a change is not one home's; milestone 16's price history leaves projects out
 for the same reason). Every such card is a project; not every project has one. Of four
 project pages read, two belong to cards with single figures: those show as any listing, with
@@ -1612,8 +1644,10 @@ are. `mode.ts` is small. It gives, per mode: the steps of the two price ranges
 (`filters.ts:85, :87`); the outlier limits (`quality.ts:28-30`) with their reasons
 (`en.ts:267-269`); and the words, `priceTitle`, `priceNote` and `ppm2Note` (`en.ts:103, :105,
 :117`) and `perMonth` (`:299`). What a price is made of follows the row and not the mode:
-`displayPrice` and `PriceText` read the row's `operation`, so a sale never says `rent only`
-(`PriceText.tsx:26`) nor `noFeeStated` (`DetailPanel.tsx:163`). Display strings stay in
+`displayPrice` and `PriceText` read the row's `operation`, so a sale never says `rent only` or
+`fees unread` (`madeOf` in `PriceText.tsx`) nor `noFeeAdded` or `noFeeRead` (`DetailPanel.tsx`):
+`feeUnread` of `displayPrice`, which B gives for any unread row without a fee, has to be false
+for a sale. Display strings stay in
 `lib/format.ts`. The app's name is `Properties` (decision 8): one name in `index.html:8`,
 `en.ts:21, 22, 205-206` and `user-state.spec.ts:402`.
 
@@ -1634,10 +1668,12 @@ request) and `MARKS_CSV_HEADER` gets `operation` and `property_type`.
 - B: a seed of its own turns some existing rent rows into houses (no row added, so 1,180 at
   1,132 stays) and marks a few as projects; "not read" is drawn only among those houses. The
   whole suite runs right after that commit and before any other change, because a spec may name
-  a row by position or title.
+  a row by position or title. As built: 116 active houses, each alone at its location, 4 of
+  them not read, and 10 projects, all apartments; the houses lost the total area of their
+  card, and MOCK000560 also got the price and the area of the largest house.
 - C: `generateSales()`, about 600 rows with ids `SALE000001…`, a seed and coordinates of their
-  own, some unread. The rent rows are not touched. `generate.test.ts` pins one house and one
-  sale next to its two rents. `__test.failNextListings()` makes the next reading of the
+  own, some unread. The rent rows are not touched. `generate.test.ts` pins one sale next to its
+  four rents (two apartments, two houses). `__test.failNextListings()` makes the next reading of the
   listings fail, and the one more try a failed reading gets (`queryClient.ts:10-11`), as
   `failNextRead()` does for the marks: the specs of a failed load need it.
 
@@ -1790,7 +1826,7 @@ Vercel serves the bundle only; no picture passes through it.
 | 9 | The proxy's bill | The dashboard after the first four-kind morning: under 35 MB that day | Decision 2 |
 | 10 | More new sales a day than the cap reads | Step 11: new and ended per kind over a week | The PC reads what waits; decision 2 |
 | 11 | Many sales at one coordinate (a project sold unit by unit) outgrow the popup's list (18 today) | Step 11: the largest count per coordinate | The popup shows its first ones and "and N more"; the building's panel lists all |
-| 12 | The 2% floor of the fee band leaves out real fees of houses (one read: $50,000, 1.7% of the median house rent) | The reader's line for houses at step 7 | A migration with a lower floor for houses, by decision |
+| 12 | The 2% floor of the fee band leaves out real fees of houses (one read: $50,000, 1.7% of the median house rent) | The reader's line for houses at step 7. Read on 2026-12-13: of 354 houses 29 have a fee that counts; 201 state "0 CLP" and 2 "0 UF"; 13 state $10,000 to $78,000, under 2% of their rent; 6 state $1 to $100; 103 state none | The app now shows such a fee among the specifications (5.3). A migration with a lower floor for houses, by decision: 13 prices would grow by less than 2% |
 | 13 | Projects: a price "from", ranges, no date on their page | Step 11: their share per kind | They are tagged; a filter for them is a later decision |
 | 14 | A new mock row or field moves a listing a spec names | The whole suite right after each seed commit | The seed changes, not the spec |
 | 15 | The database fills with ended sales | Step 11 and a month of figures | Decision 7 |

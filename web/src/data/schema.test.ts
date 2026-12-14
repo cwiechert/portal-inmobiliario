@@ -12,6 +12,9 @@ import {
 // numbers, timestamps as naive ISO strings, dates as YYYY-MM-DD.
 const row = {
   id: 'MLC1525161537',
+  operation: 'rent',
+  property_type: 'apartment',
+  is_project: false,
   title: 'Departamento en arriendo',
   url: 'https://portalinmobiliario.com/MLC-1525161537',
   lat: -33.4172,

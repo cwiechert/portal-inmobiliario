@@ -1,27 +1,7 @@
-import {
-  collectErrors,
-  expect,
-  type Page,
-  query,
-  rowIds,
-  rows,
-  signIn,
-  test,
-  whenIdle,
-} from './helpers.ts';
+import { collectErrors, expect, query, rowIds, rows, signIn, test, whenIdle } from './helpers.ts';
 
 // Mock mode: 1,200 synthetic listings, 20 of them delisted and 3 outliers hidden until asked for.
 const ACTIVE = '1.177 of 1.180 active listings';
-
-/**
- * The browser storage entries that hold signed cover URLs: the app saved them while it showed
- * the stored covers, and saves none now that the pictures come from the portal.
- */
-function savedCoverUrls(page: Page) {
-  return page.evaluate(() =>
-    Object.keys(localStorage).filter((key) => key.startsWith('pi:cover-urls:')),
-  );
-}
 
 test('a wrong password shows an error and stays on the login page', async ({ page }) => {
   const errors = collectErrors(page);
@@ -58,24 +38,6 @@ test('login keeps the URL, survives a reload, and logout ends the session', asyn
   await page.reload();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   expect(errors).toEqual([]);
-});
-
-// For one release only: it goes with `removeSavedCoverUrls` (src/lib/storage.ts).
-test('the signed cover URLs an earlier version saved go when the app starts', async ({ page }) => {
-  // Put there before any script of the page runs, as the version before left them.
-  await page.addInitScript(() => {
-    localStorage.setItem('pi:cover-urls:v1:mock:00000000-0000-4000-8000-000000000001', '{}');
-  });
-  await page.goto('/');
-
-  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
-  expect(await savedCoverUrls(page)).toEqual([]);
-
-  // Nor does the app save any once the listings show, with their pictures.
-  await signIn(page);
-  await whenIdle(page);
-  await expect(rows(page).first().locator('img')).toBeVisible();
-  expect(await savedCoverUrls(page)).toEqual([]);
 });
 
 test('opening a listing adds one history entry, and Back or Close removes it', async ({ page }) => {

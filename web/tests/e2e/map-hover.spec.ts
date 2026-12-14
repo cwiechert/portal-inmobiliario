@@ -70,6 +70,25 @@ test('hovering a marker shows the listing and marks its row; leaving the map rem
   expect(errors).toEqual([]);
 });
 
+test('the window of a house and of a project say what they are', async ({ page }) => {
+  await openApp(page);
+  const popup = page.locator('.listing-popup');
+
+  await jumpTo(page, [-70.56399, -33.407817], 17); // MOCK000297
+  const house = await markerPoint(page, '-33.407817,-70.563990');
+  await page.mouse.move(house.x, house.y);
+  await expect(popup).toContainText('$2.616.000');
+  await expect(popup.getByText('House', { exact: true })).toBeVisible();
+
+  await page.mouse.move(house.x + 150, house.y + 150);
+  await expect(popup).toHaveCount(0);
+  await jumpTo(page, [-70.514727, -33.357569], 17); // MOCK000213
+  const project = await markerPoint(page, '-33.357569,-70.514727');
+  await page.mouse.move(project.x, project.y);
+  await expect(popup).toContainText('from $1.676.000');
+  await expect(popup.getByText('Project', { exact: true })).toBeVisible();
+});
+
 test('hovering a building lists its cheapest listings', async ({ page }) => {
   await openApp(page, PAGE_OF_BUILDING);
   await jumpTo(page, BUILDING, 17);
@@ -83,6 +102,8 @@ test('hovering a building lists its cheapest listings', async ({ page }) => {
   await expect(popup).toContainText('$730.000 to $2.935.645');
   await expect(popup.getByRole('listitem').first()).toContainText('$730.000');
   await expect(popup.getByRole('listitem').nth(1)).toContainText('$877.414');
+  // The third is a project: its price is the lowest of its homes.
+  await expect(popup.getByRole('listitem').nth(2)).toContainText('from $1.117.000');
   await expect(popup.getByRole('listitem')).toHaveCount(5);
   await expect(popup).toContainText('+13 more');
   // Every row of the building that is on this page is marked.

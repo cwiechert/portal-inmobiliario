@@ -2,10 +2,12 @@ import {
   collectErrors,
   expect,
   openApp,
+  type Page,
   pictureId,
   rowIds,
   rows,
   sidePanel,
+  type TestWindow,
   test,
   whenIdle,
 } from './helpers.ts';
@@ -101,7 +103,7 @@ test('a row and its panel show the rent plus the common expenses, or say there a
   await row('MOCK000348').click();
   await expect(page).toHaveURL(/\?id=MOCK000348$/);
   await expect(panel).toContainText('$3.470.000 per month');
-  await expect(panel).toContainText('No common expenses stated: the price is the rent alone.');
+  await expect(panel).toContainText('No common expenses added: the price is the rent alone.');
   await expect(panel).not.toContainText('+ common expenses');
   await expect(facts).toContainText('$22.680/m\u00b2');
   await page.keyboard.press('Escape');
@@ -109,8 +111,124 @@ test('a row and its panel show the rent plus the common expenses, or say there a
   // A rent in UF without common expenses: both lines, one after the other.
   await row('MOCK000017').click();
   await expect(page).toHaveURL(/\?id=MOCK000017$/);
-  await expect(panel).toContainText('No common expenses stated: the price is the rent alone.');
+  await expect(panel).toContainText('No common expenses added: the price is the rent alone.');
   await expect(panel).toContainText('Published at UF 37,00 \u00b7 UF of 04-12-2026: $41.467,45');
+});
+
+/** The open listing. The list it covers stays in the page, with tags and prices of its own. */
+const details = (page: Page) => page.getByRole('region', { name: 'Listing details' });
+
+test('a house says so, and opens with its built area and the land its page states', async ({
+  page,
+}) => {
+  await openApp(page, '/?type=house');
+  const row = sidePanel(page).locator('[data-row="MOCK000297"]');
+  const facts = details(page).locator('dl').first();
+  // The value next to a name of the facts.
+  const fact = (name: string) =>
+    facts.locator('div', { has: page.getByText(name, { exact: true }) }).locator('dd');
+  await expect(row.getByText('House', { exact: true })).toBeVisible();
+  await expect(row).toContainText('3 bd \u00b7 3 ba \u00b7 110 m\u00b2');
+
+  await row.click();
+  await expect(page).toHaveURL(/id=MOCK000297$/);
+  await expect(details(page).getByText('House', { exact: true })).toBeVisible();
+  await expect(fact('Built area')).toHaveText('110 m\u00b2');
+  await expect(fact('Land')).toHaveText('196 m\u00b2');
+  // On the built area, not on the land: $2.616.000 over 110 square metres.
+  await expect(fact('Price per m\u00b2')).toHaveText('$23.782/m\u00b2');
+  await expect(facts).not.toContainText('Total area');
+
+  // One whose page states no land, and whose card gave none.
+  await page.goto('/?id=MOCK000080');
+  await whenIdle(page);
+  await expect(fact('Built area')).toHaveText('61 m\u00b2');
+  await expect(fact('Land')).toHaveText('\u2014');
+
+  // One whose card gave its land and no built area: there is no price per square metre, since
+  // the land is no area to live in. Its page, once read, has the last word on the land.
+  await page.goto('/?id=MOCK000357');
+  await whenIdle(page);
+  await expect(fact('Built area')).toHaveText('\u2014');
+  await expect(fact('Land')).toHaveText('177 m\u00b2');
+  await expect(fact('Price per m\u00b2')).toHaveText('\u2014');
+
+  // Until that page answers, or when it fails, the land is the one of the card.
+  await page.goto('/?q=MOCK000357');
+  await whenIdle(page);
+  await page.evaluate(() => (window as unknown as TestWindow).__test.failNextPage());
+  await rows(page).first().click();
+  await expect(details(page)).toContainText('The rest of this listing could not be loaded.');
+  await expect(fact('Land')).toHaveText('128 m\u00b2');
+
+  // An apartment keeps its two areas.
+  await page.goto('/?id=MOCK000118');
+  await whenIdle(page);
+  await expect(fact('Useful area')).toHaveText('64 m\u00b2');
+  await expect(fact('Total area')).toHaveText('72 m\u00b2');
+  await expect(facts).not.toContainText('Land');
+});
+
+test('common expenses that are stated but not in the price stay among the specifications', async ({
+  page,
+}) => {
+  // A house of $1.410.000 whose page states $15.000: about 1% of the rent, too little to count.
+  await openApp(page, '/?id=MOCK000160');
+  const specs = details(page).locator('dl').nth(1);
+  await expect(details(page)).toContainText('$1.410.000 per month');
+  await expect(details(page)).toContainText(
+    'No common expenses added: the price is the rent alone.',
+  );
+  await expect(
+    specs.locator('div', { has: page.getByText('Gastos comunes', { exact: true }) }).locator('dd'),
+  ).toHaveText('15.000 CLP');
+});
+
+/** Windows draws a scrollbar of 15 px that this browser does not: the rows give it up here. */
+const withScrollbarRoom = (page: Page) =>
+  page.addStyleTag({ content: '[data-rows] { padding-right: 15px; }' });
+
+test('a listing whose page was not read says that its common expenses are not known', async ({
+  page,
+}) => {
+  await openApp(page, '/?sort=total_clp.desc');
+  const row = sidePanel(page).locator('[data-row="MOCK000560"]');
+  await expect(row).toContainText('$5.307.834 UF 128,00 \u00b7 fees unread');
+
+  // The longest line of a listing that was not read. Next to a scrollbar it has 228 px.
+  await withScrollbarRoom(page);
+  const room = await row.evaluate((element) => {
+    const line = element.querySelector('.text-md') as HTMLElement;
+    const { paddingRight } = getComputedStyle(line);
+    return line.clientWidth - Number.parseFloat(paddingRight);
+  });
+  expect(room).toBe(228);
+  const heights = await rows(page).evaluateAll((items) =>
+    items.map((item) => Math.round(item.getBoundingClientRect().height)),
+  );
+  expect(new Set(heights)).toEqual(new Set([81]));
+
+  await row.click();
+  await expect(details(page)).toContainText(
+    'Common expenses not read: the price is the rent alone.',
+  );
+  await expect(details(page)).toContainText('Published at UF 128,00');
+  await expect(details(page)).not.toContainText('No common expenses added');
+});
+
+test('a project says so, and that its price is the lowest of its homes', async ({ page }) => {
+  await openApp(page, '/?p=2');
+  const row = sidePanel(page).locator('[data-row="MOCK000213"]');
+  await expect(row).toContainText('from $1.676.000 $1.430.000 + $246.000');
+  await expect(row.getByText('Project', { exact: true })).toBeVisible();
+  // The longest lines of all are those of the projects, and they too fit next to a scrollbar.
+  await withScrollbarRoom(page);
+  expect(Math.round((await row.boundingBox())?.height ?? 0)).toBe(81);
+
+  await row.click();
+  await expect(details(page)).toContainText('from $1.676.000 per month');
+  await expect(details(page).getByText('Project', { exact: true })).toBeVisible();
+  await expect(details(page).locator('dl').first()).toContainText('Useful area');
 });
 
 test('a page past the end shows the last page', async ({ page }) => {

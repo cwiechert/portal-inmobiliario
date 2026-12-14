@@ -17,6 +17,7 @@ import {
   rangeChange,
   rangeDomains,
   rangeValues,
+  TYPES,
 } from '@/domain/filters';
 import { type Marks, MINE } from '@/domain/marks';
 import { en } from '@/i18n/en';
@@ -98,6 +99,16 @@ export function FilterBar({ rows, marks, total, shown }: Props) {
             className="h-7 w-48 pr-1.5 pl-7"
           />
         </div>
+
+        <Choice
+          label={en.filters.type}
+          placeholder={en.filters.type}
+          value={filters.type}
+          options={TYPES.map((value) => ({ value, label: en.filters.types[value] }))}
+          onChange={(value) =>
+            setFilters({ type: TYPES.find((option) => option === value) ?? null })
+          }
+        />
 
         {range('price', en.filters.price, en.filters.priceNote)}
 

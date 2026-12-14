@@ -18,6 +18,8 @@ const BUILDING_OF_18: [number, number] = [-70.614559, -33.425876];
 const BUILDING_KEY = '-33.425876,-70.614559';
 const SINGLE: [number, number] = [-70.564239, -33.404826];
 const SINGLE_KEY = '-33.404826,-70.564239'; // MOCK000061
+const PROJECT: [number, number] = [-70.514727, -33.357569];
+const PROJECT_KEY = '-33.357569,-70.514727'; // MOCK000213
 
 /** Page coordinates of a point of the map. */
 async function screenPoint(page: Parameters<typeof whenIdle>[0], lngLat: [number, number]) {
@@ -157,6 +159,9 @@ test('clusters and markers are drawn with their labels', async ({ page }) => {
   expect(await priceUnder(page, BUILDING_KEY)).toBe('from $730.000');
   await jumpTo(page, SINGLE, 17);
   expect(await priceUnder(page, SINGLE_KEY)).toBe('$1,1M');
+  // A project that stands alone: there are dearer homes in it, as in a building.
+  await jumpTo(page, PROJECT, 17);
+  expect(await priceUnder(page, PROJECT_KEY)).toBe('from $1,7M');
   expect(errors).toEqual([]);
 });
 

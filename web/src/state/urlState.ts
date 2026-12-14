@@ -14,7 +14,7 @@ import {
   useQueryStates,
 } from 'nuqs';
 import { useMemo } from 'react';
-import { BATHS, BEDS, type Filters, FURNISHED, NO_FILTERS } from '@/domain/filters';
+import { BATHS, BEDS, type Filters, FURNISHED, NO_FILTERS, TYPES } from '@/domain/filters';
 import { MINE } from '@/domain/marks';
 import { DEFAULT_SORT, SORT_KEYS, type SortKey } from '@/domain/sort';
 import { decodeZone, encodeZone, sameZone } from '@/domain/zone';
@@ -39,6 +39,7 @@ const parseAsZone = createParser({ parse: decodeZone, serialize: encodeZone, eq:
 /** The filters of the bar (design 4.8); `domain/filters.ts` says what each one means. */
 const filterParsers = {
   q: parseAsString.withDefault(NO_FILTERS.q),
+  type: parseAsStringLiteral(TYPES),
   pmin: parseAsAmount,
   pmax: parseAsAmount,
   beds: parseAsArrayOf(parseAsNumberLiteral(BEDS)).withDefault([]),
@@ -164,14 +165,31 @@ export function useUrlState() {
 
   // The filters as one object that stays the same while none of them changes (opening a listing
   // must not filter two thousand rows again). nuqs keeps the arrays it parsed or was given.
-  const { q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, dmin, dmax } = state;
-  const { mine, outl, zone } = state;
+  const { q, type, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax } = state;
+  const { furn, dmin, dmax, mine, outl, zone } = state;
   const filters: Filters = useMemo(
     () => ({
-      ...{ q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, dmin, dmax },
-      ...{ mine, outl, zone },
+      ...{ q, type, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax },
+      ...{ furn, dmin, dmax, mine, outl, zone },
     }),
-    [q, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax, furn, dmin, dmax, mine, outl, zone],
+    [
+      q,
+      type,
+      pmin,
+      pmax,
+      beds,
+      baths,
+      amin,
+      amax,
+      ppmin,
+      ppmax,
+      furn,
+      dmin,
+      dmax,
+      mine,
+      outl,
+      zone,
+    ],
   );
 
   /**

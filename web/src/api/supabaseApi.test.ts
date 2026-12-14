@@ -74,16 +74,14 @@ beforeEach(() => {
 });
 
 /**
- * The kind of listing this version of the app shows: both filters are part of every request
- * for listings, so the app gets no house and no sale once the database holds them.
+ * What this version of the app shows: the filter is part of every request for listings, so the
+ * app gets no sale once the database holds them. Nothing tells the two types apart: it shows
+ * apartments and houses.
  */
-const SHOWN_KIND = [
-  ['eq', 'operation', 'rent'],
-  ['eq', 'property_type', 'apartment'],
-];
+const RENTS = ['eq', 'operation', 'rent'];
 
 describe('fetchActiveListingsPage', () => {
-  it('reads the first page of the listed rent apartments from all_listings_v, with the count', async () => {
+  it('reads the first page of the listed rents from all_listings_v, with the count', async () => {
     const row = { id: 'MLC1' };
     const calls = table({ data: [row], count: 1 });
 
@@ -94,7 +92,7 @@ describe('fetchActiveListingsPage', () => {
     expect(db.from.mock.calls).toEqual([['all_listings_v']]);
     expect(calls).toEqual([
       ['select', LISTING_COLUMNS, { count: 'exact' }],
-      ...SHOWN_KIND,
+      RENTS,
       ['is', 'delisted_at', null],
       ['order', 'id'],
       ['limit', 1_000],
@@ -112,7 +110,7 @@ describe('fetchActiveListingsPage', () => {
     // Without counting again.
     expect(calls).toEqual([
       ['select', LISTING_COLUMNS, undefined],
-      ...SHOWN_KIND,
+      RENTS,
       ['is', 'delisted_at', null],
       ['gt', 'id', 'MLC5'],
       ['order', 'id'],
@@ -138,12 +136,12 @@ describe('fetchListingsByIds', () => {
 
     const rows = await supabaseApi.fetchListingsByIds(ids);
     expect(db.from.mock.calls).toEqual(Array.from({ length: 3 }, () => ['all_listings_v']));
-    // Each request by its ids and by the kind, and by nothing else: a listing the portal
-    // dropped is what this request is for, and the id of a house or of a sale brings no row.
+    // Each request by its ids and as a rent, and by nothing else: a listing the portal
+    // dropped is what this request is for, and the id of a sale brings no row.
     expect(calls).toEqual(
       [ids.slice(0, 200), ids.slice(200, 400), ids.slice(400)].flatMap((chunk) => [
         ['select', LISTING_COLUMNS],
-        ...SHOWN_KIND,
+        RENTS,
         ['in', 'id', chunk],
       ]),
     );

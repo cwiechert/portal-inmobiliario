@@ -54,13 +54,14 @@ export function groupByLocation(listings: readonly ListingRow[]): LocationGroup[
 
 /**
  * The GeoJSON the map draws: one point per group. `labelFor` turns the lowest price of a group
- * (the rent plus the building fees, in pesos) and its size into the text under the marker.
+ * (the rent plus the building fees, in pesos) into the text under the marker; `isLowest` says
+ * that there are others above it: the group has several listings, or its one is a project.
  * `marks` tells which groups hold a favourite.
  */
 export function toLocationCollection(
   groups: readonly LocationGroup[],
   byId: ReadonlyMap<string, ListingRow>,
-  labelFor: (lowestPriceClp: number, count: number) => string,
+  labelFor: (priceClp: number, isLowest: boolean) => string,
   marks: Marks,
 ): LocationCollection {
   const features = groups.map((group): LocationFeature => {
@@ -73,7 +74,8 @@ export function toLocationCollection(
     }
     const prices = members.flatMap((row) => row.total_clp ?? []);
     if (prices.length > 0) {
-      properties.label = labelFor(Math.min(...prices), group.ids.length);
+      const isLowest = group.ids.length > 1 || members.some((row) => row.is_project);
+      properties.label = labelFor(Math.min(...prices), isLowest);
     }
     if (group.ids.some((id) => marks.get(id)?.status === 'favorite')) {
       properties.fav = true;

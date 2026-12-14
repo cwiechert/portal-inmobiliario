@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { KindTags } from '@/components/KindTags';
 import { isNew, notSeenLine } from '@/components/listingText';
 import { MarkerDot } from '@/components/MarkerDot';
 import { Badge } from '@/components/ui/badge';
@@ -11,7 +12,7 @@ import { type LocationGroup, locationKey } from '@/domain/locations';
 import { displayPrice } from '@/domain/price';
 import { qualityFlags } from '@/domain/quality';
 import { membersByPrice, neighboursOf } from '@/domain/selection';
-import { shownSpecs } from '@/domain/specs';
+import { shownSpecs, statedLand } from '@/domain/specs';
 import { MarkButtons } from '@/features/marks/MarkButtons';
 import { NoteEditor } from '@/features/marks/NoteEditor';
 import { en } from '@/i18n/en';
@@ -153,6 +154,7 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
 
         <div className="flex flex-col gap-1 tabular-nums">
           <p>
+            {price.lowest && <span className="text-muted-foreground">{`${en.listing.from} `}</span>}
             <span className="text-2xl font-semibold tracking-tight">
               {price.main ?? en.shell.missing}
             </span>{' '}
@@ -163,7 +165,9 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
             <p className="text-foreground-soft">
               {price.fee !== null
                 ? en.listing.rentPlusFee(price.rent, price.fee)
-                : en.listing.noFeeStated}
+                : price.feeUnread
+                  ? en.listing.noFeeRead
+                  : en.listing.noFeeAdded}
             </p>
           )}
           {price.original !== null && (
@@ -173,11 +177,14 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
             </p>
           )}
           {(notSeen !== null ||
+            listing.property_type === 'house' ||
+            listing.is_project ||
             isNew(listing) ||
             listing.furnished === true ||
             flags.length > 0) && (
             <p className="flex flex-wrap gap-1 pt-1">
               {notSeen !== null && <Badge variant="outline">{notSeen}</Badge>}
+              <KindTags listing={listing} />
               {notSeen === null && isNew(listing) && (
                 <Badge variant="fresh">{en.listing.isNew}</Badge>
               )}
@@ -262,7 +269,12 @@ function NewTabLink({ href, children }: { href: string; children: string }) {
   );
 }
 
+/**
+ * The figures of a listing. For a house the area is the built one, and its land is what its own
+ * page states, which comes a moment after the rest (`Gallery` asks for the same page).
+ */
 function Facts({ listing }: { listing: ListingRow }) {
+  const page = useListingPage(listing);
   const { facts, listedSource } = en.listing;
   const { missing } = en.shell;
   const area = (value: number | null) => (value === null ? missing : formatArea(value));
@@ -276,8 +288,19 @@ function Facts({ listing }: { listing: ListingRow }) {
     <dl className="flex flex-col border-y tabular-nums [&>div+div]:border-t">
       <Fact label={facts.bedrooms}>{count(listing.bedrooms)}</Fact>
       <Fact label={facts.bathrooms}>{count(listing.bathrooms)}</Fact>
-      <Fact label={facts.usefulArea}>{area(listing.useful_area_m2)}</Fact>
-      <Fact label={facts.totalArea}>{area(listing.total_area_m2)}</Fact>
+      {listing.property_type === 'house' ? (
+        <>
+          <Fact label={facts.builtArea}>{area(listing.area_m2)}</Fact>
+          <Fact label={facts.land}>
+            {statedLand(page.data?.specs ?? []) ?? area(listing.total_area_m2)}
+          </Fact>
+        </>
+      ) : (
+        <>
+          <Fact label={facts.usefulArea}>{area(listing.useful_area_m2)}</Fact>
+          <Fact label={facts.totalArea}>{area(listing.total_area_m2)}</Fact>
+        </>
+      )}
       <Fact label={facts.perM2}>
         {listing.total_clp_per_m2 === null ? missing : formatPerM2(listing.total_clp_per_m2)}
       </Fact>
@@ -313,7 +336,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
  */
 function Specs({ listing }: { listing: ListingRow }) {
   const page = useListingPage(listing);
-  const specs = shownSpecs(page.data?.specs ?? []);
+  const specs = shownSpecs(page.data?.specs ?? [], listing.common_expenses_clp !== null);
   if (specs.length === 0) {
     return null;
   }

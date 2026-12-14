@@ -118,6 +118,7 @@ describe('filters in the URL', () => {
   it('writes every filter and the order, and reads the same view back', () => {
     const view = {
       q: 'terraza ñuñoa',
+      type: 'house' as const,
       pmin: 1_000_000,
       pmax: 2_500_000,
       beds: [2, 3, 5] as (1 | 2 | 3 | 4 | 5)[],
@@ -175,6 +176,8 @@ describe('filters in the URL', () => {
 
   it('drops values a control does not offer', () => {
     expect(urlParsers.beds.parse('2,9,x,4')).toEqual([2, 4]);
+    expect(urlParsers.type.parse('house')).toBe('house');
+    expect(urlParsers.type.parse('office')).toBeNull();
     expect(urlParsers.baths.parse('7')).toBeNull();
     expect(urlParsers.furn.parse('maybe')).toBeNull();
     expect(urlParsers.dmax.parse('a week')).toBeNull();

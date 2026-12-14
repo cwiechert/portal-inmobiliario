@@ -178,14 +178,14 @@ test('a header orders the table, says which way, and returns to the first page',
   await order('Price').click();
   await expect.poll(() => query(page)).toEqual({ v: 'table', sort: 'total_clp.desc' });
   await expect(header(page, 'Price')).toHaveAttribute('aria-sort', 'descending');
-  await expect(first).toHaveAttribute('data-row', 'MOCK000882');
-  await expect(first).toContainText('$4.320.000');
+  await expect(first).toHaveAttribute('data-row', 'MOCK000560');
+  await expect(first).toContainText('$5.307.834');
 
   // The largest first, the cheapest per m² first.
   await order('Area').click();
   await expect.poll(() => query(page)).toEqual({ v: 'table', sort: 'area_m2.desc' });
   await expect(header(page, 'Area')).toHaveAttribute('aria-sort', 'descending');
-  await expect(first).toHaveAttribute('data-row', 'MOCK000623');
+  await expect(first).toHaveAttribute('data-row', 'MOCK000560');
   await order('Price per m²').click();
   await expect.poll(() => query(page)).toEqual({ v: 'table', sort: 'total_clp_per_m2.asc' });
   await expect(header(page, 'Price per m²')).toHaveAttribute('aria-sort', 'ascending');
@@ -234,7 +234,7 @@ test('the keyboard walks the rows, opens a listing under the small map and comes
   await expect(page).toHaveURL(/\?v=table&id=MOCK000195$/);
   const panel = selection(page);
   await expect(panel.getByRole('heading', { level: 2 })).toHaveText(
-    '1 bedroom apartment in Lo Barnechea',
+    '1 bedroom house in Lo Barnechea',
   );
   await expect(panel).toContainText('$1.279.000 per month');
   await expect(panel).toContainText('2 of 1.177');
@@ -362,29 +362,71 @@ test('the small map follows the filters, and a marker on it opens its listing un
   await expect(tableRows(page).first()).toBeFocused();
 });
 
+/** How far the page and the table's own box can scroll sideways. */
+function sidewaysOf(page: Page) {
+  return page.evaluate(() => {
+    const box = document.querySelector('[data-table] [data-rows]');
+    return [
+      document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      box ? box.scrollWidth - box.clientWidth : -1,
+    ];
+  });
+}
+
+test('the title column carries the tags, which fit from the width it shows at', async ({
+  page,
+}) => {
+  await openApp(page, '/?v=table');
+  const tag = (id: string, text: string) =>
+    tableOf(page).locator(`tr[data-row="${id}"]`).getByText(text, { exact: true });
+  await expect(tag('MOCK000195', 'House')).toBeVisible();
+  await page.goto('/?v=table&p=2');
+  await whenIdle(page);
+  await expect(tag('MOCK000213', 'Project')).toBeVisible();
+  await expect(tag('MOCK000213', 'New')).toBeVisible();
+
+  // At 1280 px the column is at its narrowest. New leaves it: the Listed column says it.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(header(page, 'Title')).toBeVisible();
+  await expect(tag('MOCK000213', 'Project')).toBeVisible();
+  await expect(tag('MOCK000213', 'New')).toBeHidden();
+  expect(await sidewaysOf(page)).toEqual([0, 0]);
+  // The widest prices next to the oldest dates, and the tag of what is listed no more.
+  for (const address of ['/?v=table&sort=total_clp.desc&p=8', '/?v=table&mine=fav']) {
+    await page.goto(address);
+    await whenIdle(page);
+    await expect(tableRows(page).first()).toBeVisible();
+    expect(await sidewaysOf(page)).toEqual([0, 0]);
+  }
+});
+
 test('below 1280 px the title column goes; narrower still, the table scrolls sideways in its box', async ({
   page,
 }) => {
-  // With the column of the marks the table needs 709 px: its 680 at 1100 px were not enough.
+  // With the column of the marks the first page needs 709 px: the 680 at 1100 px were not enough.
   await page.setViewportSize({ width: 1150, height: 800 });
   await openApp(page, '/?v=table');
   await expect(header(page, 'Listed')).toBeVisible();
   await expect(header(page, 'Title')).toBeHidden();
   await expect(tableRows(page).first().getByRole('cell')).toHaveCount(8);
-  const sideways = () =>
-    page.evaluate(() => {
-      const box = document.querySelector('[data-table] [data-rows]');
-      return [
-        document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        box ? box.scrollWidth - box.clientWidth : -1,
-      ];
-    });
-  expect(await sideways()).toEqual([0, 0]);
+  expect(await sidewaysOf(page)).toEqual([0, 0]);
+
+  // Nor with a rent of three figures in UF whose common expenses were not read. It stays on
+  // one line, the height of any row. (A page with a project needs a window some 20 px wider.)
+  await page.goto('/?v=table&sort=total_clp.desc');
+  await whenIdle(page);
+  const dearest = tableRows(page).first();
+  await expect(dearest).toContainText('$5.307.834 UF 128,00 · fees unread');
+  expect(await sidewaysOf(page)).toEqual([0, 0]);
+  const heights = await tableRows(page).evaluateAll((items) =>
+    items.map((item) => Math.round(item.getBoundingClientRect().height)),
+  );
+  expect(new Set(heights).size).toBe(1);
 
   await page.setViewportSize({ width: 800, height: 700 });
   await whenIdle(page);
-  const [pageOverflow, tableOverflow] = await sideways();
-  expect(pageOverflow).toBe(0);
+  const [ofThePage, tableOverflow] = await sidewaysOf(page);
+  expect(ofThePage).toBe(0);
   expect(tableOverflow).toBeGreaterThan(0);
   // The map keeps its 420 px.
   const box = await mapRegion(page).boundingBox();

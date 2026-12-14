@@ -13,10 +13,13 @@ export const BEDS = [1, 2, 3, 4, 5] as const;
 /** "At least" this many bathrooms. */
 export const BATHS = [1, 2, 3, 4] as const;
 export const FURNISHED = ['yes', 'no'] as const;
+export const TYPES = ['apartment', 'house'] as const;
 
 export type Filters = {
   /** Words that must all be in the title, or a listing id. */
   q: string;
+  /** Null shows both types. */
+  type: (typeof TYPES)[number] | null;
   /** Monthly price in pesos (the rent plus the building fees), both ends included. */
   pmin: number | null;
   pmax: number | null;
@@ -45,6 +48,7 @@ export type Filters = {
 
 export const NO_FILTERS: Filters = {
   q: '',
+  type: null,
   pmin: null,
   pmax: null,
   beds: [],
@@ -64,6 +68,7 @@ export const NO_FILTERS: Filters = {
 /** One control of the bar; a range counts as one. */
 export const FILTER_GROUPS = [
   'q',
+  'type',
   'price',
   'beds',
   'baths',
@@ -139,7 +144,10 @@ function checksFor(filters: Filters, marks: Marks, skip?: FilterGroup): Check[] 
     }
   }
 
-  const { beds, baths, furn, zone } = filters;
+  const { type, beds, baths, furn, zone } = filters;
+  if (type !== null) {
+    checks.set('type', (row) => row.property_type === type);
+  }
   if (beds.length > 0) {
     const most = BEDS[BEDS.length - 1] as number;
     checks.set(
@@ -203,6 +211,7 @@ export function viewBase(
 export function activeGroups(filters: Filters): FilterGroup[] {
   const set: Record<FilterGroup, boolean> = {
     q: filters.q.trim() !== '',
+    type: filters.type !== null,
     price: filters.pmin !== null || filters.pmax !== null,
     beds: filters.beds.length > 0,
     baths: filters.baths !== null,
@@ -219,6 +228,7 @@ export function activeGroups(filters: Filters): FilterGroup[] {
 
 const CLEARED: Record<FilterGroup, Partial<Filters>> = {
   q: { q: '' },
+  type: { type: null },
   price: { pmin: null, pmax: null },
   beds: { beds: [] },
   baths: { baths: null },

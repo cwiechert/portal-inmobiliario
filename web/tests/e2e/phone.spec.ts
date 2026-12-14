@@ -356,8 +356,40 @@ test('a row shows the rent plus the common expenses on its three lines, and the 
   await row('MOCK000348').tap();
   await expect(details(page)).toContainText('$3.470.000 per month');
   await expect(details(page)).toContainText(
-    'No common expenses stated: the price is the rent alone.',
+    'No common expenses added: the price is the rent alone.',
   );
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+});
+
+test('the type is a filter of the sheet, and a house says so on its card and in its row', async ({
+  page,
+}) => {
+  await openApp(page);
+  await filtersButton(page).tap();
+  const type = sheet(page).getByRole('radiogroup', { name: 'Type' });
+  await expect(type.getByRole('radio')).toHaveText(['Any', 'Apartment', 'House']);
+  await expect(type.getByRole('radio', { name: 'Any' })).toBeChecked();
+  await type.getByRole('radio', { name: 'House' }).tap();
+  await expect(type.getByRole('radio', { name: 'House' })).toBeChecked();
+  await expect.poll(() => query(page)).toEqual({ type: 'house' });
+  await sheet(page).getByRole('button', { name: 'Show 116 listings' }).tap();
+  await expect(sheet(page)).toBeHidden();
+
+  await jumpTo(page, [-70.56399, -33.407817], 17); // MOCK000297
+  await tapMarker(page, '-33.407817,-70.563990');
+  await expect(card(page)).toContainText('$2.616.000');
+  await expect(card(page).getByText('House', { exact: true })).toBeVisible();
+
+  // In the list the longest price and three tags keep a row at its three lines.
+  await page.goto('/?v=table&type=house&sort=total_clp.desc');
+  await whenIdle(page);
+  await expect(rows(page).first()).toContainText('$5.307.834 UF 128,00 · fees unread');
+  await expect(rows(page).first().getByText('House', { exact: true })).toBeVisible();
+  const heights = await rows(page).evaluateAll((items) =>
+    items.map((item) => Math.round(item.getBoundingClientRect().height)),
+  );
+  expect(heights).toHaveLength(100);
+  expect(new Set(heights)).toEqual(new Set([81]));
   expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
 });
 
@@ -989,6 +1021,22 @@ test('a listing is marked in its panel; its row shows the signs, and the filters
   await expect(row('MOCK000130')).toContainText('Has a note');
   expect(await heightOf('MOCK000130')).toBe(81);
   expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+  // On the narrowest screens that tag is cut where a row has others: the list does not become
+  // wider than the screen.
+  const size = page.viewportSize() ?? { width: 390, height: 844 };
+  await page.setViewportSize({ width: 320, height: size.height });
+  await expect(row('MOCK000071').getByText('Furnished', { exact: true })).toBeInViewport({
+    ratio: 1,
+  });
+  expect(
+    await rows(page)
+      .first()
+      .evaluate((item) => {
+        const box = item.closest('[data-rows]');
+        return box ? box.scrollWidth - box.clientWidth : -1;
+      }),
+  ).toBe(0);
+  await page.setViewportSize(size);
 
   // Discarded from its panel, a listing leaves the list; "Undo" is the size of a finger.
   await page.goto('/?v=table');

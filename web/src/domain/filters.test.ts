@@ -138,6 +138,13 @@ describe('applyFilters', () => {
     expect(filtered(rows, { baths: null })).toBe('A B C N');
   });
 
+  it('separates houses from apartments', () => {
+    const rows = [row('A'), row('H', { property_type: 'house' }), row('B')];
+    expect(filtered(rows, { type: 'house' })).toBe('H');
+    expect(filtered(rows, { type: 'apartment' })).toBe('A B');
+    expect(filtered(rows, { type: null })).toBe('A H B');
+  });
+
   it('separates furnished from unfurnished, and neither holds the unknown', () => {
     const rows = [
       row('A', { furnished: true }),
@@ -342,6 +349,7 @@ describe('activeGroups and clearGroup', () => {
   it('clears any group back to nothing set', () => {
     const all: Filters = {
       q: 'x',
+      type: 'house',
       pmin: 1,
       pmax: 2,
       beds: [1],

@@ -76,10 +76,12 @@ describe('filterChips', () => {
         baths: 2,
         beds: [3, 2],
         pmax: 2_000_000,
+        type: 'house',
         q: '  terraza ',
       }),
     ).toEqual([
       'Text: terraza',
+      'Type: House',
       'Price: up to $2.000.000',
       'Bedrooms: 2, 3',
       'Bathrooms: 2+',

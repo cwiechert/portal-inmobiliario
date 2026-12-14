@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Popup, useMap } from 'react-map-gl/maplibre';
 import { CoverImage } from '@/components/CoverImage';
-import { factsLine } from '@/components/listingText';
+import { KindTags } from '@/components/KindTags';
+import { factsLine, priceLine } from '@/components/listingText';
 import { PriceText } from '@/components/PriceText';
 import type { ListingRow } from '@/data/schema';
 import type { LocationGroup } from '@/domain/locations';
-import { displayPrice } from '@/domain/price';
 import { membersByPrice } from '@/domain/selection';
 import { MarkSigns } from '@/features/marks/MarkButtons';
 import { en } from '@/i18n/en';
@@ -79,7 +79,7 @@ export function HoverPopup({ byId, groupByKey, compact }: Props) {
 function RowLabel({ listing, count }: { listing: ListingRow; count: number }) {
   return (
     <p className="px-2.5 py-1.5 text-sm font-semibold tracking-tight whitespace-nowrap tabular-nums">
-      {displayPrice(listing).main ?? en.shell.missing}
+      {priceLine(listing)}
       {count > 1 && (
         <span className="text-xs font-normal tracking-normal text-muted-foreground">
           {' · '}
@@ -127,7 +127,10 @@ function ListingPreview({ listing, cover }: { listing: ListingRow; cover: boolea
           {facts !== '' && listing.total_clp_per_m2 !== null && ' · '}
           {listing.total_clp_per_m2 !== null && formatPerM2(listing.total_clp_per_m2)}
         </p>
-        <p className="truncate text-xs text-muted-foreground">{listing.title ?? listing.id}</p>
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate">{listing.title ?? listing.id}</span>
+          <KindTags listing={listing} />
+        </p>
       </div>
     </div>
   );
@@ -160,7 +163,7 @@ function GroupPreview({ members, rows }: { members: readonly ListingRow[]; rows:
           {members.slice(0, rows).map((member) => (
             <li key={member.id} className="flex items-baseline justify-between gap-3">
               <span className="flex items-center gap-1.5 font-semibold whitespace-nowrap">
-                {displayPrice(member).main ?? en.shell.missing}
+                {priceLine(member)}
                 <MarkSigns id={member.id} />
               </span>
               <span className="truncate text-xs text-foreground-soft">{factsLine(member)}</span>

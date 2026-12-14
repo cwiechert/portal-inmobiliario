@@ -107,10 +107,15 @@ describe('mock data', () => {
     expect(without.slice(0, 3)).toEqual(['MOCK000015', 'MOCK000025', 'MOCK000055']);
   });
 
-  it('has read the page of every listing but the 20 that ended', () => {
+  it('has read the page of every listing but the 20 that ended and four houses', () => {
     const unread = rows.filter((row) => row.page_read_at === null);
-    expect(unread).toHaveLength(20);
-    expect(unread.every((row) => row.delisted_at !== null)).toBe(true);
+    expect(unread.filter((row) => row.delisted_at !== null)).toHaveLength(20);
+    const waiting = unread.filter((row) => row.delisted_at === null);
+    expect(waiting).toHaveLength(4);
+    for (const row of waiting) {
+      // A fee is read on the page, so these listings have none.
+      expect(row).toMatchObject({ property_type: 'house', common_expenses_clp: null });
+    }
     for (const row of rows) {
       if (row.page_read_at !== null) {
         // On the listing's first day, after that day's sync, and never later than "now".
@@ -192,6 +197,70 @@ describe('mock data', () => {
     });
   });
 
+  it('turns some of the listings into houses, and leaves the rest of each as it was', () => {
+    const houses = rows.filter((row) => row.property_type === 'house');
+    expect(houses).toHaveLength(118);
+    expect(houses.filter((row) => row.delisted_at === null)).toHaveLength(116);
+    expect(new Set(rows.map((row) => row.operation))).toEqual(new Set(['rent']));
+    // Each stands alone: no house in the buildings the specs open.
+    const places = new Map<string, number>();
+    for (const row of rows) {
+      places.set(locationKey(row), (places.get(locationKey(row)) ?? 0) + 1);
+    }
+    expect(houses.every((row) => places.get(locationKey(row)) === 1)).toBe(true);
+    for (const row of houses) {
+      expect(row.title).toMatch(/^\d bedroom house in /);
+      // As the view: the area of a house is the built one or none, never its land.
+      expect(row.area_m2).toBe(row.useful_area_m2);
+    }
+    expect(houses.some((row) => row.area_m2 === null && row.total_area_m2 !== null)).toBe(true);
+    // One of them in full: its place, its rent, its area and its cover are the ones it had as
+    // an apartment. Its card's total area went, and its page states a land.
+    expect(rows[296]).toMatchObject({
+      id: 'MOCK000297',
+      property_type: 'house',
+      is_project: false,
+      title: '3 bedroom house in Las Condes',
+      lat: -33.407817,
+      lon: -70.56399,
+      price: 2_340_000,
+      currency: 'CLP',
+      bedrooms: 3,
+      useful_area_m2: 110,
+      total_area_m2: null,
+      area_m2: 110,
+      listed_date: '2026-12-03',
+      cover_id: '000297-MLC00000000297_122026',
+      page_read_at: '2026-12-03T08:21:47',
+      common_expenses_clp: 276_000,
+      total_clp: 2_616_000,
+    });
+    const page = generateListingPage(rows[296] as (typeof rows)[number]);
+    expect(page?.specs?.slice(0, 2)).toEqual([
+      ['Superficie total', '196 m²'],
+      ['Superficie útil', '110 m²'],
+    ]);
+  });
+
+  it('has one large house whose page was not read, with the longest rent such a row shows', () => {
+    expect(rows[559]).toMatchObject({
+      id: 'MOCK000560',
+      property_type: 'house',
+      price: 128,
+      currency: 'CLF',
+      area_m2: 290,
+      page_read_at: null,
+      common_expenses_clp: null,
+      total_clp: 5_307_834,
+    });
+  });
+
+  it('marks a few apartments as projects', () => {
+    const projects = rows.filter((row) => row.is_project);
+    expect(projects).toHaveLength(10);
+    expect(projects.every((row) => row.property_type === 'apartment')).toBe(true);
+  });
+
   it('has a listing that dropped and then rose', () => {
     const rose = rows.filter(
       (row) =>
@@ -210,8 +279,8 @@ describe('mock pages', () => {
     return page ? [{ row, page }] : [];
   });
 
-  it('gives every listing whose page was read a row of property_pages, and the 20 ended none', () => {
-    expect(read).toHaveLength(MOCK_LISTING_COUNT - 20);
+  it('gives every listing whose page was read a row of property_pages, and the others none', () => {
+    expect(read).toHaveLength(MOCK_LISTING_COUNT - 24);
     rows.forEach((row, index) => {
       expect(pages[index] === null).toBe(row.page_read_at === null);
     });
@@ -244,12 +313,33 @@ describe('mock pages', () => {
       expect(specs.length).toBeLessThanOrEqual(10);
       expect(new Set(specs.map(([name]) => name)).size).toBe(specs.length);
       // As a page states them: `173.000 CLP`. No pair when the listing states no fee.
-      const fee = specs.find(([name]) => name === 'Gastos comunes')?.[1] ?? null;
-      expect(fee === null ? null : Number(fee.replace(' CLP', '').replaceAll('.', ''))).toBe(
-        row.common_expenses_clp,
-      );
-      if (fee !== null) {
-        expect(fee).toMatch(/^\d{1,3}(\.\d{3})+ CLP$/);
+      const text = specs.find(([name]) => name === 'Gastos comunes')?.[1] ?? null;
+      const fee = text === null ? null : Number(text.replace(' CLP', '').replaceAll('.', ''));
+      if (text !== null) {
+        expect(text).toMatch(/^\d{1,3}(\.\d{3})+ CLP$/);
+      }
+      if (row.property_type === 'house' && row.common_expenses_clp === null) {
+        // A fee the view does not count: under 2% of the rent.
+        expect(fee).toBeGreaterThan(0);
+        expect(fee).toBeLessThan((row.price_clp ?? 0) * 0.02);
+      } else {
+        expect(fee).toBe(row.common_expenses_clp);
+      }
+    }
+  });
+
+  it('states the land of a house as its total area, but for a few that state none', () => {
+    const lands = read
+      .filter(({ row }) => row.property_type === 'house')
+      .map(({ row, page }) => ({
+        built: row.useful_area_m2,
+        land: page.specs?.find(([name]) => name === 'Superficie total')?.[1] ?? null,
+      }));
+    expect(lands.filter(({ land }) => land === null)).toHaveLength(7);
+    for (const { built, land } of lands) {
+      if (land !== null) {
+        expect(land).toMatch(/^(\d{1,3}|\d{1,3}(\.\d{3})+) m²$/);
+        expect(Number(land.replace(' m²', '').replaceAll('.', ''))).toBeGreaterThan(built ?? 0);
       }
     }
   });

@@ -125,6 +125,47 @@ test('each filter narrows the list and the map, and shows as a chip that removes
   expect(errors).toEqual([]);
 });
 
+test('the type of a listing is a filter: houses or apartments, and both without it', async ({
+  page,
+}) => {
+  await openApp(page);
+  const type = bar(page).getByRole('combobox', { name: 'Type', exact: true });
+  const tagged = () => rows(page).filter({ has: page.getByText('House', { exact: true }) });
+  await expect(type).toHaveText('Type');
+  // Both types are there: some rows of the first page are houses, and say so.
+  expect(await tagged().count()).toBe(6);
+
+  await type.click();
+  await expect(page.getByRole('option')).toHaveText(['Any', 'Apartment', 'House']);
+  await page.getByRole('option', { name: 'House', exact: true }).click();
+  await expect(count(page)).toHaveText('116 of 1.180 active listings');
+  // Each house stands alone, so there are as many locations.
+  await expect.poll(() => features(page)).toBe(116);
+  await expect(tagged()).toHaveCount(100);
+  await expect(chips(page)).toHaveText(['Type: House']);
+  await expect(type).toHaveText('House');
+  await expect.poll(() => query(page)).toEqual({ type: 'house' });
+
+  // It narrows what the others keep, as any filter.
+  await bar(page).getByRole('button', { name: '5 or more bedrooms' }).click();
+  await expect(count(page)).toHaveText('9 of 1.180 active listings');
+  await bar(page).getByRole('button', { name: '5 or more bedrooms' }).click();
+
+  await type.click();
+  await page.getByRole('option', { name: 'Apartment', exact: true }).click();
+  // The outliers hidden are three apartments: 1.061 and 116 are the 1.177 of both.
+  await expect(count(page)).toHaveText('1.061 of 1.180 active listings');
+  await expect(tagged()).toHaveCount(0);
+  await expect(chips(page)).toHaveText(['Type: Apartment']);
+
+  // Its chip takes it away, and the keyboard goes to the search.
+  await bar(page).getByRole('button', { name: 'Remove the filter: Type: Apartment' }).click();
+  await expect(count(page)).toHaveText(ALL);
+  await expect(type).toHaveText('Type');
+  await expect(bar(page).getByRole('searchbox')).toBeFocused();
+  await expect.poll(() => query(page)).toEqual({});
+});
+
 test('a copied address opens the same view in another tab', async ({ page, context }) => {
   await openApp(page);
   await bar(page).getByRole('searchbox').fill('las condes');
@@ -208,12 +249,14 @@ test('the order by price goes by the rent plus the common expenses', async ({ pa
   await expect(rows(page).nth(6)).toContainText('$480.000 rent only');
   await expect(rows(page).nth(7)).toContainText('$485.000 $410.000 + $75.000');
 
-  // The other way round the dearest comes first: a rent of $3.770.000 plus $550.000.
+  // The other way round the dearest comes first: a large house, and after it a rent of
+  // $3.770.000 plus $550.000.
   await panel.getByRole('combobox', { name: 'Order' }).click();
   await page.getByRole('option', { name: 'Price: high to low' }).click();
   await expect.poll(() => query(page)).toEqual({ sort: 'total_clp.desc' });
-  await expect(rows(page).first()).toContainText('$4.320.000 $3.770.000 + $550.000');
-  expect((await rowIds(page)).slice(0, 2)).toEqual(['MOCK000882', 'MOCK001119']);
+  await expect(rows(page).first()).toContainText('$5.307.834 UF 128,00');
+  await expect(rows(page).nth(1)).toContainText('$4.320.000 $3.770.000 + $550.000');
+  expect((await rowIds(page)).slice(0, 3)).toEqual(['MOCK000560', 'MOCK000882', 'MOCK001119']);
 
   // The price per m² is on that price as well: the lowest is a listing without common expenses.
   await panel.getByRole('combobox', { name: 'Order' }).click();

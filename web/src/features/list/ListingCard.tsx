@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { handleRowKeyDown } from '@/app/listKeyboard';
 import { clearRowHoverOf, useRowHover } from '@/app/useRowHover';
 import { CoverImage } from '@/components/CoverImage';
+import { KindTags, NotSeenTag } from '@/components/KindTags';
 import { factsLine, isNew, listedLine, notSeenLine } from '@/components/listingText';
 import { PriceText } from '@/components/PriceText';
 import { Badge } from '@/components/ui/badge';
@@ -81,17 +82,17 @@ export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
           <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span className="min-w-0 flex-1 truncate">{listing.title ?? listing.id}</span>
             {/* The title takes what is left. With three tags on a narrow screen nothing is,
-                and then the listed text is cut too: the row never grows wider than the list. */}
+                and then the listed text, or the tag in its place, is cut too: the row does not
+                grow wider than the list. */}
             <span className="flex min-w-0 items-center gap-1.5">
               <MarkSigns id={listing.id} only={phone ? undefined : 'note'} />
               {/* How long it has been listed says little once it is listed no more. */}
               {notSeen === null ? (
                 <span className="truncate tabular-nums">{listedLine(listing)}</span>
               ) : (
-                <Badge variant="outline" className="tabular-nums">
-                  {notSeen}
-                </Badge>
+                <NotSeenTag text={notSeen} />
               )}
+              <KindTags listing={listing} />
               {notSeen === null && isNew(listing) && (
                 <Badge variant="fresh">{en.listing.isNew}</Badge>
               )}

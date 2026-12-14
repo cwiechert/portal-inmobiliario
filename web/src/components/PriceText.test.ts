@@ -16,6 +16,8 @@ function text(listing: Listing, layout: 'inline' | 'stacked' = 'inline'): string
 }
 
 const pesos: Listing = {
+  is_project: false,
+  page_read_at: '2026-12-04T08:21:47',
   price: 1_700_000,
   currency: 'CLP',
   price_clp: 1_700_000,
@@ -23,6 +25,8 @@ const pesos: Listing = {
   total_clp: 1_866_000,
 };
 const uf: Listing = {
+  is_project: false,
+  page_read_at: '2026-12-04T08:21:47',
   price: 45,
   currency: 'CLF',
   price_clp: 1_866_000,
@@ -45,6 +49,20 @@ describe('PriceText', () => {
     );
   });
 
+  it('says "fees unread" instead while the page that would state them was not read', () => {
+    const unread = { common_expenses_clp: null, page_read_at: null };
+    expect(text({ ...pesos, ...unread, total_clp: 1_700_000 })).toBe('$1.700.000 fees unread');
+    expect(text({ ...uf, ...unread, total_clp: 1_866_000 })).toBe(
+      '$1.866.000 UF 45,00 · fees unread',
+    );
+    expect(text({ ...uf, price_clp: null, total_clp: null, ...unread })).toBe('UF 45,00');
+  });
+
+  it('writes "from" before the price of a project', () => {
+    expect(text({ ...pesos, is_project: true })).toBe('from $1.866.000 $1.700.000 + $166.000');
+    expect(text({ ...uf, is_project: true }, 'stacked')).toBe('from $2.032.000UF 45,00 + $166.000');
+  });
+
   it('writes nothing after a rent that could not be turned into pesos', () => {
     // Without a rate the published rent is the price itself: "rent only" would be a guess.
     const noRate = { ...uf, price_clp: null, common_expenses_clp: null, total_clp: null };
@@ -64,6 +82,7 @@ describe('PriceText', () => {
   it('shows a dash for a listing without a price', () => {
     const none = {
       ...uf,
+      is_project: true,
       price: null,
       price_clp: null,
       common_expenses_clp: null,

@@ -10,7 +10,7 @@ import {
 import { type Marks, NO_MARKS } from './marks';
 import { listing } from './testListing';
 
-const label = (lowest: number, count: number) => `${count}x${lowest}`;
+const label = (price: number, isLowest: boolean) => `${isLowest ? 'from ' : ''}${price}`;
 
 describe('median', () => {
   it('handles odd, even and empty lists', () => {
@@ -58,7 +58,7 @@ describe('toLocationCollection', () => {
       {
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [-70.56, -33.41] },
-        properties: { key: '-33.410000,-70.560000', count: 3, ppm2: 0.5, label: '3x700000' },
+        properties: { key: '-33.410000,-70.560000', count: 3, ppm2: 0.5, label: 'from 700000' },
       },
     ]);
   });
@@ -77,7 +77,19 @@ describe('toLocationCollection', () => {
 
     const [feature] = toLocationCollection(groupByLocation(rows), byId, label, NO_MARKS).features;
 
-    expect(feature?.properties.label).toBe('2x800000');
+    expect(feature?.properties.label).toBe('from 800000');
+  });
+
+  it('labels a listing that stands alone with its price, and a project with its lowest one', () => {
+    const rows = [
+      listing('A', -33.41, -70.56, { total_clp: 900_000 }),
+      listing('B', -33.42, -70.57, { total_clp: 800_000, is_project: true }),
+    ];
+    const byId = new Map(rows.map((row) => [row.id, row]));
+
+    const { features } = toLocationCollection(groupByLocation(rows), byId, label, NO_MARKS);
+
+    expect(features.map((feature) => feature.properties.label)).toEqual(['900000', 'from 800000']);
   });
 
   it('leaves out the properties that have no value', () => {
@@ -126,7 +138,7 @@ describe('toLocationCollection', () => {
 
     const [feature] = toLocationCollection(groupByLocation(rows), byId, label, NO_MARKS).features;
 
-    expect(feature?.properties).toMatchObject({ count: 2, ppm2: 0.6, label: '2x800000' });
+    expect(feature?.properties).toMatchObject({ count: 2, ppm2: 0.6, label: 'from 800000' });
   });
 });
 

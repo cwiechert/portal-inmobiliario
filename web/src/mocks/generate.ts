@@ -34,6 +34,16 @@ const SEED = 20261204;
 const FEE_SEED = 20261205;
 /** Nine listings in ten state their building fees. */
 const WITH_FEE = 0.9;
+/** So is which listings are houses and which are projects. */
+const KIND_SEED = 20261214;
+/** The first listings share buildings (see `locationIndex`); a house stands alone. */
+const FIRST_HOUSE = 60;
+const HOUSES = 0.1;
+const PROJECTS = 0.01;
+/** Of the houses that state no building fees, those whose page was not read yet. */
+const UNREAD = 0.5;
+/** MOCK000560, a large house: the longest rent a row can show whose page was not read. */
+const LARGE_HOUSE = 559;
 const DELISTED = 20;
 const UNDATED = 30;
 const CHANGED = 40;
@@ -42,6 +52,10 @@ const SYNC_TIME = 'T08:12:03';
 const PAGE_TIME = 'T08:21:47';
 /** What a page holds is drawn from numbers of its own, per listing (see `generateListingPage`). */
 const PAGE_SEED = 20261207;
+/** And the land of a house from others: it takes none from the rest of its page. */
+const LAND_SEED = 20271214;
+/** One house in twenty has a page that states no land. */
+const WITHOUT_LAND = 0.05;
 /**
  * What a page may state as the orientation, in the words of whoever published it: also nothing
  * at all, and the signs of markup, which the app has to draw as the text they are.
@@ -125,6 +139,8 @@ export function generateListings(): ListingRow[] {
   // The fees came after everything else: drawn from `random`, they would have moved every
   // other field of every listing, and with them what the end-to-end tests expect.
   const feeRandom = makeRandom(FEE_SEED);
+  // And the kinds after the fees, for the same reason.
+  const kindRandom = makeRandom(KIND_SEED);
   const today = MOCK_RATES.today_cl;
   const trackingStart = MOCK_RATES.tracking_start_date ?? today;
 
@@ -181,6 +197,11 @@ export function generateListings(): ListingRow[] {
       currency = 'CLF';
       price = 18_850;
     }
+    if (index === LARGE_HOUSE) {
+      currency = 'CLF';
+      price = 128;
+      useful = 290;
+    }
 
     const isUndated = undated.has(index);
     const isDelisted = delisted.has(index);
@@ -222,7 +243,18 @@ export function generateListings(): ListingRow[] {
 
     const priceClp = toClp(price, currency);
     const ufClp = MOCK_RATES.uf_clp ?? 1;
-    const areaM2 = useful ?? total;
+
+    // Its kind. The three numbers are drawn for every listing, so one does not depend on what
+    // the others are.
+    const drawnHouse = kindRandom.chance(HOUSES);
+    const drawnUnread = kindRandom.chance(UNREAD);
+    const drawnProject = kindRandom.chance(PROJECTS);
+    const isHouse =
+      index === LARGE_HOUSE || (drawnHouse && index >= FIRST_HOUSE && bedroomsOut > 0);
+    // A house's card gives one area, nearly always the built one. The only total area it may
+    // have is the land, which is no area to live in: without the built one it has none.
+    if (isHouse && useful !== null) total = null;
+    const areaM2 = isHouse ? useful : (useful ?? total);
     const prevClp = prevPrice === null ? null : toClp(prevPrice, currency);
 
     // Building fees: a multiple of $1.000 between 8% and 25% of the rent. Both numbers are
@@ -233,14 +265,19 @@ export function generateListings(): ListingRow[] {
       Math.floor((priceClp * 0.25) / 1000),
     );
     const fee = statesFee ? feeThousands * 1000 : null;
+    // A fee is read on the listing's page: only a listing without one can be unread.
+    const isUnread = isHouse && fee === null && (index === LARGE_HOUSE || drawnUnread);
     const totalClp = priceClp + (fee ?? 0);
 
     return {
       id,
+      operation: 'rent',
+      property_type: isHouse ? 'house' : 'apartment',
+      is_project: drawnProject && !isHouse,
       title:
         bedroomsOut === 0
           ? `Studio in ${place.area.name}`
-          : `${bedroomsOut} bedroom apartment in ${place.area.name}`,
+          : `${bedroomsOut} bedroom ${isHouse ? 'house' : 'apartment'} in ${place.area.name}`,
       url: `https://example.com/listings/${id}`,
       lat: place.lat,
       lon: place.lon,
@@ -266,9 +303,9 @@ export function generateListings(): ListingRow[] {
       // Shaped like a picture id of the portal (`776757-MLC81360217425_122024`), with the
       // listing's number in it. The last number drawn for a row.
       cover_id: random.chance(0.05) ? null : `${number}-MLC${number.padStart(11, '0')}_122026`,
-      // Every page was read on the listing's first day, except those of the ended listings:
-      // they are the rows that show a listing whose page was not read.
-      page_read_at: isDelisted ? null : `${firstSeen}${PAGE_TIME}`,
+      // Every page was read on the listing's first day, except those of the ended listings and
+      // of a few houses: they are the rows that show a listing whose page was not read.
+      page_read_at: isDelisted || isUnread ? null : `${firstSeen}${PAGE_TIME}`,
       price_changed_at: changedAt,
       prev_price: prevPrice,
       prev_currency: prevPrice === null ? null : currency,
@@ -285,10 +322,26 @@ export function generateListings(): ListingRow[] {
 }
 
 /**
+ * The land of a house, which its page states as the total area: `1.040 m²`, from a little over
+ * the built area to four times that. Null where the page does not state it.
+ */
+function landOf(house: ListingRow, number: string): string | null {
+  const random = makeRandom(LAND_SEED + Number(number));
+  const stated = !random.chance(WITHOUT_LAND);
+  const land = Math.round((house.useful_area_m2 ?? 150) * (1.1 + random.next() * 2.9));
+  return stated ? `${withPoints(land)} m²` : null;
+}
+
+/** With a point before every three digits, as the portal writes figures: `1.040`. */
+function withPoints(value: number): string {
+  return String(value).replace(/\B(?=(\d{3})+$)/g, '.');
+}
+
+/**
  * What the pipeline read on a listing's own page, as its row of property_pages: 3 to 30
  * pictures and a few specifications. Null for a page that was never read (the 20 ended
- * listings). Every page is drawn from numbers of its own, so it moves no value of a row and
- * does not depend on the pages drawn before it.
+ * listings and a few houses). Every page is drawn from numbers of its own, so it moves no
+ * value of a row and does not depend on the pages drawn before it.
  */
 export function generateListingPage(listing: ListingRow): ListingPage | null {
   if (listing.page_read_at === null) {
@@ -304,6 +357,7 @@ export function generateListingPage(listing: ListingRow): ListingPage | null {
     (_, place) => `${number}-MLC${String(place).padStart(2, '0')}${number.padStart(9, '0')}_122026`,
   );
 
+  const isHouse = listing.property_type === 'house';
   // In the page's words: Spanish names, and texts as it states them (`350.000 CLP`).
   const specs: [string, string][] = [];
   const state = (name: string, text: string | null) => {
@@ -313,16 +367,17 @@ export function generateListingPage(listing: ListingRow): ListingPage | null {
   };
   const m2 = (value: number | null) => (value === null ? null : `${value} m²`);
   const count = (value: number | null) => (value === null ? null : String(value));
-  // `173.000 CLP`: the fee the row has, with a point before every three digits.
-  const pesos = (value: number | null) =>
-    value === null ? null : `${String(value).replace(/\B(?=(\d{3})+$)/g, '.')} CLP`;
-  state('Superficie total', m2(listing.total_area_m2));
+  // `173.000 CLP`: the fee the row has. A house without one states a fee all the same, of about
+  // 1% of its rent: too low for the view to count it, as those of many real houses are.
+  const pesos = (value: number | null) => (value === null ? null : `${withPoints(value)} CLP`);
+  const lowFee = isHouse ? Math.ceil((listing.price_clp ?? 0) / 100_000) * 1000 : null;
+  state('Superficie total', isHouse ? landOf(listing, number) : m2(listing.total_area_m2));
   state('Superficie útil', m2(listing.useful_area_m2));
   state('Dormitorios', count(listing.bedrooms));
   state('Baños', count(listing.bathrooms));
   state('Estacionamientos', String(random.int(0, 2)));
   state('Bodegas', String(random.int(0, 1)));
-  state('Gastos comunes', pesos(listing.common_expenses_clp));
+  state('Gastos comunes', pesos(listing.common_expenses_clp ?? lowFee));
   state('Número de piso de la unidad', String(random.int(1, 24)));
   state('Orientación', random.pick(ORIENTATIONS));
   state('Admite mascotas', random.pick(['Sí', 'No']));

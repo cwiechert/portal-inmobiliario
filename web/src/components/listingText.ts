@@ -1,5 +1,6 @@
 // Short texts about a listing that several components show the same way.
 import type { ListingRow } from '@/data/schema';
+import { displayPrice } from '@/domain/price';
 import { en } from '@/i18n/en';
 import { formatArea, formatDate, formatDateShort, formatInteger } from '@/lib/format';
 
@@ -16,6 +17,15 @@ export function factsLine(listing: Pick<ListingRow, 'bedrooms' | 'bathrooms' | '
     parts.push(formatArea(listing.area_m2));
   }
   return parts.join(' · ');
+}
+
+/** The price alone, without what it is made of: `$1.866.000`, or `from $1.866.000` of a project. */
+export function priceLine(listing: Parameters<typeof displayPrice>[0]): string {
+  const { main, lowest } = displayPrice(listing);
+  if (main === null) {
+    return en.shell.missing;
+  }
+  return lowest ? `${en.listing.from} ${main}` : main;
 }
 
 /** How long ago it was listed, from the database's count of days (never the browser clock). */

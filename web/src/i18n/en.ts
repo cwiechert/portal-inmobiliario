@@ -99,6 +99,8 @@ export const en = {
     label: 'Filters',
     search: 'Search by title or listing id',
     searchPlaceholder: 'Title or id',
+    type: 'Type',
+    types: { apartment: 'Apartment', house: 'House' },
     price: 'Price',
     priceTitle: 'Price per month',
     /** Under the fields of the price range: what the price is. */
@@ -155,6 +157,7 @@ export const en = {
       `${shown} of ${counted(total, 'listing', 'listings')} ${shown === '1' ? 'matches' : 'match'}.`,
     chips: {
       text: (text: string) => `Text: ${text}`,
+      type: (type: string) => `Type: ${type}`,
       range: (name: string, value: string) => `${name}: ${value}`,
       beds: (counts: string) => `Bedrooms: ${counts}`,
       baths: (count: string) => `Bathrooms: ${count}+`,
@@ -312,14 +315,21 @@ export const en = {
     perMonth: 'per month',
     /** What the price is made of, under the price of an open listing. */
     rentPlusFee: (rent: string, fee: string) => `Rent ${rent} + common expenses ${fee}`,
-    noFeeStated: 'No common expenses stated: the price is the rent alone.',
+    /** Also for a page that states one which does not count: Specifications then lists it. */
+    noFeeAdded: 'No common expenses added: the price is the rent alone.',
+    noFeeRead: 'Common expenses not read: the price is the rent alone.',
     /** The same next to a price in small type: `UF 45,00 + $166.000`, or `rent only`. */
     rentPlusFeeShort: (rent: string, fee: string) => `${rent} + ${fee}`,
     rentOnly: 'rent only',
+    feesUnread: 'fees unread',
+    /** Before the price of a project, which is the one of its cheapest home. */
+    from: 'from',
     publishedAt: (price: string) => `Published at ${price}`,
     rate: (unit: string, date: string, value: string) => `${unit} of ${date}: ${value}`,
     beds: (count: string) => `${count} bd`,
     baths: (count: string) => `${count} ba`,
+    house: 'House',
+    project: 'Project',
     furnished: 'Furnished',
     isNew: 'New',
     // Short: in a row they share the last line with the title and the tags.
@@ -332,6 +342,9 @@ export const en = {
       bathrooms: 'Bathrooms',
       usefulArea: 'Useful area',
       totalArea: 'Total area',
+      /** A house has these two in the place of the two areas above. */
+      builtArea: 'Built area',
+      land: 'Land',
       perM2: 'Price per m²',
       listed: 'Listed',
       daysOnMarket: 'Days on market',
