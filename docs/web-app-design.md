@@ -905,6 +905,14 @@
 >       in small type (amendment 19). The figures are `price_uf` and `price_uf_per_m2`, which
 >       `all_listings_v` already gives: the database does not change. A price in an address
 >       saved before, `op=sale&pmin=200000000`, is now read as UF and finds nothing.
+>     - **Thousands of markers, still no groups.** The sales are some 15,000 listings at 11,249
+>       places since the apartments were loaded. Drawn on the map with groups, each group took the
+>       mean of its colours, nearly always the middle one, and the map stopped saying where homes
+>       are dear: the owner kept the map without groups. Above 3,000 places the markers are
+>       smaller, and from far away without their paper edge and 80% opaque, up to zoom 14, where
+>       they are as the others. A grid of hexagons in the median colour read the parts of the
+>       city best from far away; it is left for milestone 14, as an analysis, and not the map.
+>       With 15,000 sales the built app answers a filter in 50 to 270 ms on the owner's PC.
 >     - **No colour, two reasons.** A marker or a dot without a known price per m² is a grey
 >       disc; one that the portal dropped is an empty grey ring. They looked the same.
 >     - **The legend** is also over the table when the column of the filters is not on screen and

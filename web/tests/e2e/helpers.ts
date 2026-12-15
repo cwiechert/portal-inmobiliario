@@ -69,6 +69,7 @@ export type TestWindow = {
       jumpTo(options: { center: [number, number]; zoom: number }): void;
       project(lngLat: [number, number]): { x: number; y: number };
       getCanvas(): HTMLCanvasElement;
+      getPaintProperty(layer: string, name: string): unknown;
       getSource(id: string): {
         getData(): Promise<{
           features: Array<{

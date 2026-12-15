@@ -401,6 +401,13 @@ describe('mock sales', () => {
     }
   });
 
+  it('are as many as asked for, the first ones the usual ones', () => {
+    const many = generateSales(15_000);
+    expect(many).toHaveLength(15_000);
+    expect(many.slice(0, MOCK_SALE_COUNT)).toEqual(sales);
+    expect(new Set(many.map((row) => row.id)).size).toBe(15_000);
+  });
+
   it('are the same on every run, with ids and covers that no rent has', () => {
     expect(generateSales()).toEqual(sales);
     expect(sales).toHaveLength(MOCK_SALE_COUNT);

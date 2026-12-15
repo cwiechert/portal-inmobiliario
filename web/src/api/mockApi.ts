@@ -40,8 +40,19 @@ function emptyKinds(): string[] {
   }
 }
 
+/**
+ * How many sales there are, when not the usual 600: the volume of the real ones is some 15,000.
+ * Read once, when the page loads, as the kinds left out are.
+ */
+const SALES_KEY = 'pi:mock-sales';
+
+function salesCount(): number | undefined {
+  const count = Number(sessionStorage.getItem(SALES_KEY));
+  return Number.isInteger(count) && count > 0 ? count : undefined;
+}
+
 const leftOut = emptyKinds();
-const everyListing = [...generateListings(), ...generateSales()].filter(
+const everyListing = [...generateListings(), ...generateSales(salesCount())].filter(
   (row) => !leftOut.includes(`${row.operation}-${row.property_type}`),
 );
 const listings = everyListing

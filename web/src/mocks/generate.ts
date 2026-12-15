@@ -346,9 +346,10 @@ export function generateListings(): ListingRow[] {
 /**
  * The sales, all of them listed: half of them houses, each alone at its place, and half
  * apartments. A price is the area at UF 60 to 150 per m², in round figures. No fee joins it, and
- * nothing says whether a home is furnished, as in the real ones.
+ * nothing says whether a home is furnished, as in the real ones. More than the usual `count`
+ * (the volume of the real ones, some 15,000) keeps the first ones as they are.
  */
-export function generateSales(): ListingRow[] {
+export function generateSales(count = MOCK_SALE_COUNT): ListingRow[] {
   const random = makeRandom(SALE_SEED);
   const today = MOCK_RATES.today_cl;
   const uf = MOCK_RATES.uf_clp ?? 1;
@@ -362,7 +363,7 @@ export function generateSales(): ListingRow[] {
   };
   const tower = drawPlace();
 
-  return Array.from({ length: MOCK_SALE_COUNT }, (_, index): ListingRow => {
+  return Array.from({ length: count }, (_, index): ListingRow => {
     const number = String(FIRST_SALE + index);
     const id = `${SALE_ID_PREFIX}${number}`;
     const named = index >= DEAR_SALE && index <= SALE_PROJECT;

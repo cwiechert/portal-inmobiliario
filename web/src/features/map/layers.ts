@@ -4,9 +4,11 @@
 // Every location (a building) is a marker of its own at every zoom, in the colour of its price
 // per m² (domain/colorScale.ts): from far away they are the dots of a chart, and where the dear
 // homes are shows by itself. One without a known price per m² is grey, and one the portal no
-// longer lists a grey ring with nothing in it. Closer in they carry their count and their price. A building with a favourite has an
-// ink ring and is drawn over its neighbours; the one being pointed at and the open one are
-// larger, with a thicker ring. A ring is ink because the five colours are the data's.
+// longer lists a grey ring with nothing in it. Closer in they carry their count and their price.
+// A building with a favourite has an ink ring and is drawn over its neighbours; the one being
+// pointed at and the open one are larger, with a thicker ring. A ring is ink because the five
+// colours are the data's. No marker groups others (the owner's choice, 2026-12-15): where there
+// are thousands, they are lighter from far away instead (`markerSize`).
 import type { ExpressionSpecification, FilterSpecification } from 'maplibre-gl';
 import type { LayerProps } from 'react-map-gl/maplibre';
 
@@ -96,6 +98,14 @@ const zoneCorners: LayerProps = {
 export const ZONE_LAYERS: LayerProps[] = [zoneFill, zoneLine, zoneCorners];
 
 /**
+ * The size of the markers where there are thousands of them (all the sales): small, and from far
+ * away without their paper edge and a little transparent, so that they read as the colours of
+ * the parts of the city and not as a carpet of dots. A group would show its count instead, and
+ * the mean of its colours, which is nearly always the middle one.
+ */
+export const LIGHT_SIZE = 0.6;
+
+/**
  * How large the markers are from far away, by how many there are: a thousand have to be small
  * to be told apart, and thirty can be seen without looking for them. Closer in they are all the
  * same size.
@@ -110,7 +120,7 @@ export function markerSize(locations: number): number {
   if (locations <= 800) {
     return 1.25;
   }
-  return locations <= 3000 ? 1 : 0.8;
+  return locations <= 3000 ? 1 : LIGHT_SIZE;
 }
 
 /** The radius of a marker by zoom, `extra` pixels wider; a building's is larger. */
@@ -169,17 +179,23 @@ const isFavourite: FilterSpecification = ['==', ['get', 'fav'], true];
  * (`markerSize`).
  */
 export function locationLayers(size: number): LayerProps[] {
-  // The paper edge that keeps neighbours apart: thin while they are small and many. The ring of
-  // one that is listed no more has to show from far away too.
+  // The paper edge that keeps neighbours apart: thin while they are small and many, and none
+  // while thousands are seen from far away. The ring of one that is listed no more has to show
+  // from far away too.
+  const light = size === LIGHT_SIZE;
   const edge: ExpressionSpecification = [
     'interpolate',
     ['linear'],
     ['zoom'],
     10,
-    ['case', isGone, 1.25, size <= 1 ? 0.5 : 1],
+    ['case', isGone, 1.25, light ? 0 : size <= 1 ? 0.5 : 1],
+    ...(light ? [12.5, ['case', isGone, 1.25, 0] as ExpressionSpecification] : []),
     14,
     ['case', isGone, 2, 1.5],
   ];
+  const opacity: ExpressionSpecification | number = light
+    ? ['interpolate', ['linear'], ['zoom'], 12, 0.8, 14, 1]
+    : 1;
   return [
     {
       // Invisible and larger than the marker: the only layer of locations that takes clicks.
@@ -195,6 +211,8 @@ export function locationLayers(size: number): LayerProps[] {
         'circle-color': COLOUR,
         'circle-stroke-color': EDGE,
         'circle-stroke-width': edge,
+        'circle-opacity': opacity,
+        'circle-stroke-opacity': opacity,
       },
     },
     {

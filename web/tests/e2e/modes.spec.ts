@@ -670,3 +670,35 @@ test('the other mode starts at the top of its list', async ({ page }) => {
   await expect(count(page)).toHaveText(SALES);
   expect(await list.evaluate((element) => element.scrollTop)).toBe(0);
 });
+
+test('with as many sales as the real ones, the markers are lighter from far away', async ({
+  page,
+}) => {
+  // Some 15,000, at more than 3,000 places: no paper edge and a little transparent far away.
+  await page.addInitScript(() => sessionStorage.setItem('pi:mock-sales', '15000'));
+  const errors = collectErrors(page);
+  await openApp(page, '/?op=sale');
+  await expect(count(page)).toHaveText('14.999 homes for sale of 15.000 active listings');
+  const opacity = () =>
+    page.evaluate(() =>
+      (window as unknown as TestWindow).__test.map.getPaintProperty(
+        'loc-circles',
+        'circle-opacity',
+      ),
+    );
+  const LIGHT = ['interpolate', ['linear'], ['zoom'], 12, 0.8, 14, 1];
+  expect(await locations(page)).toBeGreaterThan(3000);
+  expect(await opacity()).toEqual(LIGHT);
+
+  // Filters that leave fewer than 3,000 places bring the usual markers back.
+  const filters = page.getByRole('search', { name: 'Filters' });
+  await filters.getByRole('button', { name: /^Apartments, / }).click();
+  await whenIdle(page);
+  expect(await locations(page)).toBeGreaterThan(3000);
+  expect(await opacity()).toEqual(LIGHT);
+  await filters.getByRole('button', { name: /^3 bedrooms, / }).click();
+  await whenIdle(page);
+  expect(await locations(page)).toBeLessThanOrEqual(3000);
+  expect(await opacity()).toBe(1);
+  expect(errors).toEqual([]);
+});
