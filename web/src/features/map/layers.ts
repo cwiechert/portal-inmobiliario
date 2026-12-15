@@ -40,11 +40,11 @@ export const MAP_COLORS = {
   paper: '#ffffff',
   ink: '#16181d',
   rule: '#7d8490',
-  'heat-1': '#f2c14e',
-  'heat-2': '#e88b3a',
-  'heat-3': '#c94f2e',
-  'heat-4': '#93304a',
-  'heat-5': '#4b1d4f',
+  'heat-1': '#2b6cb0',
+  'heat-2': '#6fa7d8',
+  'heat-3': '#e9c46a',
+  'heat-4': '#ec8b4c',
+  'heat-5': '#cc3a2b',
 } as const;
 const { paper: PAPER, ink: INK, rule: FAINT } = MAP_COLORS;
 const BOLD = ['Noto Sans Bold'];
@@ -168,8 +168,11 @@ const COLOUR: ExpressionSpecification = ['case', isGone, PAPER, HEAT];
 /** The edge of a marker: paper, or the ring of one that is listed no more. */
 const EDGE: ExpressionSpecification = ['case', isGone, FAINT, PAPER];
 
-/** The count on a marker: paper on the three dark colours, ink on the light ones and on grey. */
-const ON_COLOUR: ExpressionSpecification = ['match', ['get', 'heat'], [3, 4, 5], PAPER, INK];
+/**
+ * The count on a marker: paper on the two dark colours, at the ends of the scale; ink on the
+ * others and on grey.
+ */
+const ON_COLOUR: ExpressionSpecification = ['match', ['get', 'heat'], [1, 5], PAPER, INK];
 
 const hasSeveral: FilterSpecification = ['>', ['get', 'count'], 1];
 const isFavourite: FilterSpecification = ['==', ['get', 'fav'], true];

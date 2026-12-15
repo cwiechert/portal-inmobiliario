@@ -933,8 +933,9 @@
 >       second line), the line of a project (`from $1.676.000 $1.430.000 + $246.000`) needed
 >       235 px of the 232, and `tracking-tight` read crowded. The owner kept the system font, which
 >       is drawn for the small text most of the app is: do not add a font package.
-> 27. **Typed bounds in sight, and the price in either money (2026-12-15).** The owner could not
->     find where to type a figure: the fields were folded under the name of the range.
+> 27. **Typed bounds in sight, the price in either money, and cold to warm (2026-12-15).** The
+>     owner could not find where to type a figure (the fields were folded under the name of the
+>     range), asked for the price in CLP or UF in the filters, and for other colours.
 >     - **The two fields of a range are always there**, under its slider: `From` and `To`, each in
 >       a box with its name, and the note under them. While a thumb moves, they show where it is.
 >       The name of a range is no button. Esc in a field leaves out what is being typed; with
@@ -947,6 +948,14 @@
 >       along, rounded to whole UF or to ten thousand pesos. The choice stays when the filters are
 >       cleared and goes with the mode. The price per m² stays in the mode's money, and the list,
 >       the map and the order show the prices as before.
+>     - **Cold to warm.** The yellow-to-violet colours made little sense to the owner, and the
+>       black bars of the ranges looked heavy. Shown three palettes on the filters, the map and the
+>       list (cold to warm, green to red, one teal), they chose the first: the price per m² goes
+>       from blue, the cheapest fifth, to red, the dearest (`#2b6cb0`, `#6fa7d8`, `#e9c46a`,
+>       `#ec8b4c`, `#cc3a2b`), which reads without a legend and which no common colour blindness
+>       confuses (green to red would). The count on a marker is paper on the two ends and ink on
+>       the three in the middle. The bars of the other ranges are a steel grey-blue (`--steel`,
+>       `#7b8ba3`); what a range leaves out stays ash, and what is chosen stays ink.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

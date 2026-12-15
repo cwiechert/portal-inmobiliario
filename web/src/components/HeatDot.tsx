@@ -16,8 +16,8 @@ const HeatScaleContext = createContext<HeatScale | null>(null);
 export const HeatScaleProvider = HeatScaleContext.Provider;
 
 /**
- * The colour a price per m² has on the map, next to that price: from yellow, among the
- * cheapest fifth, to near black, among the dearest. Grey when the price is not known, and an
+ * The colour a price per m² has on the map, next to that price: from blue, among the
+ * cheapest fifth, to red, among the dearest. Grey when the price is not known, and an
  * empty grey ring when the portal no longer lists it (`listed` is false), like its marker.
  * `marker` draws it as the
  * open marker, with its ink ring, next to what names a place of the map. A screen reader gets

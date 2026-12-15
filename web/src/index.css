@@ -30,20 +30,23 @@
   /* Lines: dividers, and the edge of a field that must be found (3:1 on both surfaces). */
   --hairline: #dfe2e7;
   --rule: #7d8490;
-  /* The bars of a filter that its range leaves out. */
+  /* The bars of a filter that its range leaves out, and those it keeps where they have no
+     colours of their own (all but the price per m²). */
   --ash: #c3c8d0;
+  --steel: #7b8ba3;
   /* Text: figures and titles, supporting text, labels and metadata (4.5:1 even on the deep
      wash). */
   --ink: #16181d;
   --ink-soft: #4a505c;
   --ink-faint: #5b6270;
-  /* The price per m², from the cheapest to the dearest. Ink reads on the first two, paper on
-     the other three (4.5:1). */
-  --heat-1: #f2c14e;
-  --heat-2: #e88b3a;
-  --heat-3: #c94f2e;
-  --heat-4: #93304a;
-  --heat-5: #4b1d4f;
+  /* The price per m², from the cheapest to the dearest: cold to warm, blue to red (the owner's
+     choice of three, 2026-12-15), which no common colour blindness confuses. Paper reads on the
+     two ends, ink on the three in the middle (4.5:1). */
+  --heat-1: #2b6cb0;
+  --heat-2: #6fa7d8;
+  --heat-3: #e9c46a;
+  --heat-4: #ec8b4c;
+  --heat-5: #cc3a2b;
   /* The tags of a listing: fill, edge and text (7:1 and 8:1). */
   --mint: #dff3ec;
   --mint-line: #9fd3c1;
@@ -113,6 +116,7 @@
   --shadow-overlay: var(--overlay-shadow);
   --color-foreground-soft: var(--ink-soft);
   --color-ash: var(--ash);
+  --color-steel: var(--steel);
   --color-heat-1: var(--heat-1);
   --color-heat-2: var(--heat-2);
   --color-heat-3: var(--heat-3);

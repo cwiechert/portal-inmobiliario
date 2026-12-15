@@ -175,7 +175,7 @@ export function RangeEditor(props: Props) {
                 const start = domain.min + index * barWidth;
                 const chosen = start <= thumbHigh && start + barWidth > thumbLow;
                 const level = scale ? heatLevel(start + barWidth / 2, scale) : null;
-                const colour = level === null ? 'bg-foreground' : HEAT_COLOUR[level];
+                const colour = level === null ? 'bg-steel' : HEAT_COLOUR[level];
                 return (
                   <span
                     // biome-ignore lint/suspicious/noArrayIndexKey: the bars are fixed slices of the track
