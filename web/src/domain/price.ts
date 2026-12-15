@@ -21,9 +21,40 @@ export function perM2Of(
   return row.operation === 'rent' ? row.total_clp_per_m2 : row.price_uf_per_m2;
 }
 
+/** The money of a price: pesos or UF. */
+export type Money = 'clp' | 'uf';
+export const MONEYS = ['clp', 'uf'] as const satisfies readonly Money[];
+
+/** The money of a mode: what its prices are shown, ordered and filtered in. */
+export const OWN_MONEY: Record<Operation, Money> = { rent: 'clp', sale: 'uf' };
+
+/**
+ * What one of a mode's own money is in `money`, at the UF of today: 1 in its own money, a
+ * peso of a rent in UF, or a UF of a sale in pesos. The price filter may be set in either
+ * (`Filters.cur`). Null without the UF.
+ */
+export function moneyFactor(
+  operation: Operation,
+  money: Money,
+  ufClp: number | null,
+): number | null {
+  if (money === OWN_MONEY[operation]) {
+    return 1;
+  }
+  if (ufClp === null || !(ufClp > 0)) {
+    return null;
+  }
+  return money === 'uf' ? 1 / ufClp : ufClp;
+}
+
+/** A price in a money, or a bound of the price filter: `$1.866.000`, `UF 11.165`. */
+export function formatMoney(value: number, money: Money): string {
+  return money === 'clp' ? formatClp(value) : formatUf(value, 0);
+}
+
 /** A price of a mode, or a bound of its filter: `$1.866.000`, `UF 11.165`. */
 export function formatAmount(value: number, operation: Operation): string {
-  return operation === 'rent' ? formatClp(value) : formatUf(value, 0);
+  return formatMoney(value, OWN_MONEY[operation]);
 }
 
 /** A price per m² where its name says so (a column of the table): `$26.657`, `UF 62,5`. */

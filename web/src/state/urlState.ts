@@ -17,6 +17,7 @@ import { useMemo } from 'react';
 import { type Operation, OperationSchema } from '@/data/schema';
 import { BATHS, BEDS, type Filters, FURNISHED, NO_FILTERS, TYPES } from '@/domain/filters';
 import { MINE } from '@/domain/marks';
+import { MONEYS } from '@/domain/price';
 import { DEFAULT_SORT, SORT_KEYS, type SortKey } from '@/domain/sort';
 import { decodeZone, encodeZone, sameZone } from '@/domain/zone';
 
@@ -46,6 +47,7 @@ const filterParsers = {
   type: parseAsStringLiteral(TYPES),
   pmin: parseAsAmount,
   pmax: parseAsAmount,
+  cur: parseAsStringLiteral(MONEYS),
   beds: parseAsArrayOf(parseAsNumberLiteral(BEDS)).withDefault([]),
   baths: parseAsNumberLiteral(BATHS),
   amin: parseAsAmount,
@@ -160,14 +162,15 @@ export function useUrlState() {
   /**
    * The other mode: an entry of the history, so Back returns to the first one as it was. What
    * means the same in both stays (the view, the order, the zone, the bedrooms, the marks). What
-   * was open is not in the other mode; a price of one says nothing about the other, and the
-   * portal does not say whether a home for sale is furnished.
+   * was open is not in the other mode; a price of one says nothing about the other (nor does
+   * the money it was set in), and the portal does not say whether a home for sale is furnished.
    */
   const setMode = (operation: Operation) => {
     panelEntryPushed = false;
     void setState(
       {
-        ...{ op: operation, pmin: null, pmax: null, ppmin: null, ppmax: null, furn: null },
+        ...{ op: operation, pmin: null, pmax: null, cur: null, ppmin: null, ppmax: null },
+        furn: null,
         ...{ id: null, loc: null, p: null },
       },
       { history: 'push' },
@@ -191,11 +194,11 @@ export function useUrlState() {
   // must not filter thousands of rows again). nuqs keeps the arrays it parsed or was given. The
   // mode is among them, though it is no filter: with another one the results are others, and
   // whatever tells that by this object (`useStartAtTop`, `SidePanel`) has to see it.
-  const { op, q, type, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax } = state;
+  const { op, q, type, pmin, pmax, cur, beds, baths, amin, amax, ppmin, ppmax } = state;
   const { furn, dmin, dmax, fresh, mine, outl, zone } = state;
   const filters: Filters & { op: Operation } = useMemo(
     () => ({
-      ...{ op, q, type, pmin, pmax, beds, baths, amin, amax, ppmin, ppmax },
+      ...{ op, q, type, pmin, pmax, cur, beds, baths, amin, amax, ppmin, ppmax },
       ...{ furn, dmin, dmax, fresh, mine, outl, zone },
     }),
     [
@@ -204,6 +207,7 @@ export function useUrlState() {
       type,
       pmin,
       pmax,
+      cur,
       beds,
       baths,
       amin,
@@ -243,8 +247,11 @@ export function useUrlState() {
     );
   };
 
-  /** Back to no filter at all. The view, the order and the open listing stay. */
-  const clearFilters = () => setFilters(NO_FILTERS);
+  /**
+   * Back to no filter at all. The view, the order, the open listing and the money of the price
+   * (no filter, but how it is read) stay.
+   */
+  const clearFilters = () => setFilters({ ...NO_FILTERS, cur });
 
   const setSort = (sort: SortKey) => {
     panelEntryPushed = false;

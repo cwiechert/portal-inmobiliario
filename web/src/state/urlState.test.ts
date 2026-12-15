@@ -196,6 +196,8 @@ describe('filters in the URL', () => {
     expect(urlParsers.beds.parse('2,9,x,4')).toEqual([2, 4]);
     expect(urlParsers.type.parse('house')).toBe('house');
     expect(urlParsers.type.parse('office')).toBeNull();
+    expect(urlParsers.cur.parse('uf')).toBe('uf');
+    expect(urlParsers.cur.parse('usd')).toBeNull();
     expect(urlParsers.baths.parse('7')).toBeNull();
     expect(urlParsers.furn.parse('maybe')).toBeNull();
     expect(urlParsers.dmax.parse('a week')).toBeNull();

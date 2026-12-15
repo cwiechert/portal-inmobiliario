@@ -5,7 +5,7 @@ import type { ListingRow, Operation } from '@/data/schema';
 import { percentile } from '@/lib/stats';
 import { fold } from '@/lib/text';
 import { inMineView, type Marks, type Mine } from './marks';
-import { amountOf, perM2Of } from './price';
+import { amountOf, type Money, moneyFactor, OWN_MONEY, perM2Of } from './price';
 import { isOutlier } from './quality';
 import { isInside, type Zone } from './zone';
 
@@ -22,11 +22,19 @@ export type Filters = {
   /** Null shows both types. */
   type: (typeof TYPES)[number] | null;
   /**
-   * Price, both ends included, in the unit of the mode (`amountOf`): what a month of a rent
-   * costs in pesos (the rent plus the building fees), or the price of a sale in UF.
+   * Price, both ends included, in the money of the mode (`amountOf`): what a month of a rent
+   * costs in pesos (the rent plus the building fees), or the price of a sale in UF. In `cur`
+   * when that is set.
    */
   pmin: number | null;
   pmax: number | null;
+  /**
+   * The other money, when the price range is set in it: UF for a rent, pesos for a sale, at the
+   * UF of today. Null is the mode's own. It is no filter (it changes what the bounds mean, not
+   * which listings pass), and the checks read the bounds in the mode's own money: give them
+   * `inOwnMoney(filters, …)`.
+   */
+  cur: Money | null;
   beds: readonly (typeof BEDS)[number][];
   baths: (typeof BATHS)[number] | null;
   /** Area in m². */
@@ -57,6 +65,7 @@ export const NO_FILTERS: Filters = {
   type: null,
   pmin: null,
   pmax: null,
+  cur: null,
   beds: [],
   baths: null,
   amin: null,
@@ -130,6 +139,59 @@ export const RANGES = {
 } as const;
 export type RangeName = keyof typeof RANGES;
 
+/**
+ * The step of the price range in the other money (`Filters.cur`): a whole UF of a rent, ten
+ * million pesos of a sale (some UF 250, its step in UF).
+ */
+const OTHER_PRICE_STEP: Record<Operation, number> = { rent: 1, sale: 10_000_000 };
+
+/** What a bound becomes in the other money is rounded to this: whole UF, or ten thousand pesos. */
+const BOUND_ROUNDING: Record<Money, number> = { clp: 10_000, uf: 1 };
+
+/**
+ * The filters with the bounds of the price in the mode's own money, which is what the checks
+ * read: those typed in the other money divided by its factor (`moneyFactor`), unrounded. Without
+ * the UF of today they cannot be read, and the price lets every listing through until it comes.
+ * The same object when there is nothing to change.
+ */
+export function inOwnMoney<T extends Filters>(
+  filters: T,
+  operation: Operation,
+  ufClp: number | null,
+): T {
+  if (filters.cur === null) {
+    return filters;
+  }
+  const factor = moneyFactor(operation, filters.cur, ufClp);
+  const own = (bound: number | null) => (bound === null || factor === null ? null : bound / factor);
+  return { ...filters, cur: null, pmin: own(filters.pmin), pmax: own(filters.pmax) };
+}
+
+/**
+ * The change of filters that sets the price range in `money`: its bounds are taken there at the
+ * UF of today and rounded (`BOUND_ROUNDING`), or let go without it.
+ */
+export function priceInMoney(
+  filters: Pick<Filters, 'cur' | 'pmin' | 'pmax'>,
+  operation: Operation,
+  money: Money,
+  ufClp: number | null,
+): Pick<Filters, 'cur' | 'pmin' | 'pmax'> {
+  const own = OWN_MONEY[operation];
+  const from = moneyFactor(operation, filters.cur ?? own, ufClp);
+  const to = moneyFactor(operation, money, ufClp);
+  const unit = BOUND_ROUNDING[money];
+  const moved = (bound: number | null) =>
+    bound === null || from === null || to === null
+      ? null
+      : Math.round(((bound / from) * to) / unit) * unit;
+  return {
+    cur: money === own ? null : money,
+    pmin: moved(filters.pmin),
+    pmax: moved(filters.pmax),
+  };
+}
+
 /** A listing whose date is not known: it has no days on the market to filter by. */
 export function isUndated(row: Pick<ListingRow, 'listed_date_source' | 'days_on_market'>): boolean {
   return row.listed_date_source === 'unknown' || row.days_on_market === null;
@@ -201,6 +263,9 @@ function checksFor(filters: Filters, marks: Marks, skip?: FilterGroup): Check[] 
     });
   }
 
+  if (filters.cur !== null && (filters.pmin !== null || filters.pmax !== null)) {
+    throw new Error('The price bounds are in another money: check inOwnMoney(filters, …)');
+  }
   for (const name of Object.keys(RANGES) as RangeName[]) {
     const range = RANGES[name];
     const min = filters[range.min];
@@ -394,15 +459,27 @@ export function rangeDomain(values: readonly number[], step: number): RangeDomai
  * The ends of the sliders. They are measured on the listed ones that are not outliers,
  * whatever the filters and the marks say, so the sliders keep their scale while those change. A
  * range with `ends` of its own takes those, as long as some listing has the value. `rows` are
- * all rents or all sales, which `operation` says.
+ * all rents or all sales, which `operation` says. The price is in `money` (its figures by the
+ * factor of `moneyFactor`, which `ufClp` gives: null without it).
  */
 export function rangeDomains(
   rows: readonly ListingRow[],
   operation: Operation,
+  money: Money = OWN_MONEY[operation],
+  ufClp: number | null = null,
 ): Record<RangeName, RangeDomain | null> {
   const normal = rows.filter((row) => row.delisted_at === null && !isOutlier(row));
+  const factor = moneyFactor(operation, money, ufClp);
   const domainOf = (name: RangeName): RangeDomain | null => {
     const { ends } = RANGES[name];
+    if (name === 'price' && money !== OWN_MONEY[operation]) {
+      return factor === null
+        ? null
+        : rangeDomain(
+            rangeValues(normal, name).map((value) => value * factor),
+            OTHER_PRICE_STEP[operation],
+          );
+    }
     const step = RANGES[name].step[operation];
     const values = rangeValues(normal, name);
     if (ends === null || values.length === 0) {

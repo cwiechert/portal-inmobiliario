@@ -933,6 +933,20 @@
 >       second line), the line of a project (`from $1.676.000 $1.430.000 + $246.000`) needed
 >       235 px of the 232, and `tracking-tight` read crowded. The owner kept the system font, which
 >       is drawn for the small text most of the app is: do not add a font package.
+> 27. **Typed bounds in sight, and the price in either money (2026-12-15).** The owner could not
+>     find where to type a figure: the fields were folded under the name of the range.
+>     - **The two fields of a range are always there**, under its slider: `From` and `To`, each in
+>       a box with its name, and the note under them. While a thumb moves, they show where it is.
+>       The name of a range is no button. Esc in a field leaves out what is being typed; with
+>       nothing being typed it closes the open listing or ends the drawing of a zone, as Esc does
+>       anywhere else. The cross that takes the bounds away hands the keyboard to the slider.
+>     - **The price filter in CLP or in UF.** A choice next to the name of the price range sets it
+>       in the other money of the mode at the UF of today: UF for a rent (the rent plus the
+>       building fees), pesos for a sale. The address keeps what was typed and the money (`cur`);
+>       the filter reads it back in the mode's own money. Changing the money takes the bounds
+>       along, rounded to whole UF or to ten thousand pesos. The choice stays when the filters are
+>       cleared and goes with the mode. The price per m² stays in the mode's money, and the list,
+>       the map and the order show the prices as before.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

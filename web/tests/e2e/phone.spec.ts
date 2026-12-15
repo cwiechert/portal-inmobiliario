@@ -43,7 +43,7 @@ const sheet = (page: Page) => page.getByRole('dialog', { name: 'Filters' });
 /** A choice of the filters, by its name alone: after it the button says how many it leaves. */
 const choice = (page: Page, name: string) =>
   sheet(page).getByRole('button', { name: new RegExp(`^${name}, [\\d.]+ listings?$`) });
-/** A range of the filters; its name unfolds the two fields. */
+/** A range of the filters: its chart, its slider and its two fields. */
 const range = (page: Page, name: string) => sheet(page).getByRole('group', { name, exact: true });
 const details = (page: Page) => page.getByRole('region', { name: 'Listing details' });
 
@@ -420,7 +420,6 @@ test('the filters open over the whole screen and act at once', async ({ page }) 
   await choice(page, '3 bedrooms').tap();
   await expect(show).toHaveText('Show 718 listings');
   const price = sheet(page).getByRole('slider', { name: 'Maximum: Price per month' });
-  await range(page, 'Price per month').getByRole('button', { name: 'Price' }).tap();
   const to = range(page, 'Price per month').getByLabel('To', { exact: true });
   await to.fill('2000000');
   await to.press('Enter');
@@ -432,8 +431,6 @@ test('the filters open over the whole screen and act at once', async ({ page }) 
   ).toBeVisible();
   await choice(page, 'Furnished').tap();
   await expect(show).toHaveText('Show 78 listings');
-  const unfoldDays = range(page, 'Days on market').getByRole('button', { name: 'Days on market' });
-  await unfoldDays.first().tap();
   const days = range(page, 'Days on market').getByLabel('To', { exact: true });
   await days.fill('90');
   await days.press('Enter');
@@ -463,9 +460,9 @@ test('the filters open over the whole screen and act at once', async ({ page }) 
   await expect(fresh).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => query(page).fresh).toBe('true');
   // Every button of the sheet has the same weight of letter, set or not, but the one that
-  // closes it on the results, and the names of the ranges. (The cross has no text.)
+  // closes it on the results. (The cross has no text.)
   const bolder = await sheet(page)
-    .locator('button:not([aria-expanded])')
+    .locator('button')
     .filter({ hasText: /./ })
     .evaluateAll((buttons) =>
       buttons
@@ -896,13 +893,13 @@ test('the days on market are a range of the filters, with a note on the listings
   const lower = sheet(page).getByRole('slider', { name: 'Minimum: Days on market' });
   const upper = sheet(page).getByRole('slider', { name: 'Maximum: Days on market' });
   const days = range(page, 'Days on market');
-  const unfold = days.getByRole('button', { name: 'Days on market', exact: true });
   const from = days.getByLabel('From', { exact: true });
   const to = days.getByLabel('To', { exact: true });
   const note = days.getByText(/no known date/);
 
-  // Its name unfolds its two fields and its note.
-  await unfold.tap();
+  // Its two fields and its note are there.
+  await expect(from).toHaveValue('');
+  await expect(to).toHaveValue('');
   await expect(lower).toHaveAttribute('aria-valuetext', 'No minimum');
   await expect(upper).toHaveAttribute('aria-valuetext', 'No limit');
   await expect(note).toHaveText('30 listings have no known date and never match.');
@@ -939,7 +936,6 @@ test('the days on market are a range of the filters, with a note on the listings
   await expect(filtersButton(page)).toHaveText('Filters (1)');
   await filtersButton(page).tap();
   await expect(days).toContainText('1 day to 7 days');
-  await unfold.tap();
   await expect(from).toHaveValue('1');
   await expect(to).toHaveValue('7');
   await sheet(page).getByRole('button', { name: 'Clear filters' }).tap();

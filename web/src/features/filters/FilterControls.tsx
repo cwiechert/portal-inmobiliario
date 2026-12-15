@@ -3,6 +3,7 @@ import { type ReactNode, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Toggle } from '@/components/ui/toggle';
+import { useRates } from '@/data/rates';
 import type { ListingRow } from '@/data/schema';
 import type { HeatScale } from '@/domain/colorScale';
 import {
@@ -12,7 +13,9 @@ import {
   choiceCounts,
   countUndated,
   FURNISHED,
+  inOwnMoney,
   NEW_DAYS,
+  priceInMoney,
   RANGES,
   type RangeName,
   rangeChange,
@@ -21,6 +24,7 @@ import {
   TYPES,
 } from '@/domain/filters';
 import { type Marks, MINE } from '@/domain/marks';
+import { type Money, moneyFactor, OWN_MONEY } from '@/domain/price';
 import { en } from '@/i18n/en';
 import { formatInteger } from '@/lib/format';
 import { useUrlState } from '@/state/urlState';
@@ -69,22 +73,28 @@ export function FilterControls({
   inSheet?: boolean;
 }) {
   const { op, filters, setFilters } = useUrlState();
-  const domains = useMemo(() => rangeDomains(rows, op), [rows, op]);
+  // The price may be set in the other money of the mode (UF for a rent, pesos for a sale): its
+  // range is drawn in it, and the checks read it in the mode's own at the UF of today.
+  const ufClp = useRates().data?.uf_clp ?? null;
+  const money = filters.cur ?? OWN_MONEY[op];
+  const own = useMemo(() => inOwnMoney(filters, op, ufClp), [filters, op, ufClp]);
+  const domains = useMemo(() => rangeDomains(rows, op, money, ufClp), [rows, op, money, ufClp]);
   const values = useMemo(() => {
-    const valuesOf = (name: RangeName) =>
-      rangeValues(applyFilters(rows, filters, marks, name), name);
+    const valuesOf = (name: RangeName) => rangeValues(applyFilters(rows, own, marks, name), name);
+    const factor = moneyFactor(op, money, ufClp);
     return {
-      price: valuesOf('price'),
+      price: factor === null ? [] : valuesOf('price').map((value) => value * factor),
       area: valuesOf('area'),
       ppm2: valuesOf('ppm2'),
       days: valuesOf('days'),
     };
-  }, [rows, filters, marks]);
-  const undated = useMemo(() => countUndated(rows, filters, marks), [rows, filters, marks]);
+  }, [rows, own, marks, op, money, ufClp]);
+  const undated = useMemo(() => countUndated(rows, own, marks), [rows, own, marks]);
   const counts = useMemo(
-    () => (ready ? choiceCounts(rows, filters, marks) : null),
-    [ready, rows, filters, marks],
+    () => (ready ? choiceCounts(rows, own, marks) : null),
+    [ready, rows, own, marks],
   );
+  const setMoney = (next: Money) => setFilters(priceInMoney(filters, op, next, ufClp));
 
   const range = (name: RangeName, note: string | null = null) => (
     <RangeEditor
@@ -98,6 +108,7 @@ export function FilterControls({
       scale={name === 'ppm2' ? scale : null}
       onChange={(min, max) => setFilters(rangeChange(name, min, max))}
       note={note}
+      money={name === 'price' ? { value: money, onChange: setMoney } : undefined}
     />
   );
 
@@ -140,7 +151,10 @@ export function FilterControls({
         onChange={(chosen) => setFilters({ type: theNew(chosen, filters.type) })}
       />
 
-      {range('price', en.filters.priceNote[op])}
+      {range(
+        'price',
+        money === OWN_MONEY[op] ? en.filters.priceNote[op] : en.filters.priceNoteOther[op],
+      )}
       {range('area')}
       {range('ppm2', en.filters.ppm2Note[op])}
       {range('days', undated > 0 ? en.filters.undated(formatInteger(undated)) : null)}

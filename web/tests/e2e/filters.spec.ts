@@ -1,9 +1,9 @@
 import {
+  chooseMode,
   collectErrors,
   count,
   expect,
   jumpTo,
-  type Locator,
   openApp,
   type Page,
   query,
@@ -32,10 +32,8 @@ const mapRegion = (page: Page) => page.getByRole('region', { name: 'Map of listi
 /** A choice of a filter, by its name alone: after it the button says how many it leaves. */
 const choice = (page: Page, name: string) =>
   column(page).getByRole('button', { name: new RegExp(`^${name}, [\\d.]+ listings?$`) });
-/** A range of the filters; its name unfolds the two fields. */
+/** A range of the filters: its chart, its slider and its two fields. */
 const range = (page: Page, name: string) => column(page).getByRole('group', { name, exact: true });
-const unfold = (box: Locator, name: string) =>
-  box.getByRole('button', { name, exact: true }).click();
 /** `Clear 2 filters`, over the filters; not there while none is set. */
 const clear = (page: Page) =>
   column(page)
@@ -81,8 +79,7 @@ test('each filter narrows the list and the map, and "Clear" takes them all away'
   // starts at $500.000, and no listing with two or three bedrooms costs less than $650.000.
   const price = range(page, 'Price per month');
   await expect(price).toContainText('Any');
-  await expect(price.getByLabel('To', { exact: true })).toHaveCount(0);
-  await unfold(price, 'Price');
+  await expect(price.getByLabel('To', { exact: true })).toHaveValue('');
   await price.getByLabel('To', { exact: true }).fill('2000000');
   await price.getByLabel('To', { exact: true }).press('Enter');
   await expect(count(page)).toHaveText(found('401'));
@@ -104,7 +101,6 @@ test('each filter narrows the list and the map, and "Clear" takes them all away'
   // Days on market: a range like the price. Its note counts the listings without a known
   // date among those the other filters keep.
   const days = range(page, 'Days on market');
-  await unfold(days, 'Days on market');
   await expect(days).toHaveAccessibleDescription('1 listing has no known date and never matches.');
   await days.getByLabel('To', { exact: true }).fill('90');
   await days.getByLabel('To', { exact: true }).press('Enter');
@@ -116,12 +112,12 @@ test('each filter narrows the list and the map, and "Clear" takes them all away'
     .toEqual({ beds: '2,3', pmin: '650000', pmax: '2000000', furn: 'yes', dmax: '90' });
 
   // A choice lets go when it is pressed again. A range has a button that takes its bounds
-  // away, and the keyboard stays on its name.
+  // away, and the keyboard goes on to its slider.
   await choice(page, 'Furnished').click();
   await expect(count(page)).toHaveText(found('100'));
   await column(page).getByRole('button', { name: 'Remove the filter: Days on market' }).click();
   await expect(count(page)).toHaveText(found('401'));
-  await expect(days.getByRole('button', { name: 'Days on market', exact: true })).toBeFocused();
+  await expect(days.getByRole('slider', { name: 'Minimum: Days on market' })).toBeFocused();
 
   await expect(clear(page)).toHaveText('Clear 2 filters');
   await clear(page).click();
@@ -440,12 +436,10 @@ test('the price and the price per m² are filtered on the rent plus the common e
   // Each of the two ranges says what it reads: written under its fields, and said with its name.
   const priceNote = 'In pesos: rent plus common expenses, when the listing states them.';
   const price = range(page, 'Price per month');
-  await unfold(price, 'Price');
   await expect(price.getByText(priceNote)).toBeVisible();
   await expect(price).toHaveAccessibleDescription(priceNote);
   const perM2 = range(page, 'Price per m²');
   await expect(perM2).toContainText('from $24.000');
-  await unfold(perM2, 'Price per m²');
   const perM2Note = 'In pesos, on the rent plus common expenses.';
   await expect(perM2.getByText(perM2Note)).toBeVisible();
   await expect(perM2).toHaveAccessibleDescription(perM2Note);
@@ -479,12 +473,67 @@ test('the search finds listings by words of the title or by id, and an empty res
   await expect(rows(page).first()).toBeFocused();
 });
 
+test('the price can be set in the other money of the mode, at the UF of today', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  // The mock's UF is $41.467,45: UF 48 is $1.990.437,6, and every total is in whole pesos.
+  await openApp(page, '/?pmax=1990437');
+  const inPesos = await count(page).textContent();
+  await page.goto('/?pmax=2000000');
+  await whenIdle(page);
+  const price = range(page, 'Price per month');
+  const money = (name: string) => price.getByRole('radio', { name, exact: true });
+  const to = price.getByLabel('To', { exact: true });
+  await expect(money('CLP')).toBeChecked();
+  await expect(count(page)).not.toHaveText(inPesos ?? '');
+
+  // A rent in UF: the bound is taken along, rounded to whole UF, and read back at the UF.
+  await money('UF').click();
+  await expect.poll(() => query(page)).toEqual({ pmax: '48', cur: 'uf' });
+  await expect(money('UF')).toBeChecked();
+  await expect(to).toHaveValue('48');
+  await expect(price).toContainText('up to UF 48');
+  await expect(price).toHaveAccessibleDescription(
+    'In UF at the value of today: rent plus common expenses, when the listing states them.',
+  );
+  await expect(count(page)).toHaveText(inPesos ?? '');
+  await to.fill('40');
+  await to.press('Enter');
+  await expect.poll(() => query(page)).toEqual({ pmax: '40', cur: 'uf' });
+  await expect(count(page)).not.toHaveText(inPesos ?? '');
+
+  // Back in pesos, to ten thousand: $1.658.698 is $1.660.000.
+  await money('CLP').click();
+  await expect.poll(() => query(page)).toEqual({ pmax: '1660000' });
+  await expect(to).toHaveValue('1.660.000');
+
+  // The money stays when the filters are cleared, and goes with the mode.
+  await money('UF').click();
+  await expect.poll(() => query(page).cur).toBe('uf');
+  await expect(clear(page)).toHaveText('Clear 1 filter');
+  await clear(page).click();
+  await expect.poll(() => query(page)).toEqual({ cur: 'uf' });
+  await expect(money('UF')).toBeChecked();
+  await chooseMode(page, 'Sale');
+  await expect.poll(() => query(page)).toEqual({ op: 'sale' });
+
+  // A sale in pesos, at the UF of today.
+  const salePrice = range(page, 'Price');
+  await salePrice.getByLabel('From', { exact: true }).fill('4000');
+  await salePrice.getByLabel('From', { exact: true }).press('Enter');
+  await salePrice.getByRole('radio', { name: 'CLP', exact: true }).click();
+  await expect.poll(() => query(page)).toEqual({ op: 'sale', pmin: '165870000', cur: 'clp' });
+  await expect(salePrice).toContainText('from $165.870.000');
+  await expect(salePrice).toHaveAccessibleDescription('In pesos at the UF of today.');
+  expect(errors).toEqual([]);
+});
+
 test('typed bounds are put in order, and the cross takes them away', async ({ page }) => {
   await openApp(page);
   const area = range(page, 'Area');
   const remove = area.getByRole('button', { name: 'Remove the filter: Area' });
   await expect(remove).toHaveCount(0);
-  await unfold(area, 'Area');
 
   await area.getByLabel('From', { exact: true }).fill('120');
   await area.getByLabel('To', { exact: true }).fill('60');
@@ -514,7 +563,6 @@ test('the days on market are a range: its fields, its slider and the address', a
   const errors = collectErrors(page);
   await openApp(page);
   const days = range(page, 'Days on market');
-  await unfold(days, 'Days on market');
   const from = days.getByLabel('From', { exact: true });
   const to = days.getByLabel('To', { exact: true });
   const lower = days.getByRole('slider', { name: 'Minimum: Days on market' });
@@ -575,7 +623,6 @@ test('the days on market are a range: its fields, its slider and the address', a
   await whenIdle(page);
   await expect(count(page)).toHaveText(found('1.107'));
   await expect(days).toContainText('from 1 day');
-  await unfold(days, 'Days on market');
   await expect(from).toHaveValue('1');
   await expect(to).toHaveValue('');
   await expect(lower).toHaveAttribute('aria-valuetext', '1 day');
@@ -684,9 +731,9 @@ test('every control of the filters has the same weight of letter, set or not, an
       .locator(selector)
       .filter({ hasText: /./ })
       .evaluateAll((texts) => [...new Set(texts.map((text) => getComputedStyle(text).fontWeight))]);
-  // What can be pressed, but for the names of the ranges, which unfold their fields.
-  const controls = 'button:not([aria-controls]), [role="combobox"]';
-  const names = 'button[aria-controls]:not([role="combobox"]), p[aria-hidden="true"]';
+  // What can be pressed, and the names of the filters (a range's too), which are for the eye.
+  const controls = 'button, [role="combobox"]';
+  const names = 'p[aria-hidden="true"]';
   await openApp(page);
   expect(await weights(controls)).toEqual(['400']);
   expect(await weights(names)).toEqual(['600']);
@@ -948,14 +995,14 @@ test('Esc leaves the drawing, and the visible map can be taken as the zone', asy
   await expect(page.getByRole('listbox')).toHaveCount(0);
   await expect(strip).toContainText('2 corners');
 
-  // So it does in a field of a range: what was typed is left out, its fields fold, and the
-  // drawing and the open listing stay.
+  // So it does in a field of a range: what was typed is left out, the field keeps the focus,
+  // and the drawing and the open listing stay.
   const area = range(page, 'Area');
-  await unfold(area, 'Area');
-  await area.getByLabel('From', { exact: true }).fill('80');
+  const from = area.getByLabel('From', { exact: true });
+  await from.fill('80');
   await page.keyboard.press('Escape');
-  await expect(area.getByLabel('From', { exact: true })).toHaveCount(0);
-  await expect(area.getByRole('button', { name: 'Area', exact: true })).toBeFocused();
+  await expect(from).toHaveValue('');
+  await expect(from).toBeFocused();
   await expect(area).toContainText('Any');
   await expect(strip).toContainText('2 corners');
   await whenIdle(page);

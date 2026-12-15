@@ -9,12 +9,16 @@ type Props<T extends string> = {
   onChange: (value: T) => void;
   /** `filled`: buttons in a tray, the chosen one in ink. `tabs`: words, underlined. */
   look: 'filled' | 'tabs';
+  /** `small`: a `filled` one inside a line of text (the money of the price filter). */
+  size?: 'small';
   className?: string;
 };
 
 const ITEM = {
   filled:
     'h-8 flex-1 rounded-md px-3.5 text-foreground-soft hover:bg-background/60 data-[state=on]:hover:bg-primary data-[state=on]:hover:text-primary-foreground max-md:h-11',
+  small:
+    'h-5 min-w-0 rounded-[4px] px-1.5 text-xs font-normal text-foreground-soft hover:bg-background/60 data-[state=on]:hover:bg-primary data-[state=on]:hover:text-primary-foreground max-md:h-11 max-md:min-w-11',
   tabs: 'h-14 rounded-none border-y-2 border-transparent px-0.5 max-md:h-14 text-foreground-soft hover:bg-transparent data-[state=on]:border-t-transparent data-[state=on]:border-b-foreground data-[state=on]:bg-transparent data-[state=on]:text-foreground',
 } as const;
 
@@ -23,7 +27,7 @@ const ITEM = {
  * always chosen, so a click on it changes nothing.
  */
 export function Segmented<T extends string>(props: Props<T>) {
-  const { label, value, options, onChange, look, className } = props;
+  const { label, value, options, onChange, look, size, className } = props;
   return (
     <ToggleGroup
       type="single"
@@ -37,10 +41,18 @@ export function Segmented<T extends string>(props: Props<T>) {
           onChange(option.value);
         }
       }}
-      className={cn(look === 'filled' && 'rounded-lg bg-muted p-0.5', className)}
+      className={cn(
+        look === 'filled' && 'rounded-lg bg-muted p-0.5',
+        size === 'small' && 'rounded-md',
+        className,
+      )}
     >
       {options.map((option) => (
-        <ToggleGroupItem key={option.value} value={option.value} className={ITEM[look]}>
+        <ToggleGroupItem
+          key={option.value}
+          value={option.value}
+          className={ITEM[size === 'small' ? 'small' : look]}
+        >
           {option.label}
         </ToggleGroupItem>
       ))}

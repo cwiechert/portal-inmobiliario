@@ -9,8 +9,10 @@ import {
   FILTER_GROUPS,
   type Filters,
   histogram,
+  inOwnMoney,
   isNew,
   NO_FILTERS,
+  priceInMoney,
   rangeDomain,
   rangeDomains,
   rangeValues,
@@ -382,6 +384,8 @@ describe('activeGroups', () => {
       type: 'house',
       pmin: 1,
       pmax: 2,
+      // The money of the price is no group of its own.
+      cur: 'uf',
       beds: [1],
       baths: 2,
       amin: 3,
@@ -515,6 +519,27 @@ describe('rangeDomains', () => {
     });
   });
 
+  it('measures the price in the other money at the UF of today, with steps of its own', () => {
+    const rents = [row('A', { total_clp: 800_000 }), row('B', { total_clp: 1_900_000 })];
+    // UF 20 and UF 47,5.
+    expect(rangeDomains(rents, 'rent', 'uf', 40_000).price).toEqual({ min: 20, max: 48, step: 1 });
+    expect(rangeDomains(rents, 'rent', 'uf', null).price).toBeNull();
+    expect(rangeDomains(rents, 'rent', 'clp', null).price).toEqual({
+      min: 800_000,
+      max: 1_900_000,
+      step: 50_000,
+    });
+    const sales = [
+      row('C', { operation: 'sale', price_uf: 8_223.51 }),
+      row('D', { operation: 'sale', price_uf: 49_870 }),
+    ];
+    expect(rangeDomains(sales, 'sale', 'clp', 40_000).price).toEqual({
+      min: 340_000_000,
+      max: 1_980_000_000,
+      step: 10_000_000,
+    });
+  });
+
   it('has no slider for a column without values', () => {
     const rows = [row('A', { area_m2: null, total_clp_per_m2: null })];
     expect(rangeDomains(rows, 'rent')).toEqual({
@@ -522,6 +547,58 @@ describe('rangeDomains', () => {
       area: null,
       ppm2: null,
       days: null,
+    });
+  });
+});
+
+describe('the price in the other money', () => {
+  const UF = 41_467.45;
+
+  it('is read in the mode’s own at the UF of today, unrounded', () => {
+    const rent = { ...NO_FILTERS, cur: 'uf' as const, pmin: 20, pmax: 30 };
+    expect(inOwnMoney(rent, 'rent', 40_000)).toEqual({
+      ...NO_FILTERS,
+      pmin: 800_000,
+      pmax: 1_200_000,
+    });
+    const sale = { ...NO_FILTERS, cur: 'clp' as const, pmax: 400_000_000 };
+    expect(inOwnMoney(sale, 'sale', 40_000)).toEqual({ ...NO_FILTERS, pmax: 10_000 });
+    const rows = [row('A', { total_clp: 1_000_000 }), row('B', { total_clp: 1_300_000 })];
+    expect(ids(applyFilters(rows, inOwnMoney(rent, 'rent', 40_000), NO_MARKS))).toBe('A');
+  });
+
+  it('lets every listing through without the UF, and changes nothing in the own money', () => {
+    const rent = { ...NO_FILTERS, cur: 'uf' as const, pmin: 20 };
+    expect(inOwnMoney(rent, 'rent', null)).toEqual(NO_FILTERS);
+    const own = { ...NO_FILTERS, pmin: 800_000 };
+    expect(inOwnMoney(own, 'rent', 40_000)).toBe(own);
+  });
+
+  it('is refused by the checks until it is read in the own money', () => {
+    const rent = { ...NO_FILTERS, cur: 'uf' as const, pmin: 20 };
+    expect(() => applyFilters([row('A')], rent, NO_MARKS)).toThrow(/inOwnMoney/);
+    // Without bounds the money says nothing.
+    expect(ids(applyFilters([row('A')], { ...NO_FILTERS, cur: 'uf' }, NO_MARKS))).toBe('A');
+  });
+
+  it('takes the bounds along when the money changes, rounded, and back again', () => {
+    const inUf = priceInMoney({ cur: null, pmin: 1_200_000, pmax: null }, 'rent', 'uf', UF);
+    expect(inUf).toEqual({ cur: 'uf', pmin: 29, pmax: null });
+    expect(priceInMoney(inUf, 'rent', 'clp', UF)).toEqual({
+      cur: null,
+      pmin: 1_200_000,
+      pmax: null,
+    });
+    expect(priceInMoney({ cur: null, pmin: 4_000, pmax: 9_000 }, 'sale', 'clp', UF)).toEqual({
+      cur: 'clp',
+      pmin: 165_870_000,
+      pmax: 373_210_000,
+    });
+    // Without the UF they cannot be taken: they go.
+    expect(priceInMoney({ cur: null, pmin: 4_000, pmax: null }, 'sale', 'clp', null)).toEqual({
+      cur: 'clp',
+      pmin: null,
+      pmax: null,
     });
   });
 });

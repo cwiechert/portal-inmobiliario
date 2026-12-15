@@ -131,6 +131,13 @@ export const en = {
       rent: 'In pesos: rent plus common expenses, when the listing states them.',
       sale: 'In UF. A price published in pesos counts at the UF of today.',
     },
+    /** The same while the price is set in the other money of the mode. */
+    priceNoteOther: {
+      rent: 'In UF at the value of today: rent plus common expenses, when the listing states them.',
+      sale: 'In pesos at the UF of today.',
+    },
+    /** The choice of the money the price range is in. */
+    money: { label: 'Currency of the price', clp: 'CLP', uf: 'UF' },
     bedrooms: 'Bedrooms',
     /** The buttons: `1` … `4`, and `5+` for the last. */
     bedsOption: (count: string, orMore: boolean) => (orMore ? `${count}+` : count),
@@ -175,8 +182,6 @@ export const en = {
     noMax: 'No limit',
     minOf: (name: string) => `Minimum: ${name}`,
     maxOf: (name: string) => `Maximum: ${name}`,
-    /** On the name of a range, which unfolds a field for each end. */
-    typeBounds: 'Type the two ends',
     range: {
       any: 'Any',
       /** The same for the price per m², whose bars have the colours of the map. */

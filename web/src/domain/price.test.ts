@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { amountOf, displayPrice, formatAmount, formatPerM2, perM2Of, perM2Text } from './price';
+import {
+  amountOf,
+  displayPrice,
+  formatAmount,
+  formatMoney,
+  formatPerM2,
+  moneyFactor,
+  perM2Of,
+  perM2Text,
+} from './price';
 import { listing } from './testListing';
 
 /** An ordinary rent: one home, whose page was read. */
@@ -251,5 +260,21 @@ describe('displayPrice', () => {
     // Without a price there is none to be the lowest.
     const noPrice = { ...noRate, price: null, currency: null };
     expect(displayPrice({ ...noPrice, ...project })).toMatchObject({ main: null, lowest: false });
+  });
+});
+
+describe('the money of the price filter', () => {
+  it('is the mode’s own, or the other one at the UF of today', () => {
+    expect(moneyFactor('rent', 'clp', null)).toBe(1);
+    expect(moneyFactor('sale', 'uf', null)).toBe(1);
+    expect(moneyFactor('rent', 'uf', 40_000)).toBe(1 / 40_000);
+    expect(moneyFactor('sale', 'clp', 40_000)).toBe(40_000);
+    expect(moneyFactor('sale', 'clp', null)).toBeNull();
+    expect(moneyFactor('rent', 'uf', 0)).toBeNull();
+  });
+
+  it('writes a bound in it', () => {
+    expect(formatMoney(1_200_000, 'clp')).toBe('$1.200.000');
+    expect(formatMoney(29, 'uf')).toBe('UF 29');
   });
 });

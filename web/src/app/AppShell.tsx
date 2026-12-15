@@ -27,11 +27,18 @@ import { HeatScaleProvider } from '@/components/HeatDot';
 import { Button } from '@/components/ui/button';
 import { Toaster, type ToasterProps } from '@/components/ui/sonner';
 import { useActiveListings, useMarkedListings } from '@/data/listings';
+import { useRates } from '@/data/rates';
 import type { ListingRow, Operation, SearchArea } from '@/data/schema';
 import { useSearchArea } from '@/data/searchArea';
 import { type UserStateMap, useUserState } from '@/data/userState';
 import { heatScale } from '@/domain/colorScale';
-import { applyFilters, countDiscarded, countOutliers, viewBase } from '@/domain/filters';
+import {
+  applyFilters,
+  countDiscarded,
+  countOutliers,
+  inOwnMoney,
+  viewBase,
+} from '@/domain/filters';
 import { type Bounds, boundsOf, groupByLocation, toLocationCollection } from '@/domain/locations';
 import { keptIds, loadedRows } from '@/domain/marks';
 import { formatAmount } from '@/domain/price';
@@ -367,9 +374,13 @@ function ListingsView(props: {
   // of every listing of the mode (of its apartments or of its houses while those are chosen),
   // whatever the other filters, so a listing keeps its colour while the rest change.
   const scale = useMemo(() => heatScale(loaded, filters.type), [loaded, filters.type]);
+  // The filters as the checks read them: a price set in the other money is taken back to the
+  // mode's own at the UF of today.
+  const ufClp = useRates().data?.uf_clp ?? null;
+  const own = useMemo(() => inOwnMoney(filters, op, ufClp), [filters, op, ufClp]);
   // The listings the filters keep. The map, the list and the panels all show these and no other:
   // a marker counts the matching listings of its building.
-  const matching = useMemo(() => applyFilters(loaded, filters, marks), [loaded, filters, marks]);
+  const matching = useMemo(() => applyFilters(loaded, own, marks), [loaded, own, marks]);
   const { groupByKey, locations, matchBox } = useMemo(() => {
     const groups = groupByLocation(matching);
     return {
@@ -384,10 +395,10 @@ function ListingsView(props: {
   const visible = useMemo(() => sortListings(matching, sort), [matching, sort]);
   const { outliers, discarded } = useMemo(
     () => ({
-      outliers: countOutliers(loaded, filters, marks),
-      discarded: countDiscarded(loaded, filters, marks),
+      outliers: countOutliers(loaded, own, marks),
+      discarded: countDiscarded(loaded, own, marks),
     }),
-    [loaded, filters, marks],
+    [loaded, own, marks],
   );
   const outline = useMemo(() => toAreaOutline(searchArea), [searchArea]);
   // The first view shows the whole searched area and every listing; filters do not move the

@@ -159,7 +159,6 @@ test('a sale says its price in UF and in pesos, and nothing about a rent', async
   // The price of a range is the price, not one per month, and there is nothing to add to it.
   const filters = page.getByRole('search', { name: 'Filters' });
   const price = filters.getByRole('group', { name: 'Price', exact: true });
-  await price.getByRole('button', { name: 'Price', exact: true }).click();
   await expect(price.getByLabel('To', { exact: true })).toBeVisible();
   await expect(price).toHaveAccessibleDescription(
     'In UF. A price published in pesos counts at the UF of today.',
@@ -195,7 +194,6 @@ test('the sales are filtered and ordered by their UF, also the one published in 
   // The price per m² in UF too. A bound is whole: what is typed after the comma is left out.
   const perM2 = filters.getByRole('group', { name: 'Price per m²', exact: true });
   await price.getByRole('button', { name: 'Remove the filter: Price' }).click();
-  await perM2.getByRole('button', { name: 'Price per m²', exact: true }).click();
   await perM2.getByLabel('To', { exact: true }).fill('62,5');
   await perM2.getByLabel('To', { exact: true }).press('Enter');
   await expect(perM2).toContainText('up to UF 62');
@@ -617,7 +615,6 @@ test('a mode without listings is empty and says that, whatever the filters', asy
 
   // A range has no slider with nothing to measure, and can be typed all the same.
   const price = page.getByRole('group', { name: 'Price', exact: true });
-  await price.getByRole('button', { name: 'Price', exact: true }).click();
   await expect(price.getByRole('slider')).toHaveCount(0);
   await price.getByLabel('From', { exact: true }).fill('300000000');
   await page.keyboard.press('Enter');

@@ -23,6 +23,13 @@ describe('rangeText', () => {
     expect(rangeText('area', 50, null, 'sale')).toBe('from 50 m²');
   });
 
+  it('writes the price in the money it is set in, and the price per m² in the mode’s own', () => {
+    expect(rangeText('price', 30, 45, 'rent', 'uf')).toBe('UF 30 to UF 45');
+    expect(rangeText('price', null, 300_000_000, 'sale', 'clp')).toBe('up to $300.000.000');
+    expect(rangeText('ppm2', null, 85, 'sale', 'clp')).toBe('up to UF 85');
+    expect(boundTextAlone('price', 30, 'rent', 'uf')).toBe('UF 30');
+  });
+
   it('says that the price per m² colours the map while it filters nothing', () => {
     expect(rangeText('ppm2', null, null, 'rent')).toBe('Any · colours the map');
   });

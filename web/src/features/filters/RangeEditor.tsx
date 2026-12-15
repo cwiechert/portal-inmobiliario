@@ -1,14 +1,14 @@
 import { cn } from 'cn';
-import { ChevronDown, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
 import { HEAT_COLOUR } from '@/components/HeatDot';
+import { Segmented } from '@/components/Segmented';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import type { Operation } from '@/data/schema';
 import { type HeatScale, heatLevel } from '@/domain/colorScale';
 import { histogram, type RangeDomain, type RangeName } from '@/domain/filters';
+import { MONEYS, type Money } from '@/domain/price';
 import { en } from '@/i18n/en';
 import { formatInteger } from '@/lib/format';
 import { boundTextAlone, RANGE_NAME, rangeText } from './labels';
@@ -35,21 +35,24 @@ type Props = {
   onChange: (min: number | null, max: number | null) => void;
   /** Under the fields: what the range reads, or what it can never match. */
   note?: string | null;
+  /**
+   * The money the bounds, the values and the domain are in (the price alone), with the choice
+   * of it next to the name.
+   */
+  money?: { value: Money; onChange: (money: Money) => void };
 };
 
 /**
  * A range to filter by (price, area, price per m², days on market): its name with the bounds
  * that are set, and under them how the listings are spread over the values, with a slider on
- * that chart. What the range leaves out is grey. The name unfolds a field for each end, to
- * type an exact figure. Dragging only moves the thumbs; the filter changes when the thumb is
- * let go, so the map and the list are not redrawn on every pixel.
+ * that chart, and a field for each end to type an exact figure. What the range leaves out is
+ * grey. Dragging only moves the thumbs (and the figures in the fields); the filter changes when
+ * the thumb is let go, so the map and the list are not redrawn on every pixel.
  */
 export function RangeEditor(props: Props) {
-  const { name, operation, title, min, max, domain, values, scale, onChange, note } = props;
-  const format = (value: number) => boundTextAlone(name, value, operation);
-  const [unfolded, setUnfolded] = useState(false);
-  const unfold = useRef<HTMLButtonElement>(null);
-  const fieldsId = useId();
+  const { name, operation, title, min, max, domain, values, scale, onChange, note, money } = props;
+  const format = (value: number) => boundTextAlone(name, value, operation, money?.value);
+  const group = useRef<HTMLDivElement>(null);
   const noteId = useId();
   // Where the thumbs are while one is being dragged, with the bounds the drag started from: once
   // the filter changes, by this slider or by anything else, the thumbs show the filter again.
@@ -102,42 +105,39 @@ export function RangeEditor(props: Props) {
   const top = Math.max(1, ...bars);
   const barWidth = domain ? (domain.max - domain.min) / BARS : 0;
 
-  const fold = () => {
-    unfold.current?.focus();
-    setUnfolded(false);
-  };
-
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset would need a legend, and its box does not take part in the layout around it
     <div
+      ref={group}
       role="group"
       aria-label={title}
-      aria-describedby={unfolded && note ? noteId : undefined}
+      aria-describedby={note ? noteId : undefined}
       className="flex flex-col"
     >
       <div className="flex min-h-6 flex-wrap items-center gap-x-1 max-md:min-h-11">
-        <button
-          ref={unfold}
-          type="button"
-          aria-expanded={unfolded}
-          aria-controls={fieldsId}
-          title={en.filters.typeBounds}
-          onClick={() => setUnfolded(!unfolded)}
-          className="flex items-center gap-1 rounded-sm font-semibold tracking-tight max-md:min-h-11 max-md:min-w-11"
-        >
+        {/* For the eye: the group has the name too. */}
+        <p aria-hidden="true" className="font-semibold tracking-tight">
           {RANGE_NAME[name]}
-          <ChevronDown
-            aria-hidden="true"
-            className={cn('size-3.5 text-muted-foreground', unfolded && 'rotate-180')}
+        </p>
+        {money && (
+          <Segmented
+            look="filled"
+            size="small"
+            label={en.filters.money.label}
+            value={money.value}
+            options={MONEYS.map((value) => ({ value, label: en.filters.money[value] }))}
+            onChange={money.onChange}
+            // On a phone its buttons are as high as the line: room before the bars.
+            className="ml-1.5 max-md:mb-1"
           />
-        </button>
+        )}
         <p
           className={cn(
             'ml-auto whitespace-nowrap tabular-nums',
             set ? 'text-foreground' : 'text-muted-foreground',
           )}
         >
-          {rangeText(name, shownMin, shownMax, operation)}
+          {rangeText(name, shownMin, shownMax, operation, money?.value)}
         </p>
         {(min !== null || max !== null) && (
           <Button
@@ -145,9 +145,14 @@ export function RangeEditor(props: Props) {
             variant="ghost"
             size="icon-xs"
             aria-label={en.filters.remove(title)}
-            onClick={() => {
-              // The button goes away with the bounds.
-              unfold.current?.focus();
+            onClick={(event) => {
+              // The button goes away with the bounds: the keyboard goes on to the slider (or,
+              // without one, to the first field), with its outline only when it pressed the
+              // button (no click count). A finger does not get a phone's keyboard for it.
+              const next = group.current?.querySelector<HTMLElement>(
+                '[data-slot="slider-thumb"], input',
+              );
+              next?.focus({ preventScroll: true, focusVisible: event.detail === 0 });
               onChange(null, null);
             }}
             className="-mr-1.5 max-md:-mr-3.5 max-md:size-11"
@@ -209,36 +214,23 @@ export function RangeEditor(props: Props) {
           </>
         )}
       </div>
-      <div
-        id={fieldsId}
-        data-range-fields
-        hidden={!unfolded}
-        className="flex flex-col gap-1.5 pt-1"
-      >
-        {unfolded && (
-          <>
-            <div className="flex gap-2">
-              <BoundField
-                label={en.filters.min}
-                placeholder={en.filters.noMin}
-                value={min}
-                onCommit={(value) => change(value, max)}
-                onEscape={fold}
-              />
-              <BoundField
-                label={en.filters.max}
-                placeholder={en.filters.noMax}
-                value={max}
-                onCommit={(value) => change(min, value)}
-                onEscape={fold}
-              />
-            </div>
-            {note && (
-              <p id={noteId} className="text-xs tabular-nums text-muted-foreground">
-                {note}
-              </p>
-            )}
-          </>
+      <div className="flex flex-col gap-1.5 pt-1.5">
+        <div className="flex gap-2">
+          <BoundField
+            label={en.filters.min}
+            value={shownMin}
+            onCommit={(value) => change(value, max)}
+          />
+          <BoundField
+            label={en.filters.max}
+            value={shownMax}
+            onCommit={(value) => change(min, value)}
+          />
+        </div>
+        {note && (
+          <p id={noteId} className="text-xs tabular-nums text-muted-foreground">
+            {note}
+          </p>
         )}
       </div>
     </div>
@@ -246,17 +238,17 @@ export function RangeEditor(props: Props) {
 }
 
 /**
- * One end of the range as a number that can be typed; empty means no bound. Esc leaves what was
- * typed out and folds the fields; it goes no further, or it would close the open listing too.
+ * One end of the range as a number that can be typed, after its name (`From`, `To`) in the same
+ * box; empty means no bound. Esc leaves out what is being typed and goes no further (it would
+ * close the open listing too, or end the drawing of a zone, which looks for `data-typing`);
+ * with nothing being typed it is not the field's.
  */
 function BoundField(props: {
   label: string;
-  placeholder: string;
   value: number | null;
   onCommit: (value: number | null) => void;
-  onEscape: () => void;
 }) {
-  const { label, placeholder, value, onCommit, onEscape } = props;
+  const { label, value, onCommit } = props;
   const id = useId();
   // What is being typed; null while the field shows the filter's own value.
   const [typed, setTyped] = useState<string | null>(null);
@@ -274,30 +266,31 @@ function BoundField(props: {
   };
 
   return (
+    // The box is the label's, so its outline is too: the field inside has no edge of its own.
     <label
       htmlFor={id}
-      className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground"
+      className="flex min-w-0 flex-1 cursor-text items-center gap-1.5 rounded-lg border border-input bg-background px-2.5 text-xs text-muted-foreground has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-ring"
     >
       {label}
-      <Input
+      <input
         id={id}
         inputMode="numeric"
         autoComplete="off"
-        placeholder={placeholder}
+        placeholder={en.filters.range.any}
+        data-typing={typed === null ? undefined : ''}
         value={typed ?? (value === null ? '' : formatInteger(value))}
         onChange={(event) => setTyped(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
             commit();
-          } else if (event.key === 'Escape') {
+          } else if (event.key === 'Escape' && typed !== null) {
             event.preventDefault();
-            // At once: the field hears that it loses the focus, which would apply the text.
-            flushSync(() => setTyped(null));
-            onEscape();
+            setTyped(null);
           }
         }}
-        className="h-8 bg-background px-2 text-foreground tabular-nums"
+        // 32 px with the edge of the box, and on a phone the finger's 44 inside it.
+        className="h-[30px] min-w-0 flex-1 bg-transparent text-sm text-foreground tabular-nums outline-none placeholder:text-muted-foreground max-md:min-h-11 max-md:text-base"
       />
     </label>
   );
