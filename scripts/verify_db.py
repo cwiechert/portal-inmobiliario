@@ -32,20 +32,19 @@ from portal_inmobiliario.paths import ENV_FILE, WEB_ENV_FILE
 logger = logging.getLogger(__name__)
 
 TABLES = {
-    'property_data', 'property_history', 'property_pictures',
+    'property_data', 'property_history',
+    'property_pictures',  # read by nobody since migration 012, until 013 drops it: as geo_locations
     'exchange_rates', 'schema_migrations', 'user_listing_state',
     'geo_locations',  # not read by the web app yet: RLS on, nothing granted
     'search_runs', 'listing_kinds', 'property_pages',
 }
-# listings_v is for the web app bundles deployed before all_listings_v: the rent apartments.
-VIEWS = {'current_rates_v', 'listings_v', 'all_listings_v', 'price_history_v'}
+VIEWS = {'current_rates_v', 'all_listings_v', 'price_history_v'}
 READ_ONLY_TABLES = {
-    'property_data', 'property_history', 'property_pictures', 'exchange_rates', 'search_runs',
+    'property_data', 'property_history', 'exchange_rates', 'search_runs',
     'listing_kinds', 'property_pages',
 }
 USER_STATE_TABLE = 'user_listing_state'
 PRIVILEGES = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']
-BUCKET = 'property-pictures'
 PERMISSION_DENIED = '42501'
 NOT_NULL_VIOLATION = '23502'
 REQUEST_TIMEOUT = 15
@@ -144,7 +143,7 @@ def check_privileges(engine: Engine) -> Check:
 
 
 def check_policies(engine: Engine) -> Check:
-    """V3: exactly the expected RLS policies, all for the authenticated role."""
+    """V3: exactly the expected RLS policies, all for the authenticated role, and none on storage."""
     with read_only(engine) as conn:
         rows = conn.execute(text("""
             select schemaname, tablename, policyname, permissive, roles::text[], cmd,
@@ -167,12 +166,11 @@ def check_policies(engine: Engine) -> Check:
     if actual != expected:
         problems.append(f'unexpected {sorted(actual - expected)}, missing {sorted(expected - actual)}')
     problems += [f'{row[1]}.{row[2]} applies to {row[4]}' for row in rows if row[4] != ['authenticated']]
-    if len(storage) != 1:
-        problems.append(f'{len(storage)} storage policies, expected 1')
-    else:
-        _, table, _, _, _, cmd, qual = storage[0]
-        if table != 'objects' or cmd != 'SELECT' or BUCKET not in qual or 'allow_any_operation' not in qual:
-            problems.append(f'storage policy is not the signing-only one: {table} {cmd} {qual}')
+    # The signing policy of 005 is gone from migration 012 on. The migration cannot drop it
+    # (storage.objects is not postgres's): it is deleted in the dashboard, Storage, Policies.
+    if storage:
+        problems.append(f'storage policies {[f"{row[1]}: {row[2]}" for row in storage]}, '
+                        'expected none (delete them in the dashboard: Storage, Policies)')
     return ('FAIL', '; '.join(problems)) if problems else ('PASS', f'{len(rows)} policies')
 
 
@@ -217,23 +215,10 @@ def check_default_privileges(engine: Engine) -> Check:
 def check_data(engine: Engine) -> Check:
     """V5: the views return the rows they should, with a CLP price, a consistent age and total."""
     with read_only(engine) as conn:
-        (base_rows, view_rows, legacy_rows, legacy_differs, kinds_without_row, missing_clp,
+        (base_rows, view_rows, kinds_without_row, missing_clp,
          bad_age_rows, bad_totals, history_ok) = conn.execute(text("""
             select (select count(*) from public.property_data),
                    (select count(*) from public.all_listings_v),
-                   (select count(*) from public.listings_v),
-                   -- Migration 010. listings_v holds the rent apartments, each once, and no
-                   -- other listing: the ids that are in one of the two and not in the other.
-                   (select count(*) from (
-                      (select id from public.listings_v
-                       except all
-                       select id from public.property_data
-                        where operation = 'rent' and property_type = 'apartment')
-                      union all
-                      (select id from public.property_data
-                        where operation = 'rent' and property_type = 'apartment'
-                       except all
-                       select id from public.listings_v)) one_side_only),
                    -- Every stored kind has its row in listing_kinds. Without it the listings
                    -- of that kind have no first day in all_listings_v, and the reader of pages
                    -- never asks for theirs.
@@ -283,10 +268,6 @@ def check_data(engine: Engine) -> Check:
     problems = []
     if base_rows != view_rows:
         problems.append(f'all_listings_v has {view_rows} rows, property_data has {base_rows}')
-    if legacy_differs:
-        problems.append(
-            f'listings_v and the rent apartments of property_data differ in {legacy_differs} ids'
-        )
     if kinds_without_row:
         problems.append(f'{kinds_without_row} stored kinds without a row in listing_kinds')
     if missing_clp:
@@ -307,17 +288,13 @@ def check_data(engine: Engine) -> Check:
             )
         elif uf_age > 7 or usd_age > 7:
             problems.append(f'stale rates: UF {uf_age} days old, USD {usd_age} days old')
-    detail = (
-        f'{view_rows} listings, {legacy_rows} of them in listings_v; '
-        f'listing date source {dict(map(tuple, sources))}'
-    )
+    detail = f'{view_rows} listings; listing date source {dict(map(tuple, sources))}'
     return ('FAIL', '; '.join(problems)) if problems else ('PASS', detail)
 
 
 def check_roles(engine: Engine) -> Check:
     """V6: what each kind of session actually sees, simulated inside rolled-back transactions."""
     problems = []
-    listing_views = ('all_listings_v', 'listings_v')
     joined_tables = ('listing_kinds', 'property_pages')
     # all_listings_v runs with the reader's rights. Without the policies of listing_kinds and
     # property_pages a signed-in user would get every row, with these columns empty; the two
@@ -331,41 +308,30 @@ def check_roles(engine: Engine) -> Check:
         from public.all_listings_v
     """)
 
-    for view in listing_views:
-        with read_only(engine) as conn:
-            conn.execute(text('set local role anon'))
-            try:
-                conn.execute(text(f'select count(*) from public.{view}'))
-                problems.append(f'anon can read {view}')
-            except DBAPIError as e:
-                if not is_permission_denied(e):
-                    raise
+    with read_only(engine) as conn:
+        conn.execute(text('set local role anon'))
+        try:
+            conn.execute(text('select count(*) from public.all_listings_v'))
+            problems.append('anon can read all_listings_v')
+        except DBAPIError as e:
+            if not is_permission_denied(e):  # a view that is gone is another error
+                raise
 
     # The owner's readings and the signed-in user's come from one snapshot: a page or a sync
     # committed between the two would read as rows that only one of them sees.
     with read_only(engine, one_snapshot=True) as conn:
         expected_listings = conn.execute(text('select count(*) from public.property_data')).scalar_one()
-        expected_rent_apartments = conn.execute(text("""
-            select count(*) from public.property_data
-            where operation = 'rent' and property_type = 'apartment'
-        """)).scalar_one()
         expected_history = conn.execute(text('select count(*) from public.property_history')).scalar_one()
         expected_figures = dict(conn.execute(joined_figures).mappings().one())
 
         conn.execute(text('set local role authenticated'))
         set_claims(conn, sub=TEST_USER_ID)
         listings = conn.execute(text('select count(*) from public.all_listings_v')).scalar_one()
-        rent_apartments = conn.execute(text('select count(*) from public.listings_v')).scalar_one()
         history = conn.execute(text('select count(*) from public.price_history_v')).scalar_one()
         other_users = conn.execute(text('select count(*) from public.user_listing_state')).scalar_one()
         figures = dict(conn.execute(joined_figures).mappings().one())
         if listings != expected_listings or history != expected_history:
             problems.append(f'a signed-in user sees {listings} listings and {history} history rows')
-        if rent_apartments != expected_rent_apartments:
-            problems.append(
-                f'a signed-in user sees {rent_apartments} rows in listings_v, '
-                f'not the {expected_rent_apartments} rent apartments'
-            )
         if figures != expected_figures:
             problems.append(
                 f'a signed-in user reads {figures} from all_listings_v and the two tables it '
@@ -377,7 +343,7 @@ def check_roles(engine: Engine) -> Check:
     with read_only(engine) as conn:
         conn.execute(text('set local role authenticated'))
         set_claims(conn, sub=TEST_USER_ID, is_anonymous=True)
-        for relation in listing_views + joined_tables:
+        for relation in ('all_listings_v', *joined_tables):
             visible = conn.execute(text(f'select count(*) from public.{relation}')).scalar_one()
             if visible:
                 problems.append(f'an anonymous session sees {visible} rows of {relation}')
@@ -406,7 +372,7 @@ def check_api() -> Check:
         if body.get('external', {}).get('anonymous_users') is not False:
             problems.append('anonymous sign-ins are enabled')
 
-    for relation in ('all_listings_v', 'listings_v', 'property_data'):
+    for relation in ('all_listings_v', 'property_data'):
         response = requests.get(
             f'{url}/rest/v1/{relation}', params={'select': 'id', 'limit': 1},
             headers=headers, timeout=REQUEST_TIMEOUT,

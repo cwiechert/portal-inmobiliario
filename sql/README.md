@@ -35,10 +35,11 @@ per-user table. Tables written by Python (`exchange_rates`, `schema_migrations`,
 | `009_drop_postgis.sql` | Removes the PostGIS extension, which nothing used and which sat in schema `public`, open to the browser roles |
 | `010_kinds_and_pages.sql` | `property_data.operation` and `property_type` (a listing's kind; they default to `rent` and `apartment` until 011) and `cover_id` (the cover on the portal's picture server); signed-in users may read `listing_kinds` and `property_pages`; `listings_v` again, with the rent apartments only, proved equal to the view it replaces; `all_listings_v`, every kind, proved equal to it in the 39 columns they share |
 | `011_kinds_required.sql` | `operation` and `property_type` lose their default, so a pipeline from before the kinds cannot write any more; fills `cover_id` where only the stored picture tells the cover |
+| `012_stored_pictures_unread.sql` | `all_listings_v` again, its cover from `property_data` alone, proved equal to the view it replaces (columns in the catalog, rows, and rows as JSON); drops `listings_v`; closes `property_pictures` to the browser roles. The storage policy of 005 is deleted in the dashboard (Storage, Policies): `postgres` cannot drop it any more |
 
 ## Rollback
 
-Roll back in reverse order (011, 010, 009, 008, 007, 006, 005, 004, 003, 002, 001) with the statements
+Roll back in reverse order (012, 011, 010, 009, 008, 007, 006, 005, 004, 003, 002, 001) with the statements
 in the comment at the end of each file. After each one:
 
 ```sql
@@ -51,6 +52,9 @@ favorites and notes.
 Rolling back 008 loses the stored building fees, and the code that writes or reads them has to
 go first: the pipeline's, and the count of the 008 rule in `scripts/verify_db.py` (see the
 comment at the end of the file).
+
+Rolling back 012 brings `listings_v` and the reading of `property_pictures` back, and is possible
+only before 013 drops that table. The storage policy of 005 is made again in the dashboard.
 
 Rolling back 011 is possible only while every stored listing is a rent of an apartment.
 

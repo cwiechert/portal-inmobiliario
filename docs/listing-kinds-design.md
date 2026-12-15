@@ -1277,6 +1277,12 @@ code does not change).
   migration, with `verify_db.py` back as it was before 012.
 - The owner approves: the migration (`migrate.py --dry-run` must name 012 alone: file 013 is
   not written yet) and the push.
+- Written on 2026-12-15 (Chile). The storage policy of 005 is not in 012: `storage.objects`
+  belongs to `supabase_storage_admin`, which `postgres` is no longer a member of, so its `drop
+  policy` would roll the whole file back. The owner deletes it in the dashboard (Storage,
+  Policies), and `verify_db.py` with 012 expects no storage policy. The proof of 012 was run
+  read-only on the live rows before the file was applied, with its view as a subquery: same
+  44 columns, same rows, same JSON.
 
 **Step 15. The table and the empty bucket go** (cannot be undone; the files went on 2026-12-13): a
 push that takes `property_pictures`
