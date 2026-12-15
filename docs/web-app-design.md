@@ -893,7 +893,8 @@
 >       two views, and `Account`, which holds the user's address, the export of the marks and
 >       the way out, and the rates where the header has no room.
 >     - **Type.** The price of a row is 16 px in bold and the count 20 px; the font is still the
->       device's. The canvas used Archivo, which would be a new package: the owner decides.
+>       device's. The canvas used Archivo, which would be a new package: the owner decides
+>       (they kept the device's, amendment 26).
 > 26. **The sales in UF, and the new look reviewed (2026-12-15).** The owner used the new look,
 >     confirmed the map without clusters, and found that homes are sold in UF here: the sales in
 >     pesos of amendments 22 and 24 were the odd ones.
@@ -927,6 +928,11 @@
 >       column or the sheet too. Only the thumbs move, and only sideways.
 >     - **The export** says how it went also when the Account menu closed meanwhile, and the
 >       messages keep clear of the sheet's `Show N listings`.
+>     - **The font stays the device's.** Archivo, the canvas's, was tried in the app on the same
+>       day: it looked much the same, rows grew 1 px (the heat dot sits on the baseline of the
+>       second line), the line of a project (`from $1.676.000 $1.430.000 + $246.000`) needed
+>       235 px of the 232, and `tracking-tight` read crowded. The owner kept the system font, which
+>       is drawn for the small text most of the app is: do not add a font package.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 
