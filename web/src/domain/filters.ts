@@ -6,6 +6,7 @@ import { percentile } from '@/lib/stats';
 import { fold } from '@/lib/text';
 import { inMineView, type Marks, type Mine } from './marks';
 import { amountOf, type Money, moneyFactor, OWN_MONEY, perM2Of } from './price';
+import { CUTS, hasCut } from './priceHistory';
 import { isOutlier } from './quality';
 import { isInside, type Zone } from './zone';
 
@@ -44,6 +45,8 @@ export type Filters = {
   ppmin: number | null;
   ppmax: number | null;
   furn: (typeof FURNISHED)[number] | null;
+  /** At least this much below the highest price it was seen at, in percent (`priceCutOf`). */
+  cut: (typeof CUTS)[number] | null;
   /** Days on the market, both ends included; a listing without a known date never matches. */
   dmin: number | null;
   dmax: number | null;
@@ -73,6 +76,7 @@ export const NO_FILTERS: Filters = {
   ppmin: null,
   ppmax: null,
   furn: null,
+  cut: null,
   dmin: null,
   dmax: null,
   fresh: false,
@@ -91,6 +95,7 @@ export const FILTER_GROUPS = [
   'area',
   'ppm2',
   'furn',
+  'cut',
   'days',
   'fresh',
   'mine',
@@ -276,7 +281,7 @@ function checksFor(filters: Filters, marks: Marks, skip?: FilterGroup): Check[] 
     }
   }
 
-  const { type, beds, baths, furn, zone } = filters;
+  const { type, beds, baths, furn, cut, zone } = filters;
   if (type !== null) {
     checks.set('type', (row) => row.property_type === type);
   }
@@ -288,6 +293,9 @@ function checksFor(filters: Filters, marks: Marks, skip?: FilterGroup): Check[] 
   }
   if (furn !== null) {
     checks.set('furn', (row) => isFurnished(row, furn));
+  }
+  if (cut !== null) {
+    checks.set('cut', (row) => hasCut(row, cut));
   }
   if (filters.fresh) {
     checks.set('fresh', isNew);
@@ -327,6 +335,7 @@ export type ChoiceCounts = {
   beds: number[];
   baths: number[];
   furn: number[];
+  cut: number[];
   fresh: number;
 };
 
@@ -352,6 +361,7 @@ export function choiceCounts(
     beds: counts('beds', BEDS, hasBeds),
     baths: counts('baths', BATHS, hasBaths),
     furn: counts('furn', FURNISHED, isFurnished),
+    cut: counts('cut', CUTS, hasCut),
     fresh: applyFilters(rows, filters, marks, 'fresh').filter(isNew).length,
   };
 }
@@ -382,6 +392,7 @@ export function activeGroups(filters: Filters): FilterGroup[] {
     area: filters.amin !== null || filters.amax !== null,
     ppm2: filters.ppmin !== null || filters.ppmax !== null,
     furn: filters.furn !== null,
+    cut: filters.cut !== null,
     days: filters.dmin !== null || filters.dmax !== null,
     fresh: filters.fresh,
     mine: filters.mine !== null,

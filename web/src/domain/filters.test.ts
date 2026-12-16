@@ -393,6 +393,7 @@ describe('activeGroups', () => {
       ppmin: 5,
       ppmax: 6,
       furn: 'yes',
+      cut: 5,
       dmin: 7,
       dmax: 30,
       fresh: true,
@@ -426,6 +427,20 @@ describe('choiceCounts', () => {
       baths: [4, 3, 2, 1],
     });
     expect(counts({}).furn[0]).toBe(1);
+  });
+
+  it('counts the price cuts that reach each step, as the filter keeps them', () => {
+    const cuts = [
+      row('A', { drop_from_peak_pct: -0.4 }),
+      row('B', { drop_from_peak_pct: -1 }),
+      row('C', { drop_from_peak_pct: -5 }),
+      row('D', { drop_from_peak_pct: -12.3 }),
+      row('E', { drop_from_peak_pct: -30, is_project: true }),
+    ];
+    expect(choiceCounts(cuts, NO_FILTERS, NO_MARKS).cut).toEqual([3, 2, 1]);
+    expect(filtered(cuts, { cut: 1 })).toBe('B C D');
+    expect(filtered(cuts, { cut: 5 })).toBe('C D');
+    expect(filtered(cuts, { cut: 10 })).toBe('D');
   });
 
   it('leaves the choices of a filter as they are when that filter is set', () => {

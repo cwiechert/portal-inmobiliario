@@ -3,6 +3,7 @@
 import {
   LISTING_COLUMNS,
   LISTING_PAGE_COLUMNS,
+  PRICE_VERSION_COLUMNS,
   RATES_COLUMNS,
   SEARCH_AREA_COLUMNS,
   USER_STATE_COLUMNS,
@@ -169,6 +170,20 @@ export const supabaseApi: Api = {
       throw fromDataError(error, status);
     }
     return data;
+  },
+
+  async fetchPriceHistory(id) {
+    // A listing has a version for each day its card changed: a few, far from the 1,000 rows
+    // an answer can hold.
+    const { data, error, status } = await supabase
+      .from('price_history_v')
+      .select(PRICE_VERSION_COLUMNS)
+      .eq('property_id', id)
+      .order('version');
+    if (error) {
+      throw fromDataError(error, status);
+    }
+    return data ?? [];
   },
 
   async fetchUserStatePage(afterId, limit) {

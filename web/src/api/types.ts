@@ -74,6 +74,8 @@ export interface Api {
    * specifications), or null for a listing that has no such row.
    */
   fetchListingPage(id: string): Promise<unknown>;
+  /** Every version of a listing with its price, oldest first. */
+  fetchPriceHistory(id: string): Promise<unknown[]>;
   /** The user's own status and note per listing, ordered by listing id. */
   fetchUserStatePage: FetchPage;
   /** Writes one field of the user's state of a listing; the row is made if it is not there. */

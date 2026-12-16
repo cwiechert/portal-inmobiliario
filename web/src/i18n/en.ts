@@ -156,6 +156,10 @@ export const en = {
     },
     furnishing: 'Furnishing',
     furnished: { yes: 'Furnished', no: 'Unfurnished' },
+    cut: 'Price cut',
+    cutOption: (percent: string) => `${percent}+`,
+    cutLabel: (percent: string) => `Price cut of ${percent} or more`,
+    cutNote: 'Below the highest price the listing was seen at.',
     days: 'Days on market',
     /** A bound of that range: `1 day`, `30 days`. */
     daysCount: (days: string) => counted(days, 'day', 'days'),
@@ -433,6 +437,8 @@ export const en = {
     project: 'Project',
     furnished: 'Furnished',
     isNew: 'New',
+    /** Before the percentage of the tag, for a screen reader. */
+    cut: 'Price cut',
     // Short: in a row they share the last line with the title and the tags.
     listedToday: 'Today',
     listedDaysAgo: (days: string) => `${days} days ago`,
@@ -450,6 +456,20 @@ export const en = {
       listed: 'Listed',
       daysOnMarket: 'Days on market',
       lastSeen: 'Last seen',
+      /** Only for a listing whose price never changed: the others have the whole history. */
+      priceChange: 'Price change',
+    },
+    noChangeSince: (date: string) => `None since ${date}`,
+    /** The prices a listing has had. */
+    history: {
+      title: 'Price history',
+      rentNote: 'The rent as published, without common expenses.',
+      loading: 'Loading…',
+      notLoaded: 'It could not be loaded.',
+      /** Next to each price: what it moved from the one before. */
+      firstSeen: 'First seen',
+      sameValue: 'Same value',
+      moved: (percent: string, up: boolean) => `${up ? 'Up' : 'Down'} ${percent}`,
     },
     listedSource: {
       published: 'date on the portal',

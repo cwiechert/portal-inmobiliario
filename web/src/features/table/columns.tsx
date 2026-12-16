@@ -8,7 +8,7 @@ import {
   tableFeatures,
 } from '@tanstack/react-table';
 import { HeatDot } from '@/components/HeatDot';
-import { KindTags, NotSeenTag } from '@/components/KindTags';
+import { KindTags, NotSeenTag, PriceCutTag } from '@/components/KindTags';
 import { listedLine, notSeenLine } from '@/components/listingText';
 import { PriceText } from '@/components/PriceText';
 import { Badge } from '@/components/ui/badge';
@@ -164,6 +164,7 @@ function TitleCell({ listing }: { listing: ListingRow }) {
       <span className="truncate text-foreground-soft">{listing.title ?? listing.id}</span>
       {notSeen !== null && <NotSeenTag text={notSeen} />}
       <KindTags listing={listing} />
+      <PriceCutTag listing={listing} />
       {isNew(listing) && (
         <Badge variant="fresh" className="@max-[939px]:hidden">
           {en.listing.isNew}

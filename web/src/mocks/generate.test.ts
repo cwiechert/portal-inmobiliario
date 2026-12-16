@@ -2,14 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   ListingPageSchema,
   ListingRowSchema,
+  PriceVersionSchema,
   parseRows,
   RatesSchema,
   SearchAreaSchema,
 } from '@/data/schema';
+import { priceSteps } from '@/domain/priceHistory';
 import { isOutlier } from '@/domain/quality';
 import {
   generateListingPage,
   generateListings,
+  generatePriceHistory,
   generateSales,
   MOCK_LISTING_COUNT,
   MOCK_RATES,
@@ -387,6 +390,41 @@ describe('mock pages', () => {
     // MOCK000015 has no cover on its card, and its page has pictures all the same.
     expect(rows[14]?.cover_id).toBeNull();
     expect(pages[14]?.picture_ids).toHaveLength(19);
+  });
+});
+
+describe('mock price histories', () => {
+  const changed = [...rows, ...sales].filter((row) => row.price_change_count > 0);
+
+  it('has changes in both modes, down and up', () => {
+    const drops = (operation: string) =>
+      changed
+        .filter((row) => row.operation === operation)
+        .map((row) => (row.drop_from_peak_pct ?? 0) < 0);
+    expect(drops('rent')).toHaveLength(40);
+    expect(drops('sale')).toHaveLength(14);
+    for (const operation of ['rent', 'sale']) {
+      expect(new Set(drops(operation))).toEqual(new Set([true, false]));
+    }
+  });
+
+  it('agrees with the row: as many steps as changes, its last two prices and its highest', () => {
+    for (const row of changed) {
+      const versions = parseRows(PriceVersionSchema, generatePriceHistory(row));
+      expect(versions.dropped).toBe(0);
+      const steps = priceSteps(versions.rows, row.operation);
+      // One more version than steps: something else of the listing changed.
+      expect(versions.rows).toHaveLength(steps.length + 1);
+      expect(steps).toHaveLength(row.price_change_count + 1);
+      expect(new Set(steps.map(({ at }) => at)).size).toBe(steps.length);
+      expect(steps[0]?.at).toBe(row.first_seen_at);
+      expect(steps.at(-1)).toMatchObject({ at: row.price_changed_at, price: row.price });
+      expect(steps.at(-2)?.price).toBe(row.prev_price);
+      expect(steps.at(-1)?.change).toBeCloseTo(row.price_change_pct ?? 0, 0);
+      const highest = Math.max(...versions.rows.map(({ price_clp }) => price_clp ?? 0));
+      const below = ((row.price_clp ?? 0) / highest - 1) * 100;
+      expect(below).toBeCloseTo(row.drop_from_peak_pct ?? 0, 0);
+    }
   });
 });
 

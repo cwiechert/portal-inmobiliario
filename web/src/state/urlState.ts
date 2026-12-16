@@ -19,6 +19,7 @@ import { cleanPicks } from '@/domain/compare';
 import { BATHS, BEDS, type Filters, FURNISHED, NO_FILTERS, TYPES } from '@/domain/filters';
 import { MINE } from '@/domain/marks';
 import { MONEYS } from '@/domain/price';
+import { CUTS } from '@/domain/priceHistory';
 import { DEFAULT_SORT, SORT_KEYS, type SortKey } from '@/domain/sort';
 import { decodeZone, encodeZone, sameZone } from '@/domain/zone';
 
@@ -60,6 +61,7 @@ const filterParsers = {
   ppmin: parseAsAmount,
   ppmax: parseAsAmount,
   furn: parseAsStringLiteral(FURNISHED),
+  cut: parseAsNumberLiteral(CUTS),
   dmin: parseAsAmount,
   dmax: parseAsAmount,
   fresh: parseAsBoolean.withDefault(NO_FILTERS.fresh),
@@ -247,11 +249,11 @@ export function useUrlState() {
   // mode is among them, though it is no filter: with another one the results are others, and
   // whatever tells that by this object (`useStartAtTop`, `SidePanel`) has to see it.
   const { op, q, type, pmin, pmax, cur, beds, baths, amin, amax, ppmin, ppmax } = state;
-  const { furn, dmin, dmax, fresh, mine, outl, zone } = state;
+  const { furn, cut, dmin, dmax, fresh, mine, outl, zone } = state;
   const filters: Filters & { op: Operation } = useMemo(
     () => ({
       ...{ op, q, type, pmin, pmax, cur, beds, baths, amin, amax, ppmin, ppmax },
-      ...{ furn, dmin, dmax, fresh, mine, outl, zone },
+      ...{ furn, cut, dmin, dmax, fresh, mine, outl, zone },
     }),
     [
       op,
@@ -267,6 +269,7 @@ export function useUrlState() {
       ppmin,
       ppmax,
       furn,
+      cut,
       dmin,
       dmax,
       fresh,

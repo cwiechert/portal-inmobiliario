@@ -25,8 +25,9 @@ import {
 } from '@/domain/filters';
 import { type Marks, MINE } from '@/domain/marks';
 import { type Money, moneyFactor, OWN_MONEY } from '@/domain/price';
+import { CUTS } from '@/domain/priceHistory';
 import { en } from '@/i18n/en';
-import { formatInteger } from '@/lib/format';
+import { formatInteger, formatPct } from '@/lib/format';
 import { useUrlState } from '@/state/urlState';
 import { Choice } from './Choice';
 import { RANGE_NAME } from './labels';
@@ -205,6 +206,22 @@ export function FilterControls({
           onChange={(chosen) => setFilters({ furn: theNew(chosen, filters.furn) })}
         />
       )}
+
+      <Named name={en.filters.cut}>
+        <Options
+          label={en.filters.cut}
+          stacked
+          options={CUTS.map((value, index) => ({
+            value,
+            label: en.filters.cutOption(formatPct(value)),
+            name: en.filters.cutLabel(formatPct(value)),
+            count: counts?.cut[index] ?? null,
+          }))}
+          chosen={filters.cut === null ? [] : [filters.cut]}
+          onChange={(chosen) => setFilters({ cut: theNew(chosen, filters.cut) })}
+        />
+        <p className="text-xs text-muted-foreground">{en.filters.cutNote}</p>
+      </Named>
 
       <div className="flex gap-1">
         {/* The title is what a screen reader says after the name, too. */}

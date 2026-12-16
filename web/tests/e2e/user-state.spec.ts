@@ -1282,9 +1282,10 @@ for (const where of ['the list', 'the table', "a building's list"] as const) {
 
     await box.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
     const before = await ids();
-    const [fourthLast = '', thirdLast = ''] = before.slice(-4);
-    await whole(fourthLast).hover();
-    const { x, y } = await middle(discardOf(fourthLast));
+    // Above the message of the discard, which comes up over the last rows of the table.
+    const [sixthLast = '', fifthLast = ''] = before.slice(-6);
+    await whole(sixthLast).hover();
+    const { x, y } = await middle(discardOf(sixthLast));
     await page.mouse.move(x, y);
     const place = await top();
     expect(place).toBeGreaterThan(0);
@@ -1293,16 +1294,16 @@ for (const where of ['the list', 'the table', "a building's list"] as const) {
     );
     await page.mouse.down();
     await page.mouse.up();
-    await expect(rowOf(fourthLast)).toHaveCount(0);
+    await expect(rowOf(sixthLast)).toHaveCount(0);
     await whenIdle(page);
     expect(await top()).toBe(place);
 
     // The pointer has not moved: the row that came up under it is the one this press discards.
-    await expect(discardOf(thirdLast)).toHaveCSS('opacity', '1');
+    await expect(discardOf(fifthLast)).toHaveCSS('opacity', '1');
     await page.mouse.down();
     await page.mouse.up();
-    await expect(rowOf(thirdLast)).toHaveCount(0);
-    expect(await ids()).toEqual(before.filter((id) => id !== fourthLast && id !== thirdLast));
+    await expect(rowOf(fifthLast)).toHaveCount(0);
+    expect(await ids()).toEqual(before.filter((id) => id !== sixthLast && id !== fifthLast));
     expect(query(page).id).toBeUndefined();
 
     // The room the two left at the end of the box is given back once the mouse is off the
@@ -1347,9 +1348,10 @@ for (const where of ['the list', 'the table'] as const) {
     const ids = await box
       .locator('[data-row]')
       .evaluateAll((items) => items.map((item) => item.getAttribute('data-row') ?? ''));
-    const [fourthLast = '', thirdLast = ''] = ids.slice(-4);
-    await whole(fourthLast).hover();
-    const { x, y } = await middle(discardOf(fourthLast));
+    // Above the message of the discard, as in the test before.
+    const [sixthLast = '', fifthLast = ''] = ids.slice(-6);
+    await whole(sixthLast).hover();
+    const { x, y } = await middle(discardOf(sixthLast));
     await page.mouse.move(x, y);
     const before = await state();
     expect(before.rows).toBe(100);
@@ -1359,16 +1361,16 @@ for (const where of ['the list', 'the table'] as const) {
     );
     await page.mouse.down();
     await page.mouse.up();
-    await expect(rowOf(fourthLast)).toHaveCount(0);
+    await expect(rowOf(sixthLast)).toHaveCount(0);
     await whenIdle(page);
     // A hundred rows again, scrolled as they were, and nothing added at the end of the box.
     expect(await state()).toEqual(before);
 
     // The pointer has not moved: the next press is the row that came up under it.
-    await expect(discardOf(thirdLast)).toHaveCSS('opacity', '1');
+    await expect(discardOf(fifthLast)).toHaveCSS('opacity', '1');
     await page.mouse.down();
     await page.mouse.up();
-    await expect(rowOf(thirdLast)).toHaveCount(0);
+    await expect(rowOf(fifthLast)).toHaveCount(0);
     await whenIdle(page);
     expect(await state()).toEqual(before);
   });

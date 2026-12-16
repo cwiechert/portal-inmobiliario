@@ -4,6 +4,7 @@
 import {
   generateListingPage,
   generateListings,
+  generatePriceHistory,
   generateSales,
   MOCK_RATES,
   MOCK_SEARCH_AREA,
@@ -133,6 +134,8 @@ function takeMarksFromElsewhere() {
 const FAIL_READS_KEY = 'pi:mock-fail-reads';
 /** Set by `window.__test.failNextPage()`: how many readings of a listing's page still fail. */
 const FAIL_PAGES_KEY = 'pi:mock-fail-pages';
+/** Set by `window.__test.failNextHistory()`: how many readings of a price history still fail. */
+const FAIL_HISTORIES_KEY = 'pi:mock-fail-histories';
 /** Set by `window.__test.failNextListings()`: how many loads of the listings still fail. */
 const FAIL_LISTINGS_KEY = 'pi:mock-fail-listings';
 
@@ -299,6 +302,16 @@ export const mockApi: Api = {
     }
     const listing = everyListing.find((row) => row.id === id);
     return listing ? generateListingPage(listing) : null;
+  },
+
+  async fetchPriceHistory(id) {
+    await wait();
+    requireSession();
+    if (takeForcedReadFailure(FAIL_HISTORIES_KEY)) {
+      throw new ApiError('network', 'Mock price history failed on request');
+    }
+    const listing = everyListing.find((row) => row.id === id);
+    return listing ? generatePriceHistory(listing) : [];
   },
 
   async fetchUserStatePage(afterId, limit) {

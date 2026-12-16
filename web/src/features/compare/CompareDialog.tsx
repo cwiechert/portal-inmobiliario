@@ -3,7 +3,7 @@ import { ExternalLink, X } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useRef } from 'react';
 import { CoverImage } from '@/components/CoverImage';
 import { HeatDot } from '@/components/HeatDot';
-import { KindTags } from '@/components/KindTags';
+import { KindTags, PriceCutTag } from '@/components/KindTags';
 import { notSeenLine } from '@/components/listingText';
 import { PriceText } from '@/components/PriceText';
 import { Badge } from '@/components/ui/badge';
@@ -329,9 +329,11 @@ function CardRows(props: { columns: readonly Column[]; onOpen: (id: string) => v
           ? words.atLeastDays(formatInteger(min_days_on_market))
           : formatInteger(days_on_market),
       )}
-      {row(compare.priceChange, (listing) => (
-        <PriceChange listing={listing} />
-      ))}
+      {/* The price of a project is the lowest of its homes: a change is not one home's. */}
+      {row(
+        compare.priceChange,
+        (listing) => !listing.is_project && <PriceChange listing={listing} />,
+      )}
       {row(compare.location, (listing, column) => (
         <span className="flex flex-col gap-0.5">
           {from?.listing && column !== from && (
@@ -370,6 +372,7 @@ function Looks({ listing, onOpen }: { listing: ListingRow; onOpen: () => void })
       <div className="flex flex-wrap gap-1 empty:hidden">
         {notSeen !== null && <Badge variant="outline">{notSeen}</Badge>}
         <KindTags listing={listing} />
+        <PriceCutTag listing={listing} />
         {isNew(listing) && <Badge variant="fresh">{en.listing.isNew}</Badge>}
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

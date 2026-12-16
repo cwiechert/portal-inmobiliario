@@ -2,7 +2,14 @@
 // The generators are seeded, so every run produces the same 1,200 rents and 600 sales. Derived
 // columns follow the formulas of all_listings_v (sql/migrations/010_kinds_and_pages.sql), so the
 // rows look like real ones.
-import type { Currency, ListingPage, ListingRow, Rates, SearchArea } from '@/data/schema';
+import type {
+  Currency,
+  ListingPage,
+  ListingRow,
+  PriceVersion,
+  Rates,
+  SearchArea,
+} from '@/data/schema';
 
 /** check-bundle.mjs fails a normal build that contains `41467.45`, this module's UF value. */
 export const MOCK_RATES: Rates = {
@@ -69,6 +76,13 @@ const SHARED_PLACE = { lat: -33.404826, lon: -70.564239 };
 const DELISTED = 20;
 const UNDATED = 30;
 const CHANGED = 40;
+/** Of the listings whose price changed, MOCK000149 came down from a higher one and then rose. */
+const DROPPED_THEN_ROSE = 3 + 5 * 29;
+/** How far its first price was over the one it has now. */
+const HIGHEST = 1.12;
+/** One sale in forty has changed its price, from this many times the one it has now. */
+const SALE_CHANGES = [1.06, 1.13, 0.95] as const;
+const SALE_CHANGE_EVERY = 40;
 const SYNC_TIME = 'T08:12:03';
 /** A run reads the pages of the listings it saw for the first time once its sync is done. */
 const PAGE_TIME = 'T08:21:47';
@@ -188,7 +202,6 @@ export function generateListings(): ListingRow[] {
   const delisted = new Set(Array.from({ length: DELISTED }, (_, k) => 70 + k * 59));
   const undated = new Set(Array.from({ length: UNDATED }, (_, k) => 11 + k * 39));
   const changed = new Set(Array.from({ length: CHANGED }, (_, k) => 3 + k * 29));
-  const droppedThenRose = 3 + 5 * 29;
 
   return Array.from({ length: MOCK_LISTING_COUNT }, (_, index): ListingRow => {
     const number = String(index + 1).padStart(6, '0');
@@ -253,13 +266,13 @@ export function generateListings(): ListingRow[] {
     let changedAt: string | null = null;
     let peakClp = toClp(price, currency);
     if (changed.has(index)) {
-      changeCount = index === droppedThenRose ? 2 : random.int(1, 3);
-      const factor = index === droppedThenRose ? 0.9 : random.pick([1.05, 1.08, 1.1, 0.95, 0.92]);
+      changeCount = index === DROPPED_THEN_ROSE ? 2 : random.int(1, 3);
+      const factor = index === DROPPED_THEN_ROSE ? 0.9 : random.pick([1.05, 1.08, 1.1, 0.95, 0.92]);
       prevPrice = publishedPrice(toClp(price, currency) * factor, currency);
       changedAt = `${[addDays(firstSeen, 1), today].sort()[0] ?? today}${SYNC_TIME}`;
       peakClp = Math.max(peakClp, toClp(prevPrice, currency));
-      if (index === droppedThenRose) {
-        peakClp = toClp(price, currency) * 1.12; // dropped from a higher price, then rose
+      if (index === DROPPED_THEN_ROSE) {
+        peakClp = toClp(price, currency) * HIGHEST; // dropped from a higher price, then rose
       }
     }
 
@@ -402,6 +415,10 @@ export function generateSales(count = MOCK_SALE_COUNT): ListingRow[] {
     const priceClp = Math.round(toClp(price, currency));
     const priceUf = priceClp / uf;
 
+    // A few of those the tests do not name changed their price in the last run.
+    const changes = index > SALE_PROJECT && index % SALE_CHANGE_EVERY === 0;
+    const factor = SALE_CHANGES[(index / SALE_CHANGE_EVERY) % SALE_CHANGES.length] ?? 1;
+    const before = changes ? Math.round((price * factor) / 10) * 10 : null;
     const isUnread = index === UNREAD_SALE || (drawnUnread && !named);
     const listedDate = isUnread ? null : addDays(today, -drawnDays);
     const firstSeen = addDays(today, -1);
@@ -437,12 +454,12 @@ export function generateSales(count = MOCK_SALE_COUNT): ListingRow[] {
       min_days_on_market: 1,
       cover_id: `${number}-MLC${number.padStart(11, '0')}_122026`,
       page_read_at: isUnread ? null : `${firstSeen}${PAGE_TIME}`,
-      price_changed_at: null,
-      prev_price: null,
-      prev_currency: null,
-      price_change_pct: null,
-      drop_from_peak_pct: 0,
-      price_change_count: 0,
+      price_changed_at: before === null ? null : `${today}${SYNC_TIME}`,
+      prev_price: before,
+      prev_currency: before === null ? null : currency,
+      price_change_pct: before === null ? null : round((price / before - 1) * 100, 1),
+      drop_from_peak_pct: before === null ? 0 : round(Math.min(price / before - 1, 0) * 100, 1),
+      price_change_count: before === null ? 0 : 1,
       common_expenses_clp: null,
       total_clp: priceClp,
       total_clp_per_m2: Math.round(priceClp / area),
@@ -515,4 +532,42 @@ export function generateListingPage(listing: ListingRow): ListingPage | null {
   state('Admite mascotas', random.pick(['Sí', 'No']));
 
   return { property_id: listing.id, picture_ids: pictureIds, specs };
+}
+
+/**
+ * The versions of a listing, as price_history_v gives them: evenly spread from the day it was
+ * first seen to the last change of its price, which ends in the two prices its row has. The
+ * earlier ones go between those two. One more version keeps the first price: something else of
+ * the listing changed.
+ */
+export function generatePriceHistory(listing: ListingRow): PriceVersion[] {
+  const { price, currency, prev_price: before, price_change_count: changes } = listing;
+  if (price === null || currency === null) {
+    return [];
+  }
+  const start = Date.parse(`${listing.first_seen_at}Z`);
+  const end = Date.parse(`${listing.price_changed_at ?? listing.first_seen_at}Z`);
+  const droppedThenRose = listing.id === `${MOCK_ID_PREFIX}000${DROPPED_THEN_ROSE + 1}`;
+  const versionAt = (value: number, part: number): PriceVersion => {
+    const clp = toClp(value, currency);
+    return {
+      version: new Date(start + (end - start) * part).toISOString().slice(0, 19),
+      price: value,
+      currency,
+      price_clp: Math.round(clp),
+      price_uf: round(clp / (MOCK_RATES.uf_clp ?? 1), 2),
+    };
+  };
+  const priceOf = (step: number) => {
+    if (step === 0 && droppedThenRose) {
+      return round(price * HIGHEST, 2);
+    }
+    return (changes - step) % 2 === 0 ? price : (before ?? price);
+  };
+  const versions = Array.from({ length: changes + 1 }, (_, step) =>
+    versionAt(priceOf(step), changes === 0 ? 0 : step / changes),
+  );
+  return changes === 0
+    ? versions
+    : [...versions.slice(0, 1), versionAt(priceOf(0), 0.5 / changes), ...versions.slice(1)];
 }

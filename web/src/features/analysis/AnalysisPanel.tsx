@@ -311,7 +311,7 @@ function Facts({ rows, operation }: { rows: readonly ListingRow[]; operation: Op
         detail={
           cuts.median === null
             ? analysis.noCuts
-            : analysis.cutsBy(formatInteger(cuts.count), formatPct(-cuts.median))
+            : analysis.cutsBy(formatInteger(cuts.count), formatPct(cuts.median))
         }
       />
       {/* The portal does not say it of a home for sale. */}

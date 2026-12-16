@@ -15,6 +15,7 @@ import {
   rangeDomain,
   rangeValues,
 } from './filters';
+import { priceCutOf } from './priceHistory';
 
 /** With fewer listings than this a median says little: it is shown in grey. */
 export const FEW_LISTINGS = 15;
@@ -62,11 +63,9 @@ export function daysOnMarket(rows: readonly ListingRow[]): Middle {
   return middleOf(rangeValues(rows, 'days'));
 }
 
-/** The listings that ask less than they once did, and how much less, in percent (negative). */
+/** The listings that ask less than they once did (`priceCutOf`), and how much less, in percent. */
 export function priceCuts(rows: readonly ListingRow[]): Middle {
-  return middleOf(
-    rows.flatMap(({ drop_from_peak_pct: drop }) => (drop !== null && drop < 0 ? drop : [])),
-  );
+  return middleOf(rows.flatMap((row) => priceCutOf(row) ?? []));
 }
 
 /** What the table by bedrooms sets side by side. */

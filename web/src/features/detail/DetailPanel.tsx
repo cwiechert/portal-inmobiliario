@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { HeatDot } from '@/components/HeatDot';
-import { KindTags } from '@/components/KindTags';
+import { KindTags, PriceCutTag } from '@/components/KindTags';
 import { notSeenLine } from '@/components/listingText';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import type { ListingRow, Rates } from '@/data/schema';
 import { isNew } from '@/domain/filters';
 import { type LocationGroup, locationKey } from '@/domain/locations';
 import { displayPrice, perM2Of, perM2Text } from '@/domain/price';
+import { priceCutOf } from '@/domain/priceHistory';
 import { qualityFlags } from '@/domain/quality';
 import { membersByPrice, neighboursOf } from '@/domain/selection';
 import { shownSpecs, totalAreaText } from '@/domain/specs';
@@ -23,6 +24,7 @@ import { useIsPhone } from '@/lib/useIsPhone';
 import { useUrlState } from '@/state/urlState';
 import { Gallery } from './Gallery';
 import { PanelHeader } from './PanelHeader';
+import { PriceHistory } from './PriceHistory';
 
 type Props = {
   /** The listing in the URL (`?id=`). */
@@ -186,12 +188,14 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
           {(notSeen !== null ||
             listing.property_type === 'house' ||
             listing.is_project ||
+            priceCutOf(listing) !== null ||
             isNew(listing) ||
             listing.furnished === true ||
             flags.length > 0) && (
             <p className="flex flex-wrap gap-1 pt-1">
               {notSeen !== null && <Badge variant="outline">{notSeen}</Badge>}
               <KindTags listing={listing} />
+              <PriceCutTag listing={listing} />
               {isNew(listing) && <Badge variant="fresh">{en.listing.isNew}</Badge>}
               {listing.furnished === true && (
                 <Badge variant="furnished">{en.listing.furnished}</Badge>
@@ -219,6 +223,8 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
             <ChevronRight aria-hidden="true" data-icon="inline-end" />
           </Button>
         )}
+
+        <PriceHistory listing={listing} />
 
         {/* A new editor per listing: Previous and Next keep this panel, and what was typed for
             one listing is saved for that one as its editor goes. */}
@@ -324,6 +330,11 @@ function Facts({ listing }: { listing: ListingRow }) {
       <Fact label={facts.lastSeen}>
         {listing.last_seen_at === null ? missing : formatDate(listing.last_seen_at)}
       </Fact>
+      {listing.price_change_count === 0 && !listing.is_project && (
+        <Fact label={facts.priceChange}>
+          {en.listing.noChangeSince(formatDate(listing.first_seen_at))}
+        </Fact>
+      )}
     </dl>
   );
 }

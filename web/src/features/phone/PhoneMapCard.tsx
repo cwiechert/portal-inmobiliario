@@ -2,7 +2,7 @@ import { X } from 'lucide-react';
 import { Fragment, useEffect, useRef } from 'react';
 import { CoverImage } from '@/components/CoverImage';
 import { HeatDot } from '@/components/HeatDot';
-import { KindTags } from '@/components/KindTags';
+import { KindTags, PriceCutTag } from '@/components/KindTags';
 import { flatParts, priceSpan } from '@/components/listingText';
 import { PriceText } from '@/components/PriceText';
 import { Button } from '@/components/ui/button';
@@ -106,6 +106,7 @@ function One({ listing }: { listing: ListingRow }) {
           <MarkSigns id={listing.id} />
           <span className="min-w-0 flex-1 truncate">{listing.title ?? listing.id}</span>
           <KindTags listing={listing} />
+          <PriceCutTag listing={listing} />
         </span>
       </span>
     </>

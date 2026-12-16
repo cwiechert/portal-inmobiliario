@@ -560,6 +560,8 @@ test('typed bounds are put in order, and the cross takes them away', async ({ pa
 });
 
 test('the days on market are a range: its fields, its slider and the address', async ({ page }) => {
+  // The longest of this file: close to the 30 s a test has, on a computer that is busy.
+  test.slow();
   const errors = collectErrors(page);
   await openApp(page);
   const days = range(page, 'Days on market');

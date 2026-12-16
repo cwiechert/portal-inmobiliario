@@ -77,6 +77,21 @@ export const ListingPageSchema = z.object({
 export type ListingPage = z.infer<typeof ListingPageSchema>;
 export const LISTING_PAGE_COLUMNS = Object.keys(ListingPageSchema.shape).join(',');
 
+/**
+ * A version of a listing in price_history_v: what it was published at from that moment on, and
+ * that price in pesos and in UF at the rates of today. The view has one for every change of the
+ * listing, whatever it was that changed.
+ */
+export const PriceVersionSchema = z.object({
+  version: z.string(),
+  price: z.number().nullable(),
+  currency: CurrencySchema.nullable(),
+  price_clp: z.number().nullable(),
+  price_uf: z.number().nullable(),
+});
+export type PriceVersion = z.infer<typeof PriceVersionSchema>;
+export const PRICE_VERSION_COLUMNS = Object.keys(PriceVersionSchema.shape).join(',');
+
 export const RatesSchema = z.object({
   now_cl: z.string(),
   today_cl: z.string(),

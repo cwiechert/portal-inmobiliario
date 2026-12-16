@@ -1002,6 +1002,28 @@
 >       marked when they are all the same, or when only one has the figure.
 >     - What the user made of a listing (favourite, discarded, note) is read there, not changed.
 >     - The phone has none yet (milestone 17), whatever `cmp` says.
+> 30. **Milestone 16, the price history (2026-12-16).** What changes of sections 4.8 and 4.9. No
+>     change of the database: `price_history_v` was there since migration 003.
+>     - **In the panel** of a listing whose price changed there is a section "Price history": a
+>       line of how it moved, up to the day the listing was last seen, and under it each price
+>       with its date and its change, newest first, as published. For a rent it is the rent
+>       alone, without the common expenses, and it says so. A listing that never changed has one
+>       line among its facts instead: `Price change: None since 04-12-2026`.
+>     - **No Recharts.** Nearly every listing that changed did it once, which is a line with one
+>       step: an SVG path of a few characters (`domain/priceHistory.ts`, the planned
+>       `priceSeries.ts`). Its bottom is 20% under the highest price, or the lowest price when
+>       that is lower, so a cut of 1% does not look like a fall to nothing. No package is added.
+>     - **One rule for a price cut**, for its tag, its filter and the analysis: at least 1% under
+>       the highest price the listing was seen at. The tag says it in whole percents, rounded
+>       down (`↓ 5 %`), so one that says 5 is among those of the filter of 5% or more. It goes
+>       where the tags of the house and the project go.
+>     - **The filter** is one key, `cut`, with the values 1, 5 and 10, instead of `drop` and
+>       `dropmin`: three buttons with their counts, like the bedrooms. A change of mode keeps it.
+>     - **A project has none of it**, not even in the comparison: its price is the lowest of its
+>       homes, so a change is not one home's.
+>     - Checked on the real rows: for the 288 listings with a change, the steps are as many as
+>       `price_change_count` says and the last one moves what `price_change_pct` says. The cuts
+>       of 1, 5 and 10% are 128, 76 and 20 of the rents, and 76, 18 and 3 of the sales.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

@@ -153,6 +153,7 @@ describe('filters in the URL', () => {
       ppmin: 12_000,
       ppmax: 25_000,
       furn: 'yes' as const,
+      cut: 5 as const,
       dmin: 3,
       dmax: 30,
       fresh: true,
@@ -215,6 +216,8 @@ describe('filters in the URL', () => {
     expect(urlParsers.cur.parse('usd')).toBeNull();
     expect(urlParsers.baths.parse('7')).toBeNull();
     expect(urlParsers.furn.parse('maybe')).toBeNull();
+    expect(urlParsers.cut.parse('10')).toBe(10);
+    expect(urlParsers.cut.parse('3')).toBeNull();
     expect(urlParsers.dmax.parse('a week')).toBeNull();
     expect(urlParsers.mine.parse('fav')).toBe('fav');
     expect(urlParsers.mine.parse('mine')).toBeNull();

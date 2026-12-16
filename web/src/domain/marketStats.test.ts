@@ -66,9 +66,11 @@ describe('daysOnMarket', () => {
 describe('priceCuts', () => {
   it('counts the listings below their highest price', () => {
     const cut = (id: string, drop_from_peak_pct: number | null) => row(id, { drop_from_peak_pct });
-    expect(priceCuts([cut('A', -4), cut('B', -10), cut('C', 0), cut('D', null)])).toEqual({
+    expect(
+      priceCuts([cut('A', -4), cut('B', -10), cut('C', 0), cut('D', null), cut('E', -0.4)]),
+    ).toEqual({
       count: 2,
-      median: -7,
+      median: 7,
     });
   });
 });

@@ -30,6 +30,8 @@ export type TestHook = {
   failNextRead(): void;
   /** Makes the next reading of a listing's page fail, and its one more try (mock mode only). */
   failNextPage(): void;
+  /** Makes the next reading of a price history fail, and its one more try (mock mode only). */
+  failNextHistory(): void;
   /** Makes the next load of the listings fail, and its one more try (mock mode only). */
   failNextListings(): void;
   /**
@@ -160,6 +162,10 @@ export function installTestHook(queryClient: QueryClient) {
 
     failNextPage() {
       sessionStorage.setItem('pi:mock-fail-pages', '2');
+    },
+
+    failNextHistory() {
+      sessionStorage.setItem('pi:mock-fail-histories', '2');
     },
 
     failNextListings() {

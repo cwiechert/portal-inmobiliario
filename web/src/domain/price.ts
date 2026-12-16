@@ -1,7 +1,7 @@
 // What a listing costs, and how it is written. A rent is in pesos, as its fees and whoever pays
 // them are; a sale is in UF, the unit homes are sold in here: it is what the portal publishes
 // for nearly all of them, and unlike their pesos it does not move with the rate of each day.
-import type { ListingRow, Operation } from '@/data/schema';
+import type { Currency, ListingRow, Operation } from '@/data/schema';
 import { formatClp, formatPrice, formatUf } from '@/lib/format';
 
 /**
@@ -68,6 +68,16 @@ export function perM2Text(row: Parameters<typeof perM2Of>[0]): string | null {
   return value === null ? null : `${formatPerM2(value, row.operation)}/m²`;
 }
 
+/**
+ * A price as it was published. One of a sale in UF has only the decimals it was published with:
+ * `UF 11.165`, `UF 4.750,50`.
+ */
+export function formatPublished(price: number, currency: Currency, operation: Operation): string {
+  return operation === 'sale' && currency === 'CLF' && Number.isInteger(price)
+    ? formatUf(price, 0)
+    : formatPrice(price, currency);
+}
+
 export type DisplayPrice = {
   /**
    * The price to show first: for a rent the rent plus the building fees, in pesos whenever it
@@ -116,16 +126,12 @@ export function displayPrice(
 ): DisplayPrice {
   const { price, currency, price_clp, common_expenses_clp, operation } = listing;
   const isRent = operation === 'rent';
-  const asPublished = price !== null && currency !== null ? formatPrice(price, currency) : null;
+  const asPublished =
+    price !== null && currency !== null ? formatPublished(price, currency, operation) : null;
   const amount = amountOf(listing);
   const inOwnMoney = currency === (isRent ? 'CLP' : 'CLF');
-  const decimals = !isRent && inOwnMoney && amount !== null && !Number.isInteger(amount);
   const main =
-    amount === null
-      ? asPublished
-      : decimals
-        ? formatUf(amount, 2)
-        : formatAmount(amount, operation);
+    amount === null || (!isRent && inOwnMoney) ? asPublished : formatAmount(amount, operation);
   return {
     main,
     published: amount === null || inOwnMoney ? null : asPublished,

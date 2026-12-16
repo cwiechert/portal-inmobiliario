@@ -57,6 +57,8 @@ export type TestWindow = {
     failNextRead(): void;
     /** Mock mode: the next reading of a listing's page fails, and the one more try it gets. */
     failNextPage(): void;
+    /** Mock mode: the next reading of a price history fails, and the one more try it gets. */
+    failNextHistory(): void;
     /** Mock mode: the next load of the listings fails, and the one more try it gets. */
     failNextListings(): void;
     /** Mock mode: a mark made on another device, which the next reading of the marks brings. */

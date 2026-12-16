@@ -144,7 +144,7 @@ export function ListingsTable(props: Props) {
         data-rows
         data-refilled={page < pages ? '' : undefined}
         hidden={allRows.length === 0}
-        className="min-h-0 flex-1 scroll-pt-9 overflow-auto overscroll-contain"
+        className="relative min-h-0 flex-1 scroll-pt-9 overflow-auto overscroll-contain"
       >
         <table
           aria-label={en.panel.results}

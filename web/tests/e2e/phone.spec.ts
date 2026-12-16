@@ -1354,3 +1354,24 @@ test('the phone has no comparison, also with an address that has one', async ({ 
   await expect(details(page).getByRole('button', { name: 'Favourite' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Compare' })).toHaveCount(0);
 });
+
+test('a price cut is a filter, a tag and a history on the phone too', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openApp(page, '/?v=table');
+  await filtersButton(page).tap();
+  await sheet(page)
+    .getByRole('button', { name: /^Price cut of 10 % or more, 1 listing$/ })
+    .tap();
+  await sheet(page).getByRole('button', { name: 'Show 1 listing' }).tap();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText('Price cut 10 %');
+
+  await rows(page).first().tap();
+  const history = details(page).getByRole('list', { name: 'Price history' });
+  await expect(history.getByRole('listitem')).toHaveCount(3);
+  await history.scrollIntoViewIfNeeded();
+  await expect(details(page).locator('[data-price-line]')).toBeVisible();
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+  expect(errors).toEqual([]);
+});

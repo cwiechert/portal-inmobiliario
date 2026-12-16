@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Popup, useMap } from 'react-map-gl/maplibre';
 import { CoverImage } from '@/components/CoverImage';
-import { KindTags } from '@/components/KindTags';
+import { KindTags, PriceCutTag } from '@/components/KindTags';
 import { factsLine, flatParts, priceLine, priceSpan } from '@/components/listingText';
 import { PriceText } from '@/components/PriceText';
 import type { ListingRow } from '@/data/schema';
@@ -128,6 +128,7 @@ function ListingPreview({ listing, cover }: { listing: ListingRow; cover: boolea
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <span className="min-w-0 flex-1 truncate">{listing.title ?? listing.id}</span>
           <KindTags listing={listing} />
+          <PriceCutTag listing={listing} />
         </p>
       </div>
     </div>
