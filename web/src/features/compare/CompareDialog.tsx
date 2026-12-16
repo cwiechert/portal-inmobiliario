@@ -16,7 +16,7 @@ import { isNew } from '@/domain/filters';
 import { boundsOf, groupByLocation, locationKey } from '@/domain/locations';
 import { hasNote } from '@/domain/marks';
 import { amountOf, perM2Of, perM2Text } from '@/domain/price';
-import { statedLand } from '@/domain/specs';
+import { stated, totalAreaText } from '@/domain/specs';
 import { frameOnMap } from '@/features/map/mapInstance';
 import { useMarks } from '@/features/marks/MarksProvider';
 import { en } from '@/i18n/en';
@@ -33,7 +33,10 @@ import { useUrlState } from '@/state/urlState';
 import { Letter } from './CompareButton';
 import { focusCompareButton } from './CompareTray';
 
-/** What the pages state that the comparison says in rows of its own, from the listing's card. */
+/**
+ * What the pages state that the comparison says in rows of its own: from the listing's card, or
+ * from its page where the card has nothing.
+ */
 const TOLD = ['Superficie total', 'Superficie útil', 'Dormitorios', 'Baños'];
 const FURNISHED = 'Amoblado';
 
@@ -302,17 +305,20 @@ function CardRows(props: { columns: readonly Column[]; onOpen: (id: string) => v
       )}
       {row(
         onlyHouses ? facts.builtArea : en.filters.area,
-        ({ area_m2 }) => area_m2 !== null && formatArea(area_m2),
+        ({ area_m2 }, { page }) =>
+          area_m2 === null ? stated(page.specs ?? [], 'Superficie útil') : formatArea(area_m2),
         [({ area_m2 }) => area_m2, 'highest', compare.largest],
       )}
       {row(
         onlyHouses ? facts.land : houses > 0 ? compare.totalOrLand : facts.totalArea,
-        ({ property_type, total_area_m2 }, { page }) =>
-          (property_type === 'house' && statedLand(page.specs ?? [])) ||
-          (total_area_m2 !== null && formatArea(total_area_m2)),
+        ({ total_area_m2 }, { page }) => totalAreaText(page.specs ?? [], total_area_m2),
       )}
-      {row(facts.bedrooms, ({ bedrooms }) => bedrooms !== null && formatInteger(bedrooms))}
-      {row(facts.bathrooms, ({ bathrooms }) => bathrooms !== null && formatInteger(bathrooms))}
+      {row(facts.bedrooms, ({ bedrooms }, { page }) =>
+        bedrooms === null ? stated(page.specs ?? [], 'Dormitorios') : formatInteger(bedrooms),
+      )}
+      {row(facts.bathrooms, ({ bathrooms }, { page }) =>
+        bathrooms === null ? stated(page.specs ?? [], 'Baños') : formatInteger(bathrooms),
+      )}
       {op === 'rent' &&
         row(
           words.furnished,

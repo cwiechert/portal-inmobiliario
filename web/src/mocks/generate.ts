@@ -422,7 +422,8 @@ export function generateSales(count = MOCK_SALE_COUNT): ListingRow[] {
       bedrooms,
       bathrooms: Math.max(1, bedrooms - 1),
       useful_area_m2: area,
-      total_area_m2: isHouse ? null : area,
+      // Only its page states it, as that of nearly every real listing.
+      total_area_m2: null,
       area_m2: area,
       price_clp_per_m2: Math.round(priceClp / area),
       price_uf_per_m2: round(priceUf / area, 3),
@@ -493,6 +494,7 @@ export function generateListingPage(listing: ListingRow): ListingPage | null {
       specs.push([name, text]);
     }
   };
+  const totalArea = listing.operation === 'sale' ? listing.area_m2 : listing.total_area_m2;
   const m2 = (value: number | null) => (value === null ? null : `${value} m²`);
   const count = (value: number | null) => (value === null ? null : String(value));
   // `173.000 CLP`: the fee the row has. A house for rent without one states a fee all the same,
@@ -501,7 +503,7 @@ export function generateListingPage(listing: ListingRow): ListingPage | null {
   const pesos = (value: number | null) => (value === null ? null : `${withPoints(value)} CLP`);
   const saleFee = listing.operation === 'sale' ? (listing.area_m2 ?? 0) * 1000 : null;
   const lowFee = isHouse ? Math.ceil((listing.price_clp ?? 0) / 100_000) * 1000 : null;
-  state('Superficie total', isHouse ? landOf(listing, number) : m2(listing.total_area_m2));
+  state('Superficie total', isHouse ? landOf(listing, number) : m2(totalArea));
   state('Superficie útil', m2(listing.useful_area_m2));
   state('Dormitorios', count(listing.bedrooms));
   state('Baños', count(listing.bathrooms));

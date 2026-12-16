@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Spec, shownSpecs, statedLand } from './specs';
+import { type Spec, shownSpecs, totalAreaText } from './specs';
 
 describe('shownSpecs', () => {
   it("leaves out the building fees in the price and keeps the rest in the page's order", () => {
@@ -48,19 +48,23 @@ describe('shownSpecs', () => {
   });
 });
 
-describe('statedLand', () => {
-  it('is the total area of the page, in its words', () => {
+describe('totalAreaText', () => {
+  it('is what the page states, in its words, also when the card has a figure', () => {
     const page: Spec[] = [
       ['Superficie total', '1.040 m²'],
       ['Superficie útil', '570 m²'],
     ];
-    expect(statedLand(page)).toBe('1.040 m²');
-    expect(statedLand([['Superficie total', ' 546,76 m² ']])).toBe('546,76 m²');
+    expect(totalAreaText(page, null)).toBe('1.040 m²');
+    expect(totalAreaText(page, 600)).toBe('1.040 m²');
+    expect(totalAreaText([['Superficie total', ' 546,76 m² ']], null)).toBe('546,76 m²');
   });
 
-  it('is nothing when the page states none, or states the name without a text', () => {
-    expect(statedLand([])).toBeNull();
-    expect(statedLand([['Superficie útil', '570 m²']])).toBeNull();
-    expect(statedLand([['Superficie total', ' ']])).toBeNull();
+  it("is the card's when the page states none, or states the name without a text", () => {
+    expect(totalAreaText([], 1040)).toBe('1.040 m²');
+    expect(totalAreaText([['Superficie total', ' ']], 72)).toBe('72 m²');
+  });
+
+  it('is nothing when neither has it', () => {
+    expect(totalAreaText([['Superficie útil', '570 m²']], null)).toBeNull();
   });
 });

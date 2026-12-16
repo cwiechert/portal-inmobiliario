@@ -344,3 +344,12 @@ test('what the keyboard reaches is not under the heads that stay in sight', asyn
     expect(place?.x).toBeGreaterThanOrEqual((before?.x ?? 0) + (before?.width ?? 0));
   }
 });
+
+test('the total area is the one the page states, where the card has none', async ({ page }) => {
+  // As nearly every real listing: the rows of the results come without it.
+  await openApp(page, '/?op=sale&cmp=SALE100025');
+  await expect(cells(page, 'Total area')).toHaveText(['96 m²']);
+  await dialog(page).getByRole('button', { name: 'Details' }).click();
+  const fact = details(page).locator('dl > div').filter({ hasText: 'Total area' });
+  await expect(fact).toHaveText('Total area96 m²');
+});

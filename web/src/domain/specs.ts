@@ -1,3 +1,5 @@
+import { formatArea } from '@/lib/format';
+
 /** A specification of a listing's page: its name and its text, both as the page states them. */
 export type Spec = readonly [name: string, text: string];
 
@@ -10,14 +12,19 @@ const FEE_SPEC = 'Gastos comunes';
 /** The name of the total area, which for a house is its land (`["Superficie total", "425 m²"]`). */
 const TOTAL_AREA_SPEC = 'Superficie total';
 
+/** What a page states under that name, in its words. Null when it states nothing there. */
+export function stated(specs: readonly Spec[], name: string): string | null {
+  return specs.find(([other]) => other === name)?.[1].trim() || null;
+}
+
 /**
- * The land of a house, as a text to show: the total area its page states, in the page's words.
- * Null when the page states none. What is stated there is not always a land (a page may say
- * less than the built area), so nothing is computed from it.
+ * The total area, as a text to show; for a house, its land. The page states it, and the card
+ * almost never does: `onCard`, the card's figure, is for a page that says nothing of it. What a
+ * page states is not always a land (it may be less than the built area), so nothing is computed
+ * from it.
  */
-export function statedLand(specs: readonly Spec[]): string | null {
-  const text = specs.find(([name]) => name === TOTAL_AREA_SPEC)?.[1].trim();
-  return text ? text : null;
+export function totalAreaText(specs: readonly Spec[], onCard: number | null): string | null {
+  return stated(specs, TOTAL_AREA_SPEC) ?? (onCard === null ? null : formatArea(onCard));
 }
 
 /**

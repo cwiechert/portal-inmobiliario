@@ -13,7 +13,7 @@ import { type LocationGroup, locationKey } from '@/domain/locations';
 import { displayPrice, perM2Of, perM2Text } from '@/domain/price';
 import { qualityFlags } from '@/domain/quality';
 import { membersByPrice, neighboursOf } from '@/domain/selection';
-import { shownSpecs, statedLand } from '@/domain/specs';
+import { shownSpecs, totalAreaText } from '@/domain/specs';
 import { CompareButton } from '@/features/compare/CompareButton';
 import { MarkButtons } from '@/features/marks/MarkButtons';
 import { NoteEditor } from '@/features/marks/NoteEditor';
@@ -284,6 +284,7 @@ function Facts({ listing }: { listing: ListingRow }) {
   const { missing } = en.shell;
   const area = (value: number | null) => (value === null ? missing : formatArea(value));
   const count = (value: number | null) => (value === null ? missing : formatInteger(value));
+  const totalArea = totalAreaText(page.data?.specs ?? [], listing.total_area_m2) ?? missing;
   const listed =
     listing.listed_date === null || listing.listed_date_source === 'unknown'
       ? en.listing.seenSince(formatDate(listing.first_seen_at))
@@ -296,14 +297,12 @@ function Facts({ listing }: { listing: ListingRow }) {
       {listing.property_type === 'house' ? (
         <>
           <Fact label={facts.builtArea}>{area(listing.area_m2)}</Fact>
-          <Fact label={facts.land}>
-            {statedLand(page.data?.specs ?? []) ?? area(listing.total_area_m2)}
-          </Fact>
+          <Fact label={facts.land}>{totalArea}</Fact>
         </>
       ) : (
         <>
           <Fact label={facts.usefulArea}>{area(listing.useful_area_m2)}</Fact>
-          <Fact label={facts.totalArea}>{area(listing.total_area_m2)}</Fact>
+          <Fact label={facts.totalArea}>{totalArea}</Fact>
         </>
       )}
       <Fact label={facts.perM2}>

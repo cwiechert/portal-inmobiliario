@@ -994,6 +994,8 @@
 >     - **The specifications too.** The pages of the listings were not read when 4.11 was written.
 >       Those that tell the listings apart have a row each; those that are the same in all of them
 >       go in one line, "The same in all": a page states some forty, and most say "Sí".
+>     - **The total area** comes from the page: of 17,210 listings with their page read, the card
+>       has it for some 100. So does the panel of a listing now, where an apartment's was a dash.
 >     - **The letters on the map** are a disc at the corner of the marker, so the colour of its
 >       price per m² stays in sight. They also show for a listing the filters leave out.
 >     - **The best of a row** says `Lowest` or `Largest`, in the same places as planned. None is
