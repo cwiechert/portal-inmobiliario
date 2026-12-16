@@ -13,6 +13,20 @@ export type Page = { rows: unknown[]; count: number | null };
  */
 export type FetchPage = (afterId: string | null, limit: number) => Promise<Page>;
 
+/**
+ * The listings in three parts of about the same size, by the last digit of their id, so that a
+ * load can ask for the three at once. Each is a pattern that Postgres and JavaScript read alike.
+ * The last one is whatever does not end in a digit of the others, so no id is left out, whatever
+ * its shape.
+ *
+ * Three, and not more: measured on the 15,589 real sales (2026-12-16), three take 5 to 7 s where
+ * one chain takes 14 to 19, and each request is as fast as alone. With four the server, a small
+ * one, starts to make them wait; ten took 37 s, because a request failed and the whole load
+ * began again.
+ */
+export const ID_PARTS = ['[024]$', '[168]$', '[^012468]$'] as const;
+export type IdPart = (typeof ID_PARTS)[number];
+
 /** `small` is 320 px wide (a row, the popup, the card); `large` up to 1000 px (a gallery). */
 export type PictureSize = 'small' | 'large';
 
@@ -62,8 +76,12 @@ export interface Api {
   fetchRates(): Promise<unknown>;
   /** The area the pipeline searched in its last run, or null before the first recorded run. */
   fetchSearchArea(): Promise<unknown>;
-  /** The active listings of one operation: the rents, or the sales. */
-  fetchActiveListingsPage(operation: Operation, ...page: Parameters<FetchPage>): Promise<Page>;
+  /** The active listings of one operation, the rents or the sales, and of them one part. */
+  fetchActiveListingsPage(
+    operation: Operation,
+    part: IdPart,
+    ...page: Parameters<FetchPage>
+  ): Promise<Page>;
   /**
    * Listings by id, listed or not any more: the ones the user marked that are no longer active.
    * Only those of `operation`; null gives them all, whatever they are offered for.

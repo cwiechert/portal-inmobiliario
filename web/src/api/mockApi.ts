@@ -12,6 +12,7 @@ import {
 import {
   type Api,
   ApiError,
+  ID_PARTS,
   PICTURE_ID_PATTERN,
   type PictureSize,
   type Session,
@@ -275,13 +276,15 @@ export const mockApi: Api = {
     return MOCK_SEARCH_AREA;
   },
 
-  async fetchActiveListingsPage(operation, afterId, limit) {
+  async fetchActiveListingsPage(operation, part, afterId, limit) {
     await wait();
     requireSession();
-    if (takeForcedReadFailure(FAIL_LISTINGS_KEY)) {
+    // One part speaks for the whole load, which fails with it.
+    if (part === ID_PARTS[0] && takeForcedReadFailure(FAIL_LISTINGS_KEY)) {
       throw new ApiError('network', 'Mock load failed on request');
     }
-    const all = listings.filter((row) => row.operation === operation);
+    const pattern = new RegExp(part);
+    const all = listings.filter((row) => row.operation === operation && pattern.test(row.id));
     const start = afterId === null ? 0 : all.findIndex((row) => row.id > afterId);
     const rows = start === -1 ? [] : all.slice(start, start + limit);
     return { rows, count: afterId === null ? all.length : null };

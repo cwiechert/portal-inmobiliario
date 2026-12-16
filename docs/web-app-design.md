@@ -1052,6 +1052,17 @@
 >       region of the filters, since nothing on the page may be outside of one.
 >     - Down to 320 px wide nothing is cut and the page does not scroll sideways (`narrow:`).
 >     - The phone's map has no zoom buttons: two fingers do it. They are the owner's to ask for.
+> 32. **The listings load in three parts at once (2026-12-16).** What changes of amendment 9:
+>     - With the 15,589 real sales one chain of 16 pages took 14 to 19 s (from Europe, a round trip
+>       of 0.2 s). Now each load asks for three parts at once, by the last digit of the id
+>       (`ID_PARTS`), and each part is a chain of pages as before, with its own count and its own
+>       second try: 5 to 7 s.
+>     - **More parts are worse, not better.** The database needs 40 to 80 ms for a page, but the
+>       server is small and shared: with four parts the requests begin to wait, and with ten the
+>       load took 37 s, because a request failed and everything began again. Measured on the real
+>       data with the app itself; the mock cannot show it.
+>     - The figures next to "Loading listings…" are the sums of the three, and come once each part
+>       has said how many it has.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

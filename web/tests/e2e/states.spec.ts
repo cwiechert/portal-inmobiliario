@@ -37,12 +37,27 @@ test('listings older than a day and a half say so, and can be loaded again', asy
   // The listings stay while they are asked for again. The button went away: the count has the
   // focus.
   const again = page.getByRole('button', { name: 'Load them again' });
+  // The load takes 150 ms here: the page itself notes what it shows while the button is away.
+  const away = await page.evaluateHandle(() => {
+    const seen: { loading: boolean; rows: number }[] = [];
+    const line = document.querySelector('p[role="status"]')?.parentElement;
+    new MutationObserver(() => {
+      if (line && !line.querySelector('button')) {
+        seen.push({
+          loading: line.textContent?.includes('Loading listings for rent…') ?? false,
+          rows: document.querySelectorAll('[data-row]').length,
+        });
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    return seen;
+  });
   await again.click();
-  await expect(again).toHaveCount(0);
-  await expect(rows(page)).toHaveCount(100);
   await expect(count(page)).toBeFocused();
   await whenIdle(page);
   await expect(again).toBeVisible();
+  const seen = await away.jsonValue();
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen.every(({ loading, rows }) => loading && rows === 100)).toBe(true);
 });
 
 test('without a connection it says so, until it is back', async ({ page, context }) => {

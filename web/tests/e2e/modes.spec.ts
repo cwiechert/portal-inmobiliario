@@ -336,7 +336,7 @@ test('the choice of the mode closes what is open and keeps the keyboard; a zone 
   await expect(mapRegion(page)).toContainText('1 corner');
 });
 
-test('while the other mode loads the screen says so, and how far it is', async ({ page }) => {
+test('while the other mode loads the screen says so', async ({ page }) => {
   const errors = collectErrors(page);
   await openApp(page, '/?op=sale');
   await expect(count(page)).toHaveText(SALES);
@@ -348,7 +348,6 @@ test('while the other mode loads the screen says so, and how far it is', async (
   const { heading, said } = await recorded(page);
   // Never a count of nothing: from the sales to the line that says they load, and to the rents.
   expect(heading?.slice(0, 2)).toEqual([SALES, 'Loading listings for rent…']);
-  expect(heading).toContain('Loading listings for rent… 1.000 of 1.180');
   expect(heading?.at(-1)).toBe(RENTS);
   expect(heading?.some((text) => text.startsWith('0 '))).toBe(false);
   // Heard once, without the figures.
@@ -666,6 +665,28 @@ test('the other mode starts at the top of its list', async ({ page }) => {
   await whenIdle(page);
   await expect(count(page)).toHaveText(SALES);
   expect(await list.evaluate((element) => element.scrollTop)).toBe(0);
+});
+
+test('a load of several pages says how far it is', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('pi:mock-sales', '15000'));
+  await openApp(page);
+  await recordTexts(page);
+  await chooseMode(page, 'Sale');
+  await whenIdle(page);
+  await expect(count(page)).toHaveText('14.999 homes for sale of 15.000 active listings');
+  const { heading, said } = await recorded(page);
+  // The three parts of the load are asked for at once: 1,000 of each come first, and nothing
+  // is said of how many there are before every part has said its own.
+  const loading = heading?.filter((text) => text.startsWith('Loading')) ?? [];
+  expect(loading.slice(0, 2)).toEqual([
+    'Loading listings for sale…',
+    'Loading listings for sale… 3.000 of 15.000',
+  ]);
+  expect(loading.slice(1).every((text) => text.endsWith(' of 15.000'))).toBe(true);
+  // Heard once, without the figures.
+  expect(said?.filter((text) => text.startsWith('Loading'))).toEqual([
+    'Loading listings for sale…',
+  ]);
 });
 
 test('with as many sales as the real ones, the markers are lighter from far away', async ({

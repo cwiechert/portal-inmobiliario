@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fetchAllPages } from './paging';
-import { ApiError, type Page } from './types';
+import { fetchAllPages, fetchAllParts } from './paging';
+import { ApiError, ID_PARTS, type Page } from './types';
 
 type Row = { id: string };
 
@@ -140,5 +140,76 @@ describe('fetchAllPages', () => {
   it('fails when the first page has no count', async () => {
     const fetchPage = async (): Promise<Page> => ({ rows: [], count: null });
     await expect(fetchAllPages(fetchPage, keyOf)).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('fetchAllParts', () => {
+  /** Pages of the rows of the table whose id the part holds. */
+  const partOf = (table: Row[]) => (part: string, afterId: string | null, limit: number) =>
+    server(table.filter((row) => new RegExp(part).test(row.id))).fetchPage(afterId, limit);
+
+  it('puts every id in one part and in no other, whatever its shape', () => {
+    const ids = [...rowsFor(40).map((row) => row.id), 'MLC12A', 'MLC-3_', 'MLCñ', 'MLC٣'];
+    for (const id of ids) {
+      expect(ID_PARTS.filter((part) => new RegExp(part).test(id))).toHaveLength(1);
+    }
+  });
+
+  it('loads every row of every part, in the order of their keys', async () => {
+    const table = [...rowsFor(95), { id: 'MLC00009X' }];
+    const rows = await fetchAllParts(ID_PARTS, partOf(table), keyOf, 4);
+    expect(rows).toEqual([...table].sort((a, b) => (a.id < b.id ? -1 : 1)));
+  });
+
+  it('asks for the first page of every part before any of them has arrived', async () => {
+    const asked: string[] = [];
+    const load = fetchAllParts(
+      ID_PARTS,
+      async (part): Promise<Page> => {
+        asked.push(part);
+        return { rows: [], count: 0 };
+      },
+      keyOf,
+    );
+    expect(asked).toEqual([...ID_PARTS]);
+    expect(await load).toEqual([]);
+  });
+
+  it('says how many rows have arrived only once every part has said how many it has', async () => {
+    const said: [number, number][] = [];
+    await fetchAllParts(['0$', '[^0]$'], partOf(rowsFor(30)), keyOf, 10, (read, total) =>
+      said.push([read, total]),
+    );
+    // Three rows end in 0; the 27 others come in three pages.
+    expect(said).toEqual([
+      [13, 30],
+      [23, 30],
+      [30, 30],
+    ]);
+  });
+
+  it('fails whole when one part fails, and the others ask for nothing more', async () => {
+    const table = rowsFor(100);
+    const said: number[] = [];
+    let asked = 0;
+    const load = fetchAllParts(
+      ['0$', '[^0]$'],
+      async (part, afterId, limit): Promise<Page> => {
+        asked += 1;
+        if (part === '0$') {
+          throw new ApiError('network', 'Failed to fetch');
+        }
+        // Later than the failure of the other part.
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return partOf(table)(part, afterId, limit);
+      },
+      keyOf,
+      10,
+      (read) => said.push(read),
+    );
+    await expect(load).rejects.toMatchObject({ code: 'network' });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(asked).toBe(2);
+    expect(said).toEqual([]);
   });
 });

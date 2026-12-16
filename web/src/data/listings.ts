@@ -1,8 +1,8 @@
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { create } from 'zustand';
 import { useApi } from '@/api';
-import { fetchAllPages, PAGE_SIZE } from '@/api/paging';
-import { ApiError } from '@/api/types';
+import { fetchAllParts, PAGE_SIZE } from '@/api/paging';
+import { ApiError, ID_PARTS } from '@/api/types';
 import { HOUR } from './queryClient';
 import { ListingRowSchema, type Operation, parseRows } from './schema';
 
@@ -22,7 +22,8 @@ export const activeListingsKey = ['listings', 'active'] as const;
 export type LoadProgress = { read: number; total: number };
 
 /**
- * The progress of the load of the rents and of that of the sales; null before its first page.
+ * The progress of the load of the rents and of that of the sales; null until every part of it
+ * (`ID_PARTS`) has said how many it has.
  * Outside the components: a load goes on when the other mode comes on screen.
  */
 export const useLoadProgress = create<Record<Operation, LoadProgress | null>>()(() => ({
@@ -42,8 +43,9 @@ export function useActiveListings(operation: Operation) {
     // is not cancelled: it ends on its own, and the mode is there on the way back.
     queryFn: async () => {
       useLoadProgress.setState({ [operation]: null });
-      const rows = await fetchAllPages(
-        (afterId, limit) => api.fetchActiveListingsPage(operation, afterId, limit),
+      const rows = await fetchAllParts(
+        ID_PARTS,
+        (part, afterId, limit) => api.fetchActiveListingsPage(operation, part, afterId, limit),
         rowKey,
         PAGE_SIZE,
         (read, total) => useLoadProgress.setState({ [operation]: { read, total } }),

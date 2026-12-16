@@ -1,4 +1,4 @@
-import { ApiError, type FetchPage } from './types';
+import { ApiError, type FetchPage, type Page } from './types';
 
 /** The server returns at most 1,000 rows per request. */
 export const PAGE_SIZE = 1000;
@@ -36,6 +36,59 @@ export async function fetchAllPages(
     'unknown',
     `Expected ${second.count} rows but received ${second.received}, twice in a row`,
   );
+}
+
+/**
+ * Loads a query cut in parts that no row shares, all the parts at once, each as `fetchAllPages`
+ * loads it: with its own count and its own second try. Most of a page's time is the way there
+ * and back, so a few parts take a fraction of one chain of pages; how many the server bears is
+ * said at `ID_PARTS`. The rows come ordered by key, as one chain would give them.
+ *
+ * A part that fails ends the load: the others ask for no further page and say no more. `onPage`
+ * is called once every part has said how many rows it has, with the sums of all of them.
+ */
+export async function fetchAllParts<Part>(
+  parts: readonly Part[],
+  fetchPage: (part: Part, ...page: Parameters<FetchPage>) => Promise<Page>,
+  keyOf: (row: unknown) => string,
+  pageSize = PAGE_SIZE,
+  onPage?: (read: number, total: number) => void,
+): Promise<unknown[]> {
+  const progress = new Map<Part, { read: number; total: number }>();
+  let failed = false;
+
+  const load = async (part: Part) => {
+    try {
+      return await fetchAllPages(
+        async (afterId, limit) => {
+          if (failed) {
+            throw new ApiError('unknown', 'Another part of the load failed');
+          }
+          return fetchPage(part, afterId, limit);
+        },
+        keyOf,
+        pageSize,
+        (read, total) => {
+          progress.set(part, { read, total });
+          if (!failed && progress.size === parts.length) {
+            const all = [...progress.values()];
+            onPage?.(
+              all.reduce((sum, one) => sum + one.read, 0),
+              all.reduce((sum, one) => sum + one.total, 0),
+            );
+          }
+        },
+      );
+    } catch (error) {
+      failed = true;
+      throw error;
+    }
+  };
+
+  const keyed = (await Promise.all(parts.map(load)))
+    .flat()
+    .map((row) => ({ key: keyOf(row), row }));
+  return keyed.sort((a, b) => (a.key < b.key ? -1 : 1)).map(({ row }) => row);
 }
 
 async function fetchOnce(

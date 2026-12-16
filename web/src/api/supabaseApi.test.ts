@@ -24,8 +24,8 @@ type DataAnswer = {
 };
 
 /**
- * A table of the database that records what it is asked. `select`, `eq`, `is`, `gt`, `order`
- * and `retry` go on with the request; `in`, `limit`, `upsert` and `maybeSingle` end it, as they do in the
+ * A table of the database that records what it is asked. `select`, `eq`, `is`, `regexMatch`, `gt`,
+ * `order` and `retry` go on with the request; `in`, `limit`, `upsert` and `maybeSingle` end it, as they do in the
  * Api, and give the answer.
  */
 function table(answer: DataAnswer | ((call: unknown[]) => DataAnswer) = {}) {
@@ -51,6 +51,7 @@ function table(answer: DataAnswer | ((call: unknown[]) => DataAnswer) = {}) {
     select: goesOn('select'),
     eq: goesOn('eq'),
     is: goesOn('is'),
+    regexMatch: goesOn('regexMatch'),
     gt: goesOn('gt'),
     order: goesOn('order'),
     retry: goesOn('retry'),
@@ -86,7 +87,7 @@ describe('fetchActiveListingsPage', () => {
     const row = { id: 'MLC1' };
     const calls = table({ data: [row], count: 1 });
 
-    expect(await supabaseApi.fetchActiveListingsPage('rent', null, 1_000)).toEqual({
+    expect(await supabaseApi.fetchActiveListingsPage('rent', '[024]$', null, 1_000)).toEqual({
       rows: [row],
       count: 1,
     });
@@ -95,6 +96,7 @@ describe('fetchActiveListingsPage', () => {
       ['select', LISTING_COLUMNS, { count: 'exact' }],
       RENTS,
       ['is', 'delisted_at', null],
+      ['regexMatch', 'id', '[024]$'],
       ['order', 'id'],
       ['limit', 1_000],
     ]);
@@ -103,7 +105,7 @@ describe('fetchActiveListingsPage', () => {
   it('reads a later page from the last id of the one before, with the same filters', async () => {
     const calls = table();
 
-    expect(await supabaseApi.fetchActiveListingsPage('sale', 'MLC5', 1_000)).toEqual({
+    expect(await supabaseApi.fetchActiveListingsPage('sale', '[^012468]$', 'MLC5', 1_000)).toEqual({
       rows: [],
       count: null,
     });
@@ -113,6 +115,7 @@ describe('fetchActiveListingsPage', () => {
       ['select', LISTING_COLUMNS, undefined],
       SALES,
       ['is', 'delisted_at', null],
+      ['regexMatch', 'id', '[^012468]$'],
       ['gt', 'id', 'MLC5'],
       ['order', 'id'],
       ['limit', 1_000],
@@ -121,7 +124,9 @@ describe('fetchActiveListingsPage', () => {
 
   it('fails with the kind of the error', async () => {
     table({ data: null, error: { message: 'permission denied', code: '42501' }, status: 403 });
-    await expect(supabaseApi.fetchActiveListingsPage('sale', null, 1_000)).rejects.toMatchObject({
+    await expect(
+      supabaseApi.fetchActiveListingsPage('sale', '[024]$', null, 1_000),
+    ).rejects.toMatchObject({
       name: 'ApiError',
       code: 'forbidden',
     });

@@ -117,12 +117,13 @@ export const supabaseApi: Api = {
     return data;
   },
 
-  async fetchActiveListingsPage(operation, afterId, limit) {
+  async fetchActiveListingsPage(operation, part, afterId, limit) {
     let query = supabase
       .from(LISTINGS_VIEW)
       .select(LISTING_COLUMNS, afterId === null ? { count: 'exact' } : undefined)
       .eq('operation', operation)
-      .is('delisted_at', null);
+      .is('delisted_at', null)
+      .regexMatch('id', part);
     if (afterId !== null) {
       query = query.gt('id', afterId);
     }
