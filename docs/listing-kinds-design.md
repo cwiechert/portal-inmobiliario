@@ -1296,6 +1296,9 @@ them, with file 013 and `verify_db.py` in its state with 013; then migration 013
 names it alone); then the
 owner deletes the empty bucket in the dashboard.
 - The owner approves: the push, the migration, and the bucket's deletion, each on its own.
+- Written on 2026-12-16. Checked before it, read-only: nothing in the database depends on the
+  table or names it, no listing has a cover that only the table knows, and the bucket holds no
+  file. `SUPABASE_URL` left the workflow too: only `verify_db.py` takes it, which the job does not run.
 
 What the owner approves in all: 4 migrations, 6 or 7 pushes (A, the pipeline, B, C, the one
 of 012, the clean-up, perhaps the cap; the push of 12 and 13 with the job's hour was made on
@@ -1415,6 +1418,8 @@ enum a deployed bundle checks, so no bundle drops a row.
 - One chain of requests per mode (`api/paging.ts`, unchanged but for a progress callback). Two
   chains by type are the named remedy if the whole sale load takes over 8 s in the check of
   5.7 (on the phone, before push C); step 11 times only a mode's first request (risk 6).
+  **Since 2026-12-16 three chains, by the last digit of the id** (amendment 32 of the web design):
+  the whole load had reached 14 to 19 s.
 - Query key `['listings', 'active', op]`; `staleTime` 4 hours (30 minutes before): the data
   changes once a day, and a sale load is 16 requests. `gcTime` 24 hours and no refetch on
   focus, as before. A connection that comes back reads a mode again only if it is older than

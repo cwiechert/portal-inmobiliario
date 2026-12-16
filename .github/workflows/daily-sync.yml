@@ -26,8 +26,6 @@ jobs:
     env:
       TZ: America/Santiago
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
       PORTAL_PROXY_URL: ${{ secrets.PORTAL_PROXY_URL }}
     steps:
       - uses: actions/checkout@v7

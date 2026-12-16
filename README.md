@@ -49,8 +49,7 @@ This installs the pinned dependencies and the project itself in editable mode, s
 
 Then create a `.env` file in the repository root (it is ignored by git) with one value:
 `DATABASE_URL` (the Supabase session pooler connection string). In GitHub Actions the same name
-is a repository secret; `SUPABASE_URL` and `SUPABASE_SECRET_KEY`, which the pipeline used while
-it stored pictures, stay among the secrets until milestone 13.6.
+is a repository secret.
 
 A second one, `PORTAL_PROXY_URL` (`http://user:password@host:port`), is the proxy of the
 requests to the portal. GitHub Actions needs it as a repository secret, and takes it in every

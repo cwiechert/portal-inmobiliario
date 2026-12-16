@@ -33,7 +33,6 @@ logger = logging.getLogger(__name__)
 
 TABLES = {
     'property_data', 'property_history',
-    'property_pictures',  # read by nobody since migration 012, until 013 drops it: as geo_locations
     'exchange_rates', 'schema_migrations', 'user_listing_state',
     'geo_locations',  # not read by the web app yet: RLS on, nothing granted
     'search_runs', 'listing_kinds', 'property_pages',

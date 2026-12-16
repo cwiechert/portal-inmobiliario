@@ -91,18 +91,6 @@ property_history = Table(
       if c.name in DATA_COLUMNS and c.name != 'id'],
 )
 
-property_pictures = Table(
-    'property_pictures', metadata,
-    Column('property_id', Text, ForeignKey('property_data.id', ondelete='CASCADE'),
-           primary_key=True),
-    Column('position', Integer, primary_key=True),  # 0 = cover picture
-    Column('source_id', Text, nullable=False),      # picture id on the portal's CDN
-    Column('storage_path', Text, nullable=False),   # object path inside the bucket
-    Column('content_type', Text, nullable=False),
-    Column('size_bytes', Integer, nullable=False),
-    Column('downloaded_at', DateTime, nullable=False),
-)
-
 # The kinds (an operation and a type) that are loaded: at most four rows. A listing first seen
 # on its kind's first day has no known listing date.
 listing_kinds = Table(
