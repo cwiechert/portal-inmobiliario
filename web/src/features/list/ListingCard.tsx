@@ -12,7 +12,7 @@ import { isNew } from '@/domain/filters';
 import { locationKey } from '@/domain/locations';
 import { perM2Of, perM2Text } from '@/domain/price';
 import { isOutlier } from '@/domain/quality';
-import { CompareButton } from '@/features/compare/CompareButton';
+import { CompareButton, PickedLetter } from '@/features/compare/CompareButton';
 import { MarkButtons, MarkSigns } from '@/features/marks/MarkButtons';
 import { en } from '@/i18n/en';
 import { useIsPhone } from '@/lib/useIsPhone';
@@ -35,8 +35,8 @@ type Props = {
  *
  * A button cannot hold other buttons, so the two of the marks (Favourite, Discard) lie over
  * the right end of the price line, and Compare over the corner of the cover: next to the row
- * button and not in it. A phone's row has none: its signs say what the listing is, and the
- * buttons are in the panel it opens.
+ * button and not in it. A phone's row has none: its signs and its letter say what the listing
+ * is, and the buttons are in the panel it opens.
  */
 export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
   const locKey = locationKey(listing.lat, listing.lon);
@@ -72,6 +72,7 @@ export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
         onKeyDown={handleRowKeyDown}
         className="relative flex w-full gap-3 border-b px-4 py-2.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-hovered:bg-accent"
       >
+        {phone && <PickedLetter listing={listing} />}
         <CoverImage id={listing.cover_id} className="h-[60px] w-20" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           {/* The room at its right end is the buttons'. */}
@@ -88,7 +89,9 @@ export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
             )}
           </span>
           <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span className="min-w-0 flex-1 truncate">{listing.title ?? listing.id}</span>
+            <span lang="es" className="min-w-0 flex-1 truncate">
+              {listing.title ?? listing.id}
+            </span>
             {/* The title takes what is left. With three tags on a narrow screen nothing is,
                 and then the listed text, or the tag in its place, is cut too: the row does not
                 grow wider than the list. */}

@@ -3,9 +3,9 @@
 // design 4.7) shows the results as a table instead, with the same map small at the top of the
 // right column and what is open under it. Where there is no room for the column, the filters
 // open over the page (`FilterSheet`). Below 768 px it is the phone layout (design 5.5,
-// amendment 17): the map or the list, one at a time, and an open listing or building over the
-// whole screen. All of it shows the rents or the sales, one mode at a time (`?op=`,
-// listing-kinds-design.md section 5). The look is design amendment 25.
+// amendment 17): the map, the list or the analysis, one at a time, and an open listing or
+// building over the whole screen. All of it shows the rents or the sales, one mode at a time
+// (`?op=`, listing-kinds-design.md section 5). The look is design amendment 25.
 import type { UseQueryResult } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { ChevronRight } from 'lucide-react';
@@ -22,6 +22,8 @@ import {
 import { createPortal } from 'react-dom';
 import { type ApiErrorCode, errorCodeOf } from '@/api/types';
 import { ErrorBoundary } from '@/app/ErrorBoundary';
+import { SkipLink } from '@/app/SkipLink';
+import { type Reload, StateNotice } from '@/app/StateNotice';
 import { FILTER_COLUMN_PX, FilterColumn, TopBar } from '@/app/TopBar';
 import { HeatScaleProvider } from '@/components/HeatDot';
 import { Button } from '@/components/ui/button';
@@ -78,6 +80,8 @@ const ListingsMap = lazy(() =>
 
 /** The messages on a phone: above the bar under the map (44 px), 16 px clear of it. */
 const PHONE_MESSAGES = { bottom: 60 };
+/** And with listings picked, whose bar is under that one. */
+const PHONE_MESSAGES_OVER_PICKS = { bottom: PHONE_MESSAGES.bottom + COMPARE_TRAY_PX };
 
 /** The room Sonner keeps between a message and the edges of the window. */
 const MESSAGES_EDGE = 24;
@@ -116,11 +120,12 @@ export function AppShell() {
   const slots = useMemo(() => ({ column: columnSlot, bar: barSlot }), [columnSlot, barSlot]);
 
   // The bar of the picked listings takes the foot of the page, under the map or the table.
-  const hasPicks = useCompareStore((state) => state.picked[op].length > 0);
+  const hasPicks = useCompareStore((state) => state.picked[op].length > 0) && ready;
+  const phoneMessages = hasPicks ? PHONE_MESSAGES_OVER_PICKS : PHONE_MESSAGES;
   let offset: ToasterProps['offset'];
   if (phone) {
-    offset = PHONE_MESSAGES;
-  } else if (hasPicks && ready) {
+    offset = phoneMessages;
+  } else if (hasPicks) {
     offset = {
       left: column ? FILTER_COLUMN_PX + MESSAGES_EDGE : MESSAGES_EDGE,
       bottom: COMPARE_TRAY_PX + MESSAGES_EDGE,
@@ -135,6 +140,7 @@ export function AppShell() {
     // The page itself never scrolls: the filters, the lists and the panels do, each in its own
     // box.
     <div className="flex h-dvh">
+      <SkipLink inert={covered} />
       {column && <FilterColumn slot={setColumnSlot} />}
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar phone={phone} column={column} inert={covered} slot={setBarSlot} />
@@ -152,7 +158,7 @@ export function AppShell() {
       <Toaster
         position="bottom-left"
         offset={offset}
-        mobileOffset={PHONE_MESSAGES}
+        mobileOffset={phoneMessages}
         style={phone ? undefined : MESSAGES_WIDTH}
       />
     </div>
@@ -324,6 +330,7 @@ function Listings({ slots }: { slots: Slots }) {
       kept={(ready && kept.data) || NO_ROWS}
       marks={marks.data}
       dropped={ready ? (listings.data?.dropped ?? 0) : 0}
+      reload={{ run: () => void listings.refetch(), running: listings.isFetching }}
       searchArea={searchArea.data ?? null}
       waiting={waiting}
     />
@@ -349,12 +356,14 @@ function ListingsView(props: {
   /** What the user made of the listings. */
   marks: UserStateMap;
   dropped: number;
+  reload: Reload;
   searchArea: SearchArea | null;
   /** Set while the listings of the mode are not there: `rows` and `kept` are empty then. */
   waiting: Waiting | null;
 }) {
-  const { slots, rows, kept, marks, dropped, searchArea, waiting } = props;
-  const { op, v, sort, filters, compared, select, setFilters, setView, ...address } = useUrlState();
+  const { slots, rows, kept, marks, dropped, reload, searchArea, waiting } = props;
+  const { op, v, phoneView, sort, filters, compared, ...address } = useUrlState();
+  const { select, setFilters, setPhoneView } = address;
   // What the address says is open shows once the listings are there: until then nothing could
   // tell whether it is among them.
   const id = waiting === null ? address.id : null;
@@ -453,19 +462,18 @@ function ListingsView(props: {
   // biome-ignore lint/correctness/useExhaustiveDependencies: the change of mode is what it is for
   useEffect(() => () => useUiStore.getState().setTapped(null), [op]);
   // The listings picked to be compared. An address that names some (a link, a reload, a step of
-  // the history) is what was picked, and so is what is left of an open comparison. The phone
-  // has no comparison yet.
+  // the history) is what was picked, and so is what is left of an open comparison.
   const picks = useCompareStore((state) => state.picked[op]);
-  const picked = phone || waiting !== null ? NO_PICKS : picks;
-  const comparing = phone || waiting !== null ? NO_PICKS : compared;
+  const picked = waiting !== null ? NO_PICKS : picks;
+  const comparing = waiting !== null ? NO_PICKS : compared;
   useEffect(() => {
     if (comparing.length > 0) {
       useCompareStore.getState().setPicked(op, comparing);
     }
   }, [comparing, op]);
   const letters = useMemo(() => letterPoints(picked.map((pick) => byId.get(pick))), [picked, byId]);
-  // The phone shows the map or the list, and an open listing or building covers either.
-  const mapHidden = phone && v !== 'map';
+  // The phone shows the map, the list or the analysis; an open listing or building covers it.
+  const mapHidden = phone && phoneView !== 'map';
   // A computer's table view: the table on the left, the map small above what is open. The map
   // is the same element in both views (it only changes cell), so it is never made again.
   const docked = !phone && v === 'table';
@@ -502,11 +510,10 @@ function ListingsView(props: {
             </>,
             slots.bar,
           )}
-        {phone && (
-          <div inert={open} className="shrink-0">
-            <PhoneBar>{filterSheet}</PhoneBar>
-          </div>
-        )}
+        <div inert={phone && open} className="shrink-0">
+          {waiting === null && <StateNotice rows={rows} reload={reload} />}
+          {phone && <PhoneBar>{filterSheet}</PhoneBar>}
+        </div>
         {/* From 768 px a grid of two columns, the right one 420 px. Map view: the map, and the
           panel next to it. Table view: the table over both rows of the left column; on the
           right the map in a row 320 px high, and the panel under it. */}
@@ -593,7 +600,7 @@ function ListingsView(props: {
                   // Where the focus goes when a panel closes over a map with no card, and when
                   // the card is hidden.
                   data-see-list
-                  onClick={() => (failure !== null ? failure.retry() : setView('table'))}
+                  onClick={() => (failure !== null ? failure.retry() : setPhoneView('list'))}
                   className={cn(
                     'w-full justify-between rounded-none px-4 tabular-nums',
                     // Two or three lines: the text that says why.

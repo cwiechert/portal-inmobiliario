@@ -1024,6 +1024,29 @@
 >     - Checked on the real rows: for the 288 listings with a change, the steps are as many as
 >       `price_change_count` says and the last one moves what `price_change_pct` says. The cuts
 >       of 1, 5 and 10% are 128, 76 and 20 of the rents, and 76, 18 and 3 of the sales.
+> 31. **Milestone 17, polish (2026-12-16).** What changes of sections 4.16, 4.17 and 5.5:
+>     - **The phone has the analysis as a third view** (`Map | List | Analysis`), not as a sheet
+>       from the menu. In the address it is `tab=analysis` whatever `v` says, so a link to the
+>       analysis made on a computer opens it on a phone too.
+>     - **The phone has the comparison**, over the whole screen: the listings side by side in
+>       columns of at least 160 px that scroll sideways, and the name of each row on a line of
+>       its own over its figures, because a column of names would leave room for one listing.
+>       "Show on the map" closes it and goes to the map. The bar of the picked listings is under
+>       the one of the map, 56 px high, with covers of 44 px.
+>     - **One line says that something is wrong with all the results** (`StateNotice`), and on a
+>       normal day there is none: no connection, or homes last seen on the portal more than 36
+>       hours ago. It is measured on the listings of the mode, apartments and houses apart (one
+>       search can fail while the others go on), not on `last_sync_at`, which is the newest of
+>       all; that one is in the account's menu. "Load them again" is for a tab left open for days.
+>     - **A rate that is not of today says its day** next to its value (`UF of 04-dic`), instead
+>       of a banner after three days: the dollar has no value on weekends, which is nothing to
+>       warn about.
+>     - **A skip link** ("Skip to the listings") is the first thing the Tab key reaches. It goes to
+>       what is open, to the row the keyboard was on, or to the count.
+>     - The titles of the listings are marked as Spanish, so a screen reader says them well in
+>       a page that is in English, and the note of a range is read with its two fields.
+>     - Down to 320 px wide nothing is cut and the page does not scroll sideways (`narrow:`).
+>     - The phone's map has no zoom buttons: two fingers do it. They are the owner's to ask for.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

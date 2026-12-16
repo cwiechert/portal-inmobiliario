@@ -18,9 +18,16 @@ import {
 } from '@/domain/marketStats';
 import type { Marks } from '@/domain/marks';
 import { formatAmount, formatPerM2 } from '@/domain/price';
-import { focusCount, NoResults, NotLoaded, type Waiting } from '@/features/list/resultsParts';
+import {
+  focusCount,
+  NoResults,
+  NotLoaded,
+  ResultsCount,
+  type Waiting,
+} from '@/features/list/resultsParts';
 import { en } from '@/i18n/en';
 import { formatArea, formatInteger, formatPct } from '@/lib/format';
+import { useIsPhone } from '@/lib/useIsPhone';
 import { useUrlState } from '@/state/urlState';
 
 type Measure = 'price' | 'ppm2' | 'area';
@@ -71,26 +78,42 @@ type Props = {
 /**
  * What the matching listings have in common: what is usual of their price, price per m² and
  * area, what that is by bedrooms, how long they have been listed and how many lowered their
- * price. It follows the filters, like the list whose place it takes.
+ * price. It follows the filters, like the list whose place it takes. On a phone the count of
+ * the results is its heading, as it is the list's; on a computer the bar at the top has it.
  */
 export function AnalysisPanel(props: Props) {
-  const { rows, loaded, filters, marks, total, waiting, tableView } = props;
+  const { rows, total, waiting, tableView } = props;
+  const phone = useIsPhone();
+  if (phone) {
+    return (
+      <>
+        <div className="flex min-h-13 shrink-0 items-center border-b px-4">
+          <ResultsCount shown={rows.length} total={total} waiting={waiting} />
+        </div>
+        <Analysis {...props} />
+      </>
+    );
+  }
+  return tableView && (waiting !== null || rows.length === 0) ? null : <Analysis {...props} />;
+}
+
+function Analysis({ rows, loaded, filters, marks, total, waiting }: Props) {
   const { op } = useUrlState();
   if (waiting !== null) {
-    return tableView ? null : <NotLoaded waiting={waiting} />;
+    return <NotLoaded waiting={waiting} />;
   }
   if (rows.length === 0) {
-    return tableView ? null : <NoResults total={total} onClear={focusCount} />;
+    return <NoResults total={total} onClear={focusCount} />;
   }
   return (
     <section
       aria-label={en.analysis.label}
       className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-3 pb-5"
     >
-      <h3 className="text-md font-semibold tracking-tight tabular-nums">
+      <h3 className="text-md font-semibold tracking-tight tabular-nums max-md:sr-only">
         {en.analysis.title(formatInteger(rows.length))}
       </h3>
-      <div className="mt-3 flex flex-col gap-5">
+      <div className="mt-3 flex flex-col gap-5 max-md:mt-0">
         <MeasureChart name="price" rows={rows} operation={op} />
         <MeasureChart name="ppm2" rows={rows} operation={op} />
         <BedroomTable loaded={loaded} filters={filters} marks={marks} operation={op} />
@@ -138,7 +161,9 @@ function MeasureChart(props: { name: Measure; rows: readonly ListingRow[]; opera
       <Bars spread={spread} coloured={name === 'ppm2'} />
       <p className="mt-1 flex justify-between gap-2 text-xs whitespace-nowrap tabular-nums text-muted-foreground">
         <span aria-hidden="true">{format(domain.min)}</span>
-        <span className="text-foreground-soft">{en.analysis.half(format(low), format(high))}</span>
+        <span className="text-center text-foreground-soft narrow:whitespace-normal">
+          {en.analysis.half(format(low), format(high))}
+        </span>
         <span aria-hidden="true">{format(domain.max)}</span>
       </p>
     </section>
@@ -225,7 +250,7 @@ function BedroomTable(props: {
       >
         <thead>
           <tr className="border-b text-xs text-muted-foreground">
-            <th scope="col" className="w-18 py-1.5 text-left font-normal">
+            <th scope="col" className="w-18 py-1.5 text-left font-normal narrow:w-14">
               {bedrooms.column}
             </th>
             {columns.map((column) => (

@@ -161,7 +161,9 @@ function TitleCell({ listing }: { listing: ListingRow }) {
   const notSeen = notSeenLine(listing, 'short');
   return (
     <span className="flex items-center gap-1.5 overflow-hidden">
-      <span className="truncate text-foreground-soft">{listing.title ?? listing.id}</span>
+      <span lang="es" className="truncate text-foreground-soft">
+        {listing.title ?? listing.id}
+      </span>
       {notSeen !== null && <NotSeenTag text={notSeen} />}
       <KindTags listing={listing} />
       <PriceCutTag listing={listing} />

@@ -10,6 +10,7 @@ import { ResultsList } from '@/features/list/ResultsList';
 import { focusCount, type Waiting } from '@/features/list/resultsParts';
 import { en } from '@/i18n/en';
 import { useIsPhone } from '@/lib/useIsPhone';
+import { useCompareStore } from '@/state/compareStore';
 import { useUiStore } from '@/state/uiStore';
 import { TABS, useUrlState } from '@/state/urlState';
 import { DetailPanel } from './DetailPanel';
@@ -90,17 +91,18 @@ function rowInSight(list: HTMLElement | null): HTMLElement | null {
 /**
  * The column next to the map. It shows the results; a selected listing (`?id=`) or building
  * (`?loc=`) covers them, and the list keeps its place underneath for when the panel closes.
- * On a phone the column is the list view (`?v=table`), in the place of the map, and a selected
- * listing or building covers the whole screen. In the table view of a computer the results are
- * the table: the column, under the small map, shows what is open, or else the analysis of the
- * results, which next to the big map is a tab of the list (`?tab=`). The phone has no analysis.
+ * On a phone the column takes the place of the map (`phoneViewOf`), and a selected listing or
+ * building covers the whole screen. In the table view of a computer the results are the table:
+ * the column, under the small map, shows what is open, or else the analysis of the results.
+ * Next to the big map, and on a phone, the analysis takes the place of the list (`?tab=`).
  */
 export function SidePanel(props: Props) {
   const { id, loc, rows, total, outliers, discarded, dropped, waiting, byId, groupByKey } = props;
   const { allGroupByKey, tableView } = props;
-  const { v, tab, filters, sort, select, setTab } = useUrlState();
+  const { op, tab, phoneView, filters, sort, select, setTab } = useUrlState();
   const phone = useIsPhone();
-  const analysis = !phone && (tableView || tab === 'analysis');
+  const hasPicks = useCompareStore((state) => state.picked[op].length > 0);
+  const analysis = tableView || (phone ? phoneView : tab) === 'analysis';
   let shown: Shown = 'results';
   if (id !== null) {
     shown = 'listing';
@@ -109,7 +111,7 @@ export function SidePanel(props: Props) {
   }
   const open = shown !== 'results';
   // The phone's map view shows nothing of this column until something is opened.
-  const offScreen = phone && v === 'map' && !open;
+  const offScreen = phone && phoneView === 'map' && !open;
   const resultIds = useMemo(() => rows.map((row) => row.id), [rows]);
   // The listings of the open building that the filters keep, in the order of its list.
   const members = useMemo(
@@ -258,14 +260,14 @@ export function SidePanel(props: Props) {
     const focused = document.activeElement;
     const lost = focused === null || focused === document.body || focused.closest('[inert]');
     if (phone && was && !offScreen && !open && lost) {
-      const row = rowInSight(list.current);
+      const row = analysis ? null : rowInSight(list.current);
       if (row) {
         row.focus({ preventScroll: true });
       } else {
         focusCount();
       }
     }
-  }, [phone, offScreen, open]);
+  }, [phone, offScreen, open, analysis]);
 
   // Esc closes the panel; from a listing opened in a building's list it goes back to that list.
   useEffect(() => {
@@ -319,6 +321,7 @@ export function SidePanel(props: Props) {
               dropped={dropped}
               waiting={waiting}
               covered={open || offScreen || analysis}
+              counted={!analysis}
             />
           </div>
         )}
@@ -329,7 +332,11 @@ export function SidePanel(props: Props) {
           ref={panel}
           tabIndex={-1}
           aria-label={id !== null ? en.panel.listing : en.panel.building}
-          className="flex min-h-0 flex-1 flex-col bg-background outline-none max-md:fixed max-md:inset-0 max-md:z-40"
+          className={cn(
+            'flex min-h-0 flex-1 flex-col bg-background outline-none max-md:fixed max-md:inset-0 max-md:z-40',
+            // The bar of the picked listings stays in sight at the foot of the screen (`h-14`).
+            hasPicks && 'max-md:bottom-14',
+          )}
         >
           {id !== null ? (
             <DetailPanel

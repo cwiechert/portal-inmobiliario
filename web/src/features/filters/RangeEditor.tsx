@@ -218,11 +218,13 @@ export function RangeEditor(props: Props) {
         <div className="flex gap-2">
           <BoundField
             label={en.filters.min}
+            note={note ? noteId : undefined}
             value={shownMin}
             onCommit={(value) => change(value, max)}
           />
           <BoundField
             label={en.filters.max}
+            note={note ? noteId : undefined}
             value={shownMax}
             onCommit={(value) => change(min, value)}
           />
@@ -245,10 +247,12 @@ export function RangeEditor(props: Props) {
  */
 function BoundField(props: {
   label: string;
+  /** The id of the note of its range, read after the name of the field. */
+  note: string | undefined;
   value: number | null;
   onCommit: (value: number | null) => void;
 }) {
-  const { label, value, onCommit } = props;
+  const { label, note, value, onCommit } = props;
   const id = useId();
   // What is being typed; null while the field shows the filter's own value.
   const [typed, setTyped] = useState<string | null>(null);
@@ -274,6 +278,7 @@ function BoundField(props: {
       {label}
       <input
         id={id}
+        aria-describedby={note}
         inputMode="numeric"
         autoComplete="off"
         placeholder={en.filters.range.any}

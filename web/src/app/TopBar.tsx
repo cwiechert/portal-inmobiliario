@@ -1,6 +1,7 @@
 // What is around the listings on every screen: the app's name, rents or sales, the filters in
 // their column (where there is room for it), and the bar at the top with the rates, the view and
 // the account.
+import { cn } from 'cn';
 import { ChevronDown } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useApi } from '@/api';
@@ -14,7 +15,7 @@ import { activeGroups } from '@/domain/filters';
 import { focusFilterSearch } from '@/features/filters/FilterControls';
 import { ExportMarksButton } from '@/features/marks/ExportMarksButton';
 import { en } from '@/i18n/en';
-import { formatInteger, formatRate } from '@/lib/format';
+import { formatDateShort, formatInteger, formatRate, formatTime } from '@/lib/format';
 import { OPERATIONS, useUrlState } from '@/state/urlState';
 
 /** The width of the column of the filters, in pixels (`w-76`). */
@@ -115,7 +116,7 @@ export function TopBar(props: {
   return (
     <header
       inert={inert}
-      className="flex h-14 shrink-0 items-center gap-5 border-b px-5 max-lg:gap-3 max-lg:px-4 max-md:justify-between"
+      className="flex h-14 shrink-0 items-center gap-5 border-b px-5 max-lg:gap-3 max-lg:px-4 max-md:justify-between narrow:gap-1 narrow:px-3"
     >
       {!column && (
         <>
@@ -127,7 +128,9 @@ export function TopBar(props: {
       {!phone && (
         <>
           <div ref={slot} className="flex min-w-0 flex-1 items-center gap-4" />
-          <Rates className="hidden shrink-0 grid-cols-[auto_auto] gap-x-2 text-xs xl:grid" />
+          <dl className="hidden shrink-0 grid-cols-[auto_auto] gap-x-2 text-xs xl:grid">
+            <RateLines />
+          </dl>
           <Segmented
             label={en.shell.view}
             look="tabs"
@@ -146,34 +149,50 @@ export function TopBar(props: {
   );
 }
 
-/** The two rates the prices are converted with, one under the other, the values in a column. */
-function Rates({ className }: { className?: string }) {
-  const rates = useRates().data;
-  // The lines are there before the rates arrive, so nothing moves when they do.
-  const lines = [
-    { name: en.shell.ufToday, rate: rates?.uf_clp },
-    { name: en.shell.usdToday, rate: rates?.usd_clp },
-  ];
+/** A name and its value, in the two columns of the list they are in. */
+function Line(props: { name: string; value: string; className?: string }) {
   return (
-    <dl className={className}>
-      {lines.map(({ name, rate }) => (
-        <div key={name} className="col-span-2 grid grid-cols-subgrid tabular-nums">
-          <dt className="text-muted-foreground">{name}</dt>
-          <dd className="text-right font-medium">
-            {rate == null ? en.shell.missing : formatRate(rate)}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <div className={cn('col-span-2 grid grid-cols-subgrid tabular-nums', props.className)}>
+      <dt className="text-muted-foreground">{props.name}</dt>
+      <dd className="text-right font-medium">{props.value}</dd>
+    </div>
   );
 }
 
 /**
- * Who is signed in, the file with their marks, and the way out; and the rates where the bar has
- * no room for them.
+ * The two rates the prices are converted with, a line each. They say the day they are of when
+ * that is not today's. The lines are there before the rates arrive, so nothing moves when they
+ * do.
+ */
+function RateLines({ className }: { className?: string }) {
+  const rates = useRates().data;
+  const { ufToday, ufOf, usdToday, usdOf, missing } = en.shell;
+  const name = (today: string, of: (date: string) => string, date: string | null | undefined) =>
+    date == null || date === rates?.today_cl ? today : of(formatDateShort(date));
+  const value = (rate: number | null | undefined) => (rate == null ? missing : formatRate(rate));
+  return (
+    <>
+      <Line
+        name={name(ufToday, ufOf, rates?.uf_date)}
+        value={value(rates?.uf_clp)}
+        className={className}
+      />
+      <Line
+        name={name(usdToday, usdOf, rates?.usd_date)}
+        value={value(rates?.usd_clp)}
+        className={className}
+      />
+    </>
+  );
+}
+
+/**
+ * Who is signed in, when the listings were last updated, the file with the user's marks, and the
+ * way out; and the rates where the bar has no room for them.
  */
 function Account() {
   const session = useSession();
+  const updated = useRates().data?.last_sync_at;
   const api = useApi();
   const [signOutError, setSignOutError] = useState<ApiErrorCode | null>(null);
 
@@ -200,7 +219,15 @@ function Account() {
           {en.shell.signedInAs}{' '}
           <span className="block text-sm wrap-anywhere text-foreground">{session.email}</span>
         </p>
-        <Rates className="grid grid-cols-[1fr_auto] gap-y-1 border-y py-2.5 xl:hidden" />
+        <dl className="grid grid-cols-[1fr_auto] gap-y-1 border-y py-2.5">
+          <RateLines className="xl:hidden" />
+          <Line
+            name={en.shell.updated}
+            value={
+              updated ? `${formatDateShort(updated)} ${formatTime(updated)}` : en.shell.missing
+            }
+          />
+        </dl>
         <div className="flex flex-col gap-2">
           <ExportMarksButton />
           <Button type="button" variant="outline" onClick={handleSignOut}>

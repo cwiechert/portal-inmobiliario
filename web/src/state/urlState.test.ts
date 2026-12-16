@@ -5,6 +5,7 @@ import {
   LIST_PAGE_SIZE,
   listPage,
   pageOfIndex,
+  phoneViewOf,
   serializeUrlState,
   urlParsers,
 } from './urlState';
@@ -243,6 +244,18 @@ describe('the days on market in the URL', () => {
 
   it('no longer reads the `age` of the list it replaced: an old address opens without it', () => {
     expect(Object.keys(urlParsers)).not.toContain('age');
+  });
+});
+
+describe('phoneViewOf', () => {
+  it('is the map unless the address says otherwise', () => {
+    expect(phoneViewOf({ v: 'map', tab: 'list' })).toBe('map');
+    expect(phoneViewOf({ v: 'table', tab: 'list' })).toBe('list');
+  });
+
+  it('is the analysis from the address of either view of a computer', () => {
+    expect(phoneViewOf({ v: 'map', tab: 'analysis' })).toBe('analysis');
+    expect(phoneViewOf({ v: 'table', tab: 'analysis' })).toBe('analysis');
   });
 });
 

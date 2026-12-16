@@ -104,7 +104,9 @@ function One({ listing }: { listing: ListingRow }) {
         </span>
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <MarkSigns id={listing.id} />
-          <span className="min-w-0 flex-1 truncate">{listing.title ?? listing.id}</span>
+          <span lang="es" className="min-w-0 flex-1 truncate">
+            {listing.title ?? listing.id}
+          </span>
           <KindTags listing={listing} />
           <PriceCutTag listing={listing} />
         </span>

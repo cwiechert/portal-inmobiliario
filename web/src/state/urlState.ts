@@ -30,6 +30,18 @@ export type View = (typeof VIEWS)[number];
 export const TABS = ['list', 'analysis'] as const;
 export type Tab = (typeof TABS)[number];
 
+/** What a phone shows, one at a time. */
+export const PHONE_VIEWS = ['map', ...TABS] as const;
+export type PhoneView = (typeof PHONE_VIEWS)[number];
+
+/** `v=table` is the phone's list. The analysis shows whatever the view, as in a link to it. */
+export function phoneViewOf({ v, tab }: { v: View; tab: Tab }): PhoneView {
+  if (tab === 'analysis') {
+    return 'analysis';
+  }
+  return v === 'map' ? 'map' : 'list';
+}
+
 /** The two modes of the app: the rents, and the sales. They are never shown together. */
 export const OPERATIONS = OperationSchema.options;
 
@@ -184,6 +196,14 @@ export function useUrlState() {
     void setState({ tab }, { history: 'push' });
   };
 
+  const setPhoneView = (view: PhoneView) => {
+    panelEntryPushed = false;
+    void setState(
+      view === 'analysis' ? { tab: view } : { v: view === 'map' ? 'map' : 'table', tab: null },
+      { history: 'push' },
+    );
+  };
+
   /** Opens the comparison of those listings, over the page: Back closes it. */
   const openCompare = (ids: readonly string[]) => {
     panelEntryPushed = false;
@@ -211,6 +231,13 @@ export function useUrlState() {
     panelEntryPushed = compareEntryPushed && state.id === null && state.loc === null;
     compareEntryPushed = false;
     void setState({ cmp: null, id, loc: null }, { history: 'replace' });
+  };
+
+  /** From the comparison to the map, on a phone, which shows one thing at a time. */
+  const showMapFromCompare = () => {
+    panelEntryPushed = false;
+    compareEntryPushed = false;
+    void setState({ cmp: null, id: null, loc: null, v: 'map', tab: null }, { history: 'replace' });
   };
 
   /**
@@ -325,10 +352,13 @@ export function useUrlState() {
     setCompared,
     closeCompare,
     openFromCompare,
+    showMapFromCompare,
     select,
     setMode,
     setView,
     setTab,
+    phoneView: phoneViewOf(state),
+    setPhoneView,
     setPage,
     followToPage,
     setFilters,

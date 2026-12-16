@@ -47,8 +47,19 @@ export const en = {
     view: 'View',
     viewMap: 'Map',
     viewTable: 'Table',
+    /** The first control of the page, for the keyboard: past the filters and the map. */
+    skip: 'Skip to the listings',
     ufToday: 'UF today',
     usdToday: 'Dollar today',
+    /** The same when the last value known is of another day: the dollar has none on weekends. */
+    ufOf: (date: string) => `UF of ${date}`,
+    usdOf: (date: string) => `Dollar of ${date}`,
+    updated: 'Listings updated',
+    offline: 'No connection. What was loaded stays; the rest waits until it is back.',
+    /** Of a mode, or of its apartments or its houses alone. */
+    staleData: (type: keyof typeof HOMES, operation: Operation, date: string, time: string) =>
+      `The ${HOMES[type][1]} ${OFFERED[operation]} were last updated on ${date} at ${time}.`,
+    loadAgain: 'Load them again',
     loadingListings: (operation: Operation) => `Loading listings ${OFFERED[operation]}…`,
     /** After it, once the first of them have arrived: `3.000 of 4.752`. */
     loadedSoFar: (read: string, total: string) => `${read} of ${total}`,
@@ -266,8 +277,7 @@ export const en = {
   /** The phone layout: the map or the list, one at a time. */
   phone: {
     view: 'View',
-    map: 'Map',
-    list: 'List',
+    views: { map: 'Map', list: 'List', analysis: 'Analysis' },
     seeList: 'See the list',
     tapped: 'Tapped on the map',
     hideCard: 'Hide this card',
@@ -376,6 +386,8 @@ export const en = {
     clear: 'Clear',
     clearLabel: 'Clear the comparison',
     remove: (letter: string) => `Take ${letter} out of the comparison`,
+    /** After the letter on a row of the phone's list. */
+    pickedAs: 'in the comparison',
     notListed: 'Not listed',
     title: (count: string) => `Comparison of ${counted(count, 'listing', 'listings')}`,
     showOnMap: 'Show on the map',

@@ -10,6 +10,7 @@ import {
   formatPct,
   formatPrice,
   formatRate,
+  formatTime,
   formatUf,
   formatUsd,
 } from './format';
@@ -83,6 +84,12 @@ describe('dates', () => {
   it('formats a short date with the Spanish month abbreviation', () => {
     expect(formatDateShort('2026-12-04')).toBe('04-dic');
     expect(formatDateShort('2026-09-30')).toBe('30-sep');
+  });
+
+  it('keeps the wall-clock time of a naive timestamp', () => {
+    expect(formatTime('2026-12-04T08:12:03')).toBe('08:12');
+    expect(formatTime('2026-12-04 23:59:59.123456')).toBe('23:59');
+    expect(() => formatTime('2026-12-04')).toThrow();
   });
 
   it('keeps the wall-clock date of a naive timestamp', () => {

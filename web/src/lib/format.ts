@@ -86,6 +86,13 @@ export function formatDate(value: string): string {
   return `${day}-${month}-${year}`;
 }
 
+/** `08:12`, of a timestamp that is in Chile time already. */
+export function formatTime(value: string): string {
+  const [, time] = /^\d{4}-\d{2}-\d{2}[T ](\d{2}:\d{2})/.exec(value) ?? [];
+  if (!time) throw new Error(`Not a timestamp: ${value}`);
+  return time;
+}
+
 export function formatDateShort(value: string): string {
   const { day, monthName } = dateParts(value);
   return `${day}-${monthName}`;

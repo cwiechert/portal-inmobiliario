@@ -1,8 +1,9 @@
-import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { HeatDot } from '@/components/HeatDot';
 import { KindTags, PriceCutTag } from '@/components/KindTags';
 import { notSeenLine } from '@/components/listingText';
+import { NewTabLink } from '@/components/NewTabLink';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useListingPage } from '@/data/listingPage';
@@ -20,7 +21,6 @@ import { MarkButtons } from '@/features/marks/MarkButtons';
 import { NoteEditor } from '@/features/marks/NoteEditor';
 import { en } from '@/i18n/en';
 import { formatArea, formatDate, formatInteger, formatRate } from '@/lib/format';
-import { useIsPhone } from '@/lib/useIsPhone';
 import { useUrlState } from '@/state/urlState';
 import { Gallery } from './Gallery';
 import { PanelHeader } from './PanelHeader';
@@ -46,7 +46,6 @@ type Props = {
 export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
   const { op, select } = useUrlState();
   const rates = useRates();
-  const phone = useIsPhone();
   const listing = byId.get(id);
   const close = () => select({ id: null, loc: null });
 
@@ -130,8 +129,7 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
       {/* What the user makes of it, always in sight: the rest of the panel scrolls under it. */}
       <div className="flex shrink-0 items-center gap-2 border-b px-4 py-2 max-md:px-2 max-md:py-1">
         <MarkButtons id={listing.id} look="labelled" />
-        {/* The phone has no comparison yet. */}
-        {!phone && <CompareButton listing={listing} look="labelled" />}
+        <CompareButton listing={listing} look="labelled" />
       </div>
 
       {/* A new box per listing: Next shows the next one from its top, its pictures at its cover.
@@ -151,7 +149,9 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
         <Gallery listing={listing} />
 
         <div className="flex flex-col gap-1">
-          <h2 className="text-md font-semibold tracking-tight text-balance">{title}</h2>
+          <h2 lang="es" className="text-md font-semibold tracking-tight text-balance">
+            {title}
+          </h2>
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             <span className="font-mono text-muted-foreground">{listing.id}</span>
             {listing.url && <NewTabLink href={listing.url}>{en.panel.openOnPortal}</NewTabLink>}
@@ -265,21 +265,6 @@ function rateNote(listing: ListingRow, rates: Rates | undefined): string {
 }
 
 /** A link that leaves the app, marked as such for the eye and for a screen reader. */
-function NewTabLink({ href, children }: { href: string; children: string }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 rounded-sm font-medium text-primary underline decoration-primary/40 underline-offset-[3px] hover:decoration-primary max-md:min-h-11"
-    >
-      {children}
-      <ExternalLink aria-hidden="true" className="size-3" />
-      <span className="sr-only">{en.panel.newTab}</span>
-    </a>
-  );
-}
-
 /**
  * The figures of a listing. For a house the area is the built one, and its land is what its own
  * page states, which comes a moment after the rest (`Gallery` asks for the same page).

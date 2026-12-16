@@ -22,6 +22,20 @@ export function Letter({ children }: { children: string }) {
   );
 }
 
+/** In a row of the phone's list, which has no buttons: the letter of a picked listing. */
+export function PickedLetter({ listing }: { listing: Pick<ListingRow, 'id' | 'operation'> }) {
+  const letter = useCompareStore((state) => letterOf(state.picked[listing.operation], listing.id));
+  if (letter === null) {
+    return null;
+  }
+  return (
+    <span className="absolute top-3 left-4.5 z-1">
+      <Letter>{letter}</Letter>
+      <span className="sr-only">{en.compare.pickedAs}</span>
+    </span>
+  );
+}
+
 /**
  * Picks a listing to compare it with others, or lets go of it. While it is picked the button
  * stays pressed and shows its letter.

@@ -126,7 +126,9 @@ function ListingPreview({ listing, cover }: { listing: ListingRow; cover: boolea
           {flatParts(listing).join(' · ')}
         </p>
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span className="min-w-0 flex-1 truncate">{listing.title ?? listing.id}</span>
+          <span lang="es" className="min-w-0 flex-1 truncate">
+            {listing.title ?? listing.id}
+          </span>
           <KindTags listing={listing} />
           <PriceCutTag listing={listing} />
         </p>

@@ -36,7 +36,7 @@ const mapSection = (page: Page) => page.locator('section[aria-label="Map of list
 const inertAround = (locator: ReturnType<Page['locator']>) =>
   locator.locator('xpath=ancestor::*[@inert]');
 const card = (page: Page) => page.getByRole('group', { name: 'Tapped on the map' });
-const view = (page: Page, name: 'Map' | 'List') =>
+const view = (page: Page, name: 'Map' | 'List' | 'Analysis') =>
   page.getByRole('radiogroup', { name: 'View' }).getByRole('radio', { name });
 const filtersButton = (page: Page) => page.getByRole('button', { name: /^Filters/ });
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'Filters' });
@@ -903,6 +903,7 @@ test('the days on market are a range of the filters, with a note on the listings
   await expect(lower).toHaveAttribute('aria-valuetext', 'No minimum');
   await expect(upper).toHaveAttribute('aria-valuetext', 'No limit');
   await expect(note).toHaveText('30 listings have no known date and never match.');
+  await expect(from).toHaveAccessibleDescription(/^30 listings have no known date/);
 
   // By its fields.
   await to.fill('7');
@@ -1078,6 +1079,21 @@ test('a message about a mark comes up above the bar under the map', async ({ pag
     })
     .toBeGreaterThanOrEqual(0);
   expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+
+  // With listings picked, their bar is under that one: the message goes up with it.
+  await page.goto('/?cmp=MOCK000118,MOCK000216');
+  await whenIdle(page);
+  await page.keyboard.press('Escape');
+  await page.goto('/?id=MOCK000230');
+  await whenIdle(page);
+  await details(page).getByRole('button', { name: 'Discard' }).tap();
+  await expect(seeList).toBeVisible();
+  await expect
+    .poll(async () => {
+      const [above, below] = [await message.boundingBox(), await seeList.boundingBox()];
+      return above && below ? below.y - (above.y + above.height) : -1;
+    })
+    .toBeGreaterThanOrEqual(0);
 });
 
 test('a message that lies over the filters is answered there, and the filters stay open', async ({
@@ -1111,7 +1127,8 @@ test('a message that lies over the filters is answered there, and the filters st
 });
 
 /**
- * The controls a finger must reach, with their sizes. MapLibre's own credit line is left out.
+ * The controls a finger must reach, with their sizes. MapLibre's own credit line is left out, and
+ * so is what only the Tab key brings in sight (the way past the map, 1 px until then).
  * A control may take the touch in a square larger than what it draws (the thumb of a slider
  * does, with an `::after` that reaches out of it): then the square is what is measured.
  */
@@ -1124,7 +1141,8 @@ function tapTargets(page: Page) {
       .filter(
         (control) =>
           !control.closest('.maplibregl-ctrl, [inert]') &&
-          control.checkVisibility({ visibilityProperty: true }),
+          control.checkVisibility({ visibilityProperty: true }) &&
+          control.offsetWidth > 1,
       )
       .map((control) => {
         const box = control.getBoundingClientRect();
@@ -1202,6 +1220,19 @@ test('every control is at least 44 px high and wide', async ({ page }) => {
   expect(await tooSmall()).toEqual([]);
   await rows(page).first().tap();
   await expect(details(page)).toContainText('1 of 18');
+  expect(await tooSmall()).toEqual([]);
+
+  // The analysis, and the comparison with its bar.
+  await page.goto('/?v=table&tab=analysis');
+  await whenIdle(page);
+  expect(await tooSmall()).toEqual([]);
+  await page.goto('/?cmp=MOCK000118,MOCK000216');
+  await whenIdle(page);
+  await expect.poll(() => coversScreen(page, comparison(page))).toBe(true);
+  expect(await tooSmall()).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(comparison(page)).toHaveCount(0);
+  await expect(tray(page)).toBeVisible();
   expect(await tooSmall()).toEqual([]);
 });
 
@@ -1342,17 +1373,157 @@ test('an empty mode says so in the list of the phone', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('the phone has no comparison, also with an address that has one', async ({ page }) => {
-  await openApp(page, '/?cmp=MOCK000061,MOCK000297');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Comparison', exact: true })).toHaveCount(0);
+test('the analysis is a view of the phone, with the count and the filters over it', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+  const analysis = page.getByRole('region', { name: 'Analysis', exact: true });
+  await view(page, 'Analysis').tap();
+  await expect(page).toHaveURL(/\?tab=analysis$/);
+  await expect(view(page, 'Analysis')).toBeChecked();
+  await expect(analysis).toContainText('median $1.698.000');
+  await expect(rows(page)).toHaveCount(0);
+  // One heading of the results, as on the list.
+  await expect(page.locator('[data-results-count]')).toHaveText(ALL);
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+
+  await filtersButton(page).tap();
+  await choice(page, '2 bedrooms').tap();
+  await sheet(page).getByRole('button', { name: 'Show 404 listings' }).tap();
+  await expect(page.locator('[data-results-count]')).toContainText('404 homes for rent');
+  await expect(analysis).toBeVisible();
+
+  // Each view is a step of the history, and the list is a view of its own.
   await view(page, 'List').tap();
-  await expect(rows(page).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Compare' })).toHaveCount(0);
+  await expect.poll(() => query(page)).toEqual({ v: 'table', beds: '2' });
+  await expect(rows(page)).toHaveCount(100);
+  await expect(analysis).toHaveCount(0);
+  await page.goBack();
+  await expect(analysis).toBeVisible();
+  await view(page, 'Map').tap();
+  await expect(page).toHaveURL(/\?beds=2$/);
+  await expect(mapRegion(page)).toBeVisible();
+  // The button under the map leads to the list, not to the analysis.
+  await mapRegion(page).getByRole('button', { name: 'See the list' }).tap();
+  await expect(rows(page)).toHaveCount(100);
+
+  // With nothing to analyse it says so, and gives the way out.
+  await page.goto('/?tab=analysis&q=nothing');
+  await whenIdle(page);
+  await expect(page.locator('[data-results-count]')).toContainText('0 homes for rent');
+  await sidePanel(page).getByRole('button', { name: 'Clear filters' }).tap();
+  await expect(analysis).toBeVisible();
+  await expect(page.locator('[data-results-count]')).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+const tray = (page: Page) => page.getByRole('region', { name: 'Comparison', exact: true });
+const comparison = (page: Page) =>
+  page.getByRole('dialog', { name: /^Comparison of \d listings?$/ });
+
+test('listings are picked in their panel, and compared side by side on the screen', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await openApp(page, '/?v=table');
+  const [first = '', second = ''] = await rowIds(page);
   await rows(page).first().tap();
-  await expect(details(page)).toBeVisible();
-  await expect(details(page).getByRole('button', { name: 'Favourite' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Compare' })).toHaveCount(0);
+  const compare = details(page).getByRole('button', { name: 'Compare' });
+  await compare.tap();
+  await expect(tray(page)).toContainText('Pick another listing to compare');
+
+  // The bar stays in sight, and what is open ends above it.
+  const ends = async () => {
+    const [panel, bar] = [await details(page).boundingBox(), await tray(page).boundingBox()];
+    return [panel && panel.y + panel.height, bar?.y, bar && bar.y + bar.height];
+  };
+  expect(await ends()).toEqual([788, 788, 844]);
+  await expect(inertAround(tray(page))).toHaveCount(0);
+  await details(page).getByRole('button', { name: 'Next listing' }).tap();
+  await compare.tap();
+
+  // The letter is on the rows too, with words for a screen reader.
+  await details(page).getByRole('button', { name: 'Close' }).tap();
+  await expect(rows(page).first()).toHaveText(/^Ain the comparison/);
+  await expect(rows(page).nth(1)).toHaveText(/^Bin the comparison/);
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+
+  await tray(page).getByRole('button', { name: 'Compare', exact: true }).tap();
+  await expect(page).toHaveURL(new RegExp(`\\?v=table&cmp=${first},${second}$`));
+  await expect.poll(() => coversScreen(page, comparison(page))).toBe(true);
+  // Both fit, and the name of a row is over its values.
+  const table = comparison(page).getByRole('table');
+  expect(await table.locator('..').evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0);
+  const price = table.getByRole('rowheader', { name: 'Price per month' });
+  const figure = table.getByText('$1.377.024');
+  const [name, value] = [await price.boundingBox(), await figure.boundingBox()];
+  expect(value?.y).toBeGreaterThanOrEqual((name?.y ?? 0) + (name?.height ?? 0));
+  expect(value?.x).toBe(16);
+
+  // To one of them, and back to the list.
+  await comparison(page).getByRole('button', { name: 'Details' }).nth(1).tap();
+  await expect(comparison(page)).toHaveCount(0);
+  await expect(details(page)).toContainText(second);
+  await expect(details(page)).toBeFocused();
+  await details(page).getByRole('button', { name: 'Close' }).tap();
+  await expect(rows(page).nth(1)).toBeFocused();
+
+  // Clear takes the bar away.
+  await tray(page).getByRole('button', { name: 'Clear the comparison' }).tap();
+  await expect(tray(page)).toHaveCount(0);
+  await expect(rows(page).first()).not.toContainText('in the comparison');
+  expect(errors).toEqual([]);
+});
+
+test('the comparison shows its listings on the map of the phone, whatever was open', async ({
+  page,
+}) => {
+  await openApp(page, '/?v=table&id=MOCK000118&cmp=MOCK000118,MOCK000216,MOCK000230');
+  await expect(comparison(page)).toHaveAccessibleName('Comparison of 3 listings');
+  // Three are wider than the screen: the name of a row stays as they scroll sideways.
+  const box = comparison(page).getByRole('table').locator('..');
+  const name = comparison(page).getByText('Bathrooms', { exact: true });
+  await box.evaluate((element) => element.scrollTo(9999, 0));
+  await expect.poll(() => box.evaluate((element) => element.scrollLeft)).toBeGreaterThan(50);
+  expect((await name.boundingBox())?.x).toBe(0);
+
+  await comparison(page).getByRole('button', { name: 'Show on the map' }).tap();
+  await expect(comparison(page)).toHaveCount(0);
+  await expect(mapRegion(page)).toBeVisible();
+  await expect(details(page)).toHaveCount(0);
+  await expect.poll(() => query(page)).toEqual({});
+  await expect(tray(page).getByRole('button', { name: 'Compare', exact: true })).toBeFocused();
+  await whenIdle(page);
+  const inSight = await page.evaluate(async () => {
+    const { map } = (window as unknown as TestWindow).__test;
+    const { features } = await map.getSource('compare').getData();
+    const { clientWidth, clientHeight } = map.getContainer();
+    return features.map(({ properties, geometry }) => {
+      const { x, y } = map.project(geometry.coordinates);
+      return `${properties.letters} ${x > 0 && y > 0 && x < clientWidth && y < clientHeight}`;
+    });
+  });
+  expect(inSight).toEqual(['A true', 'B true', 'C true']);
+  expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
+});
+
+test('a narrow phone has room for every part of the page', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openApp(page);
+  for (const url of [
+    '/',
+    '/?op=sale',
+    '/?v=table',
+    '/?v=table&tab=analysis',
+    '/?op=sale&v=table&tab=analysis',
+    '/?v=table&id=MOCK000149',
+    '/?cmp=MOCK000118,MOCK000216,MOCK000230,MOCK000195',
+  ]) {
+    await page.goto(url);
+    await whenIdle(page);
+    expect(await pageOverflow(page), url).toEqual({ down: 0, sideways: 0 });
+  }
 });
 
 test('a price cut is a filter, a tag and a history on the phone too', async ({ page }) => {

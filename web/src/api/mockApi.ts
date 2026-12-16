@@ -52,6 +52,9 @@ function salesCount(): number | undefined {
   return Number.isInteger(count) && count > 0 ? count : undefined;
 }
 
+/** The time it is for the database, when not the usual one: later, the listings are old. */
+const NOW_KEY = 'pi:mock-now';
+
 const leftOut = emptyKinds();
 const everyListing = [...generateListings(), ...generateSales(salesCount())].filter(
   (row) => !leftOut.includes(`${row.operation}-${row.property_type}`),
@@ -262,7 +265,8 @@ export const mockApi: Api = {
   async fetchRates() {
     await wait();
     requireSession();
-    return MOCK_RATES;
+    const now = sessionStorage.getItem(NOW_KEY);
+    return now === null ? MOCK_RATES : { ...MOCK_RATES, now_cl: now, today_cl: now.slice(0, 10) };
   },
 
   async fetchSearchArea() {

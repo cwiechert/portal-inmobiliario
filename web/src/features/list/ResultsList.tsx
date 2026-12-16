@@ -42,6 +42,8 @@ type Props = {
   waiting: Waiting | null;
   /** True while the list is not on screen: a panel covers it, or the phone shows the map. */
   covered: boolean;
+  /** False while the analysis of a phone has the count of the results, which is one heading. */
+  counted: boolean;
 };
 
 /**
@@ -104,7 +106,11 @@ export function ResultsList(props: Props) {
       <div className="flex shrink-0 flex-col gap-1.5 border-b px-4 py-2 max-md:gap-0 max-md:py-1">
         {/* As high without the pager, which an empty list has no use for. */}
         <div className="flex min-h-7 items-center justify-between gap-3 max-md:min-h-11">
-          {phone ? <ResultsCount shown={allRows.length} total={total} waiting={waiting} /> : order}
+          {phone
+            ? props.counted && (
+                <ResultsCount shown={allRows.length} total={total} waiting={waiting} />
+              )
+            : order}
           {allRows.length > 0 && <Pager page={page} pages={pages} onPage={setPage} short={phone} />}
         </div>
         <div className="flex min-h-4.5 items-center gap-x-3 max-md:justify-between">

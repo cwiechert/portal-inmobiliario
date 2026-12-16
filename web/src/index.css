@@ -11,6 +11,10 @@
    table view): too low for the small map and an open listing under it. */
 @custom-variant low (@media (max-height: 520px));
 
+/* `narrow:` styles are for a phone under 360 px wide: an old one, or one set to show everything
+   larger. */
+@custom-variant narrow (@media (width < 22.5rem));
+
 /* Design tokens. The direction (design section 5.7, amendment 25): the filters show the data.
    Everything that is not data is ink, paper and greys: what is chosen or set is filled with
    ink, and so is the keyboard focus. The only colours are the five of the price per m², from
@@ -176,6 +180,12 @@
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+  /* Two quick taps on a button (the next picture, the next listing) are two presses, and do not
+     zoom the page. */
+  a,
+  button {
+    touch-action: manipulation;
   }
   body {
     @apply bg-background text-foreground antialiased;

@@ -1,10 +1,11 @@
 import { cn } from 'cn';
-import { ExternalLink, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useRef } from 'react';
 import { CoverImage } from '@/components/CoverImage';
 import { HeatDot } from '@/components/HeatDot';
 import { KindTags, PriceCutTag } from '@/components/KindTags';
 import { notSeenLine } from '@/components/listingText';
+import { NewTabLink } from '@/components/NewTabLink';
 import { PriceText } from '@/components/PriceText';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -28,7 +29,9 @@ import {
   formatPct,
 } from '@/lib/format';
 import { distanceM } from '@/lib/geo';
+import { useIsPhone } from '@/lib/useIsPhone';
 import { useCompareStore } from '@/state/compareStore';
+import { useUiStore } from '@/state/uiStore';
 import { useUrlState } from '@/state/urlState';
 import { Letter } from './CompareButton';
 import { focusCompareButton } from './CompareTray';
@@ -44,8 +47,10 @@ const FURNISHED = 'Amoblado';
 const NAMES_REM = 10;
 const LEAST_REM = 14;
 const MOST_REM = 24;
+/** On a phone, whose names are over the values: two listings fit on the narrowest. */
+const PHONE_LEAST_REM = 10;
 
-const CELL = 'border-b py-2 pr-3 pl-4 align-top wrap-anywhere';
+const CELL = 'border-b py-2 pr-3 pl-4 align-top wrap-anywhere max-md:pt-0.5';
 
 type Column = {
   id: string;
@@ -64,7 +69,7 @@ type Props = {
 
 /**
  * The compared listings side by side, over the whole page. What is best of a figure is in bold
- * and says so in words.
+ * and says so in words. On a phone the name of each row is over its values, not next to them.
  */
 export function CompareDialog({ ids, byId }: Props) {
   const { closeCompare } = useUrlState();
@@ -108,7 +113,8 @@ function Comparison(
   },
 ) {
   const { ids, byId, onOpen } = props;
-  const { op, setCompared, closeCompare, openFromCompare } = useUrlState();
+  const { op, setCompared, closeCompare, openFromCompare, showMapFromCompare } = useUrlState();
+  const phone = useIsPhone();
   const pages = useListingPages(ids.map((id) => byId.get(id) ?? { id, page_read_at: null }));
   const columns = ids.flatMap((id, place): Column[] => {
     const page = pages[place];
@@ -134,18 +140,37 @@ function Comparison(
 
   const showOnMap = () => {
     const bounds = boundsOf(groupByLocation(listings));
-    closeCompare();
+    if (phone) {
+      // The card of a marker would lie over what is asked for.
+      useUiStore.getState().setTapped(null);
+      showMapFromCompare();
+    } else {
+      closeCompare();
+    }
     if (bounds) {
       frameOnMap(bounds);
     }
   };
 
-  const widest = NAMES_REM + MOST_REM * columns.length;
-  const narrowest = NAMES_REM + LEAST_REM * columns.length;
+  const names = phone ? 0 : NAMES_REM;
+  const widest = names + MOST_REM * columns.length;
+  const narrowest = names + (phone ? PHONE_LEAST_REM : LEAST_REM) * columns.length;
+  const rows = (
+    <>
+      <CardRows
+        columns={columns}
+        onOpen={(id) => {
+          onOpen();
+          openFromCompare(id);
+        }}
+      />
+      <PageRows columns={columns} />
+    </>
+  );
   return (
     <>
-      <div className="flex h-14 shrink-0 items-center gap-3 border-b pr-3 pl-5">
-        <SheetTitle className="min-w-0 flex-1 truncate text-xl font-bold tabular-nums">
+      <div className="flex h-14 shrink-0 items-center gap-3 border-b pr-3 pl-5 max-md:gap-2 max-md:pr-1.5 max-md:pl-4">
+        <SheetTitle className="min-w-0 flex-1 truncate text-xl font-bold tabular-nums max-md:text-md/5 max-md:whitespace-normal">
           {en.compare.title(formatInteger(columns.length))}
         </SheetTitle>
         {listings.length > 0 && (
@@ -161,30 +186,34 @@ function Comparison(
       </div>
       {/* The names of the rows and the heads of the columns stay in sight as it scrolls. The
           scroll padding keeps what the keyboard reaches clear of them. */}
-      <div className="relative min-h-0 flex-1 scroll-pt-16 scroll-pl-44 overflow-auto overscroll-contain">
+      <div className="relative min-h-0 flex-1 scroll-pt-16 scroll-pl-44 overflow-auto overscroll-contain max-md:scroll-pt-24 max-md:scroll-pl-4">
         <table
           aria-label={en.compare.tray}
           className="table-fixed border-separate border-spacing-0 tabular-nums"
           style={{ width: `min(100%, ${widest}rem)`, minWidth: `${narrowest}rem` }}
         >
           <colgroup>
-            <col style={{ width: `${NAMES_REM}rem` }} />
+            {!phone && <col style={{ width: `${NAMES_REM}rem` }} />}
             {columns.map(({ id }) => (
               <col key={id} />
             ))}
           </colgroup>
           <thead>
             <tr>
-              <td className="sticky top-0 left-0 z-20 border-b bg-background" />
+              {!phone && <td className="sticky top-0 left-0 z-20 border-b bg-background" />}
               {columns.map(({ id, letter, listing }) => (
                 <th
                   key={id}
                   scope="col"
-                  className="sticky top-0 z-10 border-b bg-background py-2 pr-3 pl-4 text-left align-top font-normal"
+                  className="sticky top-0 z-10 border-b bg-background py-2 pr-3 pl-4 text-left align-top font-normal max-md:pt-0 max-md:pr-1"
                 >
-                  <span className="flex items-start gap-2">
+                  {/* On a phone the title is under the letter and the button. */}
+                  <span className="flex items-start gap-2 max-md:flex-wrap max-md:items-center max-md:justify-between max-md:gap-y-0">
                     <Letter>{letter}</Letter>
-                    <span className="line-clamp-2 min-w-0 flex-1 pt-px font-semibold wrap-anywhere">
+                    <span
+                      lang="es"
+                      className="line-clamp-2 min-w-0 flex-1 pt-px font-semibold wrap-anywhere max-md:order-1 max-md:basis-full max-md:pr-2 max-md:text-xs"
+                    >
                       {listing?.title ?? id}
                     </span>
                     <Button
@@ -194,7 +223,7 @@ function Comparison(
                       data-remove
                       aria-label={en.compare.remove(letter)}
                       onClick={(event) => remove(event, id)}
-                      className="-mt-1"
+                      className="-mt-1 max-md:mt-0"
                     >
                       <X aria-hidden="true" />
                     </Button>
@@ -203,31 +232,49 @@ function Comparison(
               ))}
             </tr>
           </thead>
-          <tbody>
-            <CardRows
-              columns={columns}
-              onOpen={(id) => {
-                onOpen();
-                openFromCompare(id);
-              }}
-            />
-            <PageRows columns={columns} />
-          </tbody>
+          {phone ? rows : <tbody>{rows}</tbody>}
         </table>
       </div>
     </>
   );
 }
 
-function RowName({ children, lang }: { children: ReactNode; lang?: 'es' }) {
+/**
+ * A row of the table: its name, and a cell per listing. On a phone the name is a line of its
+ * own over the cells, and the two lines are a group of rows that it is the name of.
+ */
+function Row(props: { name: string; lang?: 'es'; count: number; children: ReactNode }) {
+  const { name, lang, count, children } = props;
+  const phone = useIsPhone();
+  if (phone) {
+    return (
+      <tbody>
+        <tr>
+          <th
+            scope="rowgroup"
+            lang={lang}
+            colSpan={count}
+            className="pt-2 text-left text-xs font-normal text-muted-foreground"
+          >
+            {/* It stays in sight while the columns scroll sideways. */}
+            <span className="sticky left-0 inline-block px-4">{name}</span>
+          </th>
+        </tr>
+        <tr>{children}</tr>
+      </tbody>
+    );
+  }
   return (
-    <th
-      scope="row"
-      lang={lang}
-      className="sticky left-0 z-10 border-b bg-background py-2 pr-2 pl-5 text-left align-top font-normal wrap-break-word text-muted-foreground"
-    >
+    <tr>
+      <th
+        scope="row"
+        lang={lang}
+        className="sticky left-0 z-10 border-b bg-background py-2 pr-2 pl-5 text-left align-top font-normal wrap-break-word text-muted-foreground"
+      >
+        {name}
+      </th>
       {children}
-    </th>
+    </tr>
   );
 }
 
@@ -254,8 +301,7 @@ function CardRows(props: { columns: readonly Column[]; onOpen: (id: string) => v
     const figures = columns.map(({ listing }) => (listing && best ? best[0](listing) : null));
     const marked = best ? bestOf(figures, best[1]) : null;
     return (
-      <tr>
-        <RowName>{name}</RowName>
+      <Row name={name} count={columns.length}>
         {columns.map((column, place) => {
           const isBest = marked?.has(place) ?? false;
           return (
@@ -267,14 +313,13 @@ function CardRows(props: { columns: readonly Column[]; onOpen: (id: string) => v
             </td>
           );
         })}
-      </tr>
+      </Row>
     );
   };
 
   return (
     <>
-      <tr>
-        <RowName>{compare.listing}</RowName>
+      <Row name={compare.listing} count={columns.length}>
         {columns.map(({ id, listing }) => (
           <td key={id} className={CELL}>
             {listing ? (
@@ -284,7 +329,7 @@ function CardRows(props: { columns: readonly Column[]; onOpen: (id: string) => v
             )}
           </td>
         ))}
-      </tr>
+      </Row>
       {row(
         en.filters.priceTitle[op],
         (listing) => (
@@ -346,6 +391,7 @@ function CardRows(props: { columns: readonly Column[]; onOpen: (id: string) => v
           )}
           <NewTabLink
             href={`https://www.google.com/maps/search/?api=1&query=${listing.lat},${listing.lon}`}
+            className="text-xs"
           >
             {compare.googleMaps}
           </NewTabLink>
@@ -379,24 +425,13 @@ function Looks({ listing, onOpen }: { listing: ListingRow; onOpen: () => void })
         <Button type="button" variant="outline" size="sm" onClick={onOpen}>
           {en.compare.details}
         </Button>
-        {listing.url && <NewTabLink href={listing.url}>{en.compare.onPortal}</NewTabLink>}
+        {listing.url && (
+          <NewTabLink href={listing.url} className="text-xs">
+            {en.compare.onPortal}
+          </NewTabLink>
+        )}
       </div>
     </div>
-  );
-}
-
-function NewTabLink({ href, children }: { href: string; children: string }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-primary underline decoration-primary/40 underline-offset-[3px] hover:decoration-primary"
-    >
-      {children}
-      <ExternalLink aria-hidden="true" className="size-3" />
-      <span className="sr-only">{en.panel.newTab}</span>
-    </a>
   );
 }
 
@@ -437,64 +472,67 @@ function PageRows({ columns }: { columns: readonly Column[] }) {
   const letters = (some: readonly Column[]) => some.map(({ letter }) => letter).join(', ');
   const failed = inState('failed');
   const unread = inState('unread');
+  const phone = useIsPhone();
 
+  const heading = (
+    <tr>
+      <th
+        scope="rowgroup"
+        colSpan={columns.length + (phone ? 0 : 1)}
+        className="border-b pt-6 pb-2 text-left font-semibold tracking-tight"
+      >
+        {/* What it says stays in sight while the columns scroll sideways. */}
+        <span className="sticky left-5 inline-flex flex-wrap items-baseline gap-x-3 max-md:left-0 max-md:px-4">
+          {en.listing.specs}
+          <span className="text-xs font-normal tracking-normal text-muted-foreground">
+            {inState('loading').length > 0 && <span role="status">{en.compare.loadingSpecs}</span>}
+            {failed.length > 0 && (
+              <span role="alert">
+                {en.compare.specsNotLoaded(letters(failed))}{' '}
+                <Button
+                  type="button"
+                  variant="link"
+                  size="xs"
+                  onClick={() => {
+                    for (const { page } of failed) {
+                      page.retry();
+                    }
+                  }}
+                  className="h-auto px-0 underline max-md:min-h-11 max-md:min-w-11"
+                >
+                  {en.shell.retry}
+                </Button>{' '}
+              </span>
+            )}
+            {unread.length > 0 && en.compare.pageUnread(letters(unread))}
+          </span>
+        </span>
+      </th>
+    </tr>
+  );
   return (
     <>
-      <tr>
-        <th
-          scope="rowgroup"
-          colSpan={columns.length + 1}
-          className="border-b pt-6 pb-2 text-left font-semibold tracking-tight"
-        >
-          {/* What it says stays in sight while the columns scroll sideways. */}
-          <span className="sticky left-5 inline-flex flex-wrap items-baseline gap-x-3">
-            {en.listing.specs}
-            <span className="text-xs font-normal tracking-normal text-muted-foreground">
-              {inState('loading').length > 0 && (
-                <span role="status">{en.compare.loadingSpecs}</span>
-              )}
-              {failed.length > 0 && (
-                <span role="alert">
-                  {en.compare.specsNotLoaded(letters(failed))}{' '}
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="xs"
-                    onClick={() => {
-                      for (const { page } of failed) {
-                        page.retry();
-                      }
-                    }}
-                    className="h-auto px-0 underline"
-                  >
-                    {en.shell.retry}
-                  </Button>{' '}
-                </span>
-              )}
-              {unread.length > 0 && en.compare.pageUnread(letters(unread))}
-            </span>
-          </span>
-        </th>
-      </tr>
+      {phone ? <tbody>{heading}</tbody> : heading}
       {differ.map(({ name, texts }) => (
-        <tr key={name}>
-          <RowName lang="es">{name}</RowName>
+        <Row key={name} name={name} lang="es" count={columns.length}>
           {columns.map(({ id }, place) => (
             <td key={id} lang="es" className={CELL}>
               {texts[place] ?? en.shell.missing}
             </td>
           ))}
-        </tr>
+        </Row>
       ))}
       {same.length > 0 && (
-        <tr>
-          <RowName>{en.compare.same}</RowName>
+        <Row name={en.compare.same} count={columns.length}>
           <td lang="es" colSpan={columns.length} className={cn(CELL, 'text-foreground-soft')}>
-            {same
-              .map(({ name, texts }) => `${name}: ${texts.find((text) => text !== null)}`)
-              .join(' · ')}
+            {/* On a phone as wide as the screen, also with more columns than fit. */}
+            <span className="max-md:sticky max-md:left-4 max-md:block max-md:w-[calc(100vw-2rem)]">
+              {same
+                .map(({ name, texts }) => `${name}: ${texts.find((text) => text !== null)}`)
+                .join(' · ')}
+            </span>
           </td>
-        </tr>
+        </Row>
       )}
     </>
   );
