@@ -22,7 +22,7 @@ export default defineConfig({
     },
     {
       name: 'phone',
-      testMatch: /(phone|smoke)\.spec\.ts$/,
+      testMatch: /(phone|smoke|a11y)\.spec\.ts$/,
       // A Pixel 7's browser and touch screen, at the 390x844 of the design's phone layout.
       use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } },
     },

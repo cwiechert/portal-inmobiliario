@@ -31,14 +31,11 @@ const column = (page: Page) => page.getByRole('search', { name: 'Filters' });
 const mapRegion = (page: Page) => page.getByRole('region', { name: 'Map of listings' });
 /** A choice of a filter, by its name alone: after it the button says how many it leaves. */
 const choice = (page: Page, name: string) =>
-  column(page).getByRole('button', { name: new RegExp(`^${name}, [\\d.]+ listings?$`) });
+  column(page).getByRole('button', { name: new RegExp(`^${name} [\\d.]+ listings?$`) });
 /** A range of the filters: its chart, its slider and its two fields. */
 const range = (page: Page, name: string) => column(page).getByRole('group', { name, exact: true });
 /** `Clear 2 filters`, over the filters; not there while none is set. */
-const clear = (page: Page) =>
-  column(page)
-    .locator('..')
-    .getByRole('button', { name: /^Clear \d+ filters?$/ });
+const clear = (page: Page) => column(page).getByRole('button', { name: /^Clear \d+ filters?$/ });
 /** How many locations the map holds. */
 const features = (page: Page) =>
   page.evaluate(() => (window as unknown as TestWindow).__test.featureCount());
@@ -134,17 +131,17 @@ test('a choice says how many listings it leaves, among those the other filters k
 }) => {
   await openApp(page);
   const button = (name: string) => column(page).getByRole('button', { name, exact: true });
-  await expect(button('Apartments, 1.061 listings')).toBeVisible();
-  await expect(button('Houses, 116 listings')).toBeVisible();
-  await expect(button('New only, 177 listings')).toBeVisible();
+  await expect(button('Apartments 1.061 listings')).toBeVisible();
+  await expect(button('Houses 116 listings')).toBeVisible();
+  await expect(button('New only 177 listings')).toBeVisible();
 
   // Its own filter changes nothing in it: the other choice still says what it would leave.
-  await button('Houses, 116 listings').click();
-  await expect(button('Apartments, 1.061 listings')).toBeVisible();
+  await button('Houses 116 listings').click();
+  await expect(button('Apartments 1.061 listings')).toBeVisible();
   // The others count the houses alone, and the number is what the click gives.
-  await button('5 or more bedrooms, 9 listings').click();
+  await button('5+ bedrooms 9 listings').click();
   await expect(count(page)).toHaveText('9 houses for rent of 1.180 active listings');
-  await expect(button('Houses, 9 listings')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button('Houses 9 listings')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('the type of a listing is a filter: houses or apartments, and both without it', async ({
@@ -212,7 +209,7 @@ test('without room for the column the filters open over the page', async ({ page
   await expect(sheet.getByRole('button', { name: 'Show 1.177 listings' })).toBeVisible();
 
   // They act at once, on results that stay in sight.
-  await sheet.getByRole('button', { name: /^2 bedrooms, / }).click();
+  await sheet.getByRole('button', { name: /^2 bedrooms / }).click();
   await expect(count(page)).not.toHaveText(ALL);
   await expect.poll(() => query(page)).toEqual({ beds: '2' });
   await sheet.getByRole('button', { name: /^Show \S+ listings/ }).click();
@@ -728,8 +725,10 @@ test('New keeps the listings with that tag, and no other', async ({ page }) => {
 test('every control of the filters has the same weight of letter, set or not, and every name another', async ({
   page,
 }) => {
+  // Those that scroll: the mode over them is no filter.
   const weights = (selector: string) =>
     column(page)
+      .locator('.overflow-y-auto')
       .locator(selector)
       .filter({ hasText: /./ })
       .evaluateAll((texts) => [...new Set(texts.map((text) => getComputedStyle(text).fontWeight))]);

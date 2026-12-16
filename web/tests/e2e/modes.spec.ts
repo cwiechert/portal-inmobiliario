@@ -689,11 +689,11 @@ test('with as many sales as the real ones, the markers are lighter from far away
 
   // Filters that leave fewer than 3,000 places bring the usual markers back.
   const filters = page.getByRole('search', { name: 'Filters' });
-  await filters.getByRole('button', { name: /^Apartments, / }).click();
+  await filters.getByRole('button', { name: /^Apartments / }).click();
   await whenIdle(page);
   expect(await locations(page)).toBeGreaterThan(3000);
   expect(await opacity()).toEqual(LIGHT);
-  await filters.getByRole('button', { name: /^3 bedrooms, / }).click();
+  await filters.getByRole('button', { name: /^3 bedrooms / }).click();
   await whenIdle(page);
   expect(await locations(page)).toBeLessThanOrEqual(3000);
   expect(await opacity()).toBe(1);

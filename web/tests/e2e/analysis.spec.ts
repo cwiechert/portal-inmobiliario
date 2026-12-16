@@ -56,7 +56,7 @@ test('the analysis takes the place of the list, follows the filters and is in th
   // A filter changes the figures; the table by bedrooms keeps its other rows to compare with.
   const two = await cells(analysis(page), '2');
   expect(two).toEqual(['$22.648 276', '$22.898 78', '$22.625 394']);
-  await page.getByRole('button', { name: /^2 bedrooms, / }).click();
+  await page.getByRole('button', { name: /^2 bedrooms / }).click();
   await expect(count(page)).toContainText('404 homes for rent');
   await expect(analysis(page)).toContainText('Analysis of 404 listings');
   expect(await cells(analysis(page), '2')).toEqual(two);
@@ -70,7 +70,7 @@ test('the analysis takes the place of the list, follows the filters and is in th
   await page.reload();
   await whenIdle(page);
   await expect(analysis(page)).toContainText('Analysis of 404 listings');
-  await page.getByRole('button', { name: /^2 bedrooms, / }).click();
+  await page.getByRole('button', { name: /^2 bedrooms / }).click();
   await expect.poll(() => query(page)).toEqual({ tab: 'analysis' });
   await tab(page, 'List').click();
   await list.evaluate((box) => box.scrollTo(0, 2000));
@@ -104,7 +104,7 @@ test('the sales compare the two types, or show the one that is chosen', async ({
   await expect(analysis(page)).not.toContainText('Furnished');
   // No apartment for sale has five bedrooms in this data.
   expect(await cells(analysis(page), '5+')).toEqual(['—', 'UF 110,0 146', 'UF 110,0 146']);
-  await page.getByRole('button', { name: /^Houses, / }).click();
+  await page.getByRole('button', { name: /^Houses / }).click();
   await expect(headers).toHaveText(['Bedrooms', 'Houses']);
 });
 

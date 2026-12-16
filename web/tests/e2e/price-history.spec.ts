@@ -33,7 +33,7 @@ const fact = (page: Page, name: string) =>
 
 const filters = (page: Page) => page.getByRole('search', { name: 'Filters' });
 const cut = (page: Page, percent: number) =>
-  filters(page).getByRole('button', { name: new RegExp(`^Price cut of ${percent} % or more, `) });
+  filters(page).getByRole('button', { name: new RegExp(`^${percent} %\\+ price cut `) });
 /** `↓ 10 %` on a row or on a panel; a screen reader hears `Price cut 10 %`. */
 const tag = (page: Page, percent: number) => sidePanel(page).getByText(`Price cut ${percent} %`);
 
@@ -99,9 +99,9 @@ test('says when the history does not load, and asks for it again', async ({ page
 
 test('keeps the listings with a price cut, as their tags say it', async ({ page }) => {
   await openApp(page);
-  await expect(cut(page, 1)).toHaveAccessibleName(/, 29 listings$/);
-  await expect(cut(page, 5)).toHaveAccessibleName(/, 24 listings$/);
-  await expect(cut(page, 10)).toHaveAccessibleName(/, 1 listing$/);
+  await expect(cut(page, 1)).toHaveAccessibleName(/ 29 listings$/);
+  await expect(cut(page, 5)).toHaveAccessibleName(/ 24 listings$/);
+  await expect(cut(page, 10)).toHaveAccessibleName(/ 1 listing$/);
 
   await cut(page, 5).click();
   await expect(count(page)).toHaveText('24 homes for rent of 1.180 active listings');

@@ -152,13 +152,13 @@ export const en = {
     bedrooms: 'Bedrooms',
     /** The buttons: `1` … `4`, and `5+` for the last. */
     bedsOption: (count: string, orMore: boolean) => (orMore ? `${count}+` : count),
-    bedsLabel: (count: string, orMore: boolean) =>
-      orMore ? `${count} or more bedrooms` : counted(count, 'bedroom', 'bedrooms'),
+    /** After the figure of a button, for a screen reader: `2 bedrooms 386 listings`. */
+    bedsUnit: (count: string) => (count === '1' ? 'bedroom' : 'bedrooms'),
     bathrooms: 'Bathrooms',
     bathsOption: (count: string) => `${count}+`,
-    bathsAtLeast: (count: string) => `${count} or more bathrooms`,
-    /** A choice with the listings behind it, for a screen reader: `2 bedrooms, 386 listings`. */
-    choice: (name: string, count: string) => `${name}, ${counted(count, 'listing', 'listings')}`,
+    bathsUnit: 'bathrooms',
+    /** After the number of listings behind a choice, for a screen reader. */
+    choiceUnit: (count: string) => (count === '1' ? 'listing' : 'listings'),
     area: 'Area',
     ppm2: 'Price per m²',
     ppm2Note: {
@@ -169,7 +169,7 @@ export const en = {
     furnished: { yes: 'Furnished', no: 'Unfurnished' },
     cut: 'Price cut',
     cutOption: (percent: string) => `${percent}+`,
-    cutLabel: (percent: string) => `Price cut of ${percent} or more`,
+    cutUnit: 'price cut',
     cutNote: 'Below the highest price the listing was seen at.',
     days: 'Days on market',
     /** A bound of that range: `1 day`, `30 days`. */

@@ -54,7 +54,7 @@ function ModeToggle({ className }: { className?: string }) {
 export function FilterColumn({ slot }: { slot: (element: HTMLElement | null) => void }) {
   const { filters, clearFilters } = useUrlState();
   const inUse = activeGroups(filters).length;
-  const column = useRef<HTMLDivElement>(null);
+  const column = useRef<HTMLElement>(null);
   // A window made narrower (or a page made larger) takes the column away with the field the
   // user is in: the focus goes to the button that opens the filters then, once it is there.
   useLayoutEffect(
@@ -68,7 +68,11 @@ export function FilterColumn({ slot }: { slot: (element: HTMLElement | null) => 
     [],
   );
   return (
-    <div ref={column} className="flex w-76 shrink-0 flex-col bg-sidebar">
+    <search
+      ref={column}
+      aria-label={en.filters.label}
+      className="flex w-76 shrink-0 flex-col bg-sidebar"
+    >
       <div className="flex h-14 shrink-0 items-center justify-between px-5">
         <Brand />
         {inUse > 0 && (
@@ -88,12 +92,11 @@ export function FilterColumn({ slot }: { slot: (element: HTMLElement | null) => 
       </div>
       <ModeToggle className="shrink-0 px-5 pb-3.5" />
       {/* Room at the top for the focus outline of the first field, which the box would cut. */}
-      <search
+      <div
         ref={slot}
-        aria-label={en.filters.label}
         className="relative -mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-1 pb-5"
       />
-    </div>
+    </search>
   );
 }
 

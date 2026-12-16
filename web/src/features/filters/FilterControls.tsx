@@ -169,7 +169,7 @@ export function FilterControls({
             return {
               value,
               label: en.filters.bedsOption(formatInteger(value), orMore),
-              name: en.filters.bedsLabel(formatInteger(value), orMore),
+              unit: en.filters.bedsUnit(formatInteger(value)),
               count: counts?.beds[index] ?? null,
             };
           })}
@@ -185,7 +185,7 @@ export function FilterControls({
           options={BATHS.map((value, index) => ({
             value,
             label: en.filters.bathsOption(formatInteger(value)),
-            name: en.filters.bathsAtLeast(formatInteger(value)),
+            unit: en.filters.bathsUnit,
             count: counts?.baths[index] ?? null,
           }))}
           chosen={filters.baths === null ? [] : [filters.baths]}
@@ -214,7 +214,7 @@ export function FilterControls({
           options={CUTS.map((value, index) => ({
             value,
             label: en.filters.cutOption(formatPct(value)),
-            name: en.filters.cutLabel(formatPct(value)),
+            unit: en.filters.cutUnit,
             count: counts?.cut[index] ?? null,
           }))}
           chosen={filters.cut === null ? [] : [filters.cut]}
@@ -229,9 +229,6 @@ export function FilterControls({
           pressed={filters.fresh}
           onPressedChange={(fresh) => setFilters({ fresh })}
           title={en.filters.freshHint(formatInteger(NEW_DAYS))}
-          aria-label={
-            counts ? en.filters.choice(en.filters.fresh, formatInteger(counts.fresh)) : undefined
-          }
           data-empty={counts?.fresh === 0 || undefined}
           className={`${OPTION} flex-1`}
         >

@@ -1045,6 +1045,11 @@
 >       what is open, to the row the keyboard was on, or to the count.
 >     - The titles of the listings are marked as Spanish, so a screen reader says them well in
 >       a page that is in English, and the note of a range is read with its two fields.
+>     - **axe finds nothing wrong in any view**, on a computer or on a phone, with all its rules and
+>       not only the serious ones (`a11y.spec.ts`). Two things came from it: a choice of the filters
+>       is named by what is seen on it (`5+ bedrooms 9 listings`, not `5 or more bedrooms, …`), so
+>       that it can be pressed by voice, and the name of the app and the mode are inside the search
+>       region of the filters, since nothing on the page may be outside of one.
 >     - Down to 320 px wide nothing is cut and the page does not scroll sideways (`narrow:`).
 >     - The phone's map has no zoom buttons: two fingers do it. They are the owner's to ask for.
 

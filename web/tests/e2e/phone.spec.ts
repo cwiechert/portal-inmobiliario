@@ -42,7 +42,7 @@ const filtersButton = (page: Page) => page.getByRole('button', { name: /^Filters
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'Filters' });
 /** A choice of the filters, by its name alone: after it the button says how many it leaves. */
 const choice = (page: Page, name: string) =>
-  sheet(page).getByRole('button', { name: new RegExp(`^${name}, [\\d.]+ listings?$`) });
+  sheet(page).getByRole('button', { name: new RegExp(`^${name} [\\d.]+ listings?$`) });
 /** A range of the filters: its chart, its slider and its two fields. */
 const range = (page: Page, name: string) => sheet(page).getByRole('group', { name, exact: true });
 const details = (page: Page) => page.getByRole('region', { name: 'Listing details' });
@@ -376,7 +376,7 @@ test('the type is a filter of the sheet, and a house says so on its card and in 
 }) => {
   await openApp(page);
   await filtersButton(page).tap();
-  await expect(choice(page, 'Apartments')).toHaveText('Apartments1.061');
+  await expect(choice(page, 'Apartments')).toHaveText('Apartments1.061listings');
   await choice(page, 'Houses').tap();
   await expect(choice(page, 'Houses')).toHaveAttribute('aria-pressed', 'true');
   await expect(choice(page, 'Apartments')).toHaveAttribute('aria-pressed', 'false');
@@ -918,7 +918,7 @@ test('the days on market are a range of the filters, with a note on the listings
   await expect.poll(() => query(page)).toEqual({ dmin: '1', dmax: '7' });
 
   // The note counts the listings without a date that the other filters keep.
-  const fiveOrMore = choice(page, '5 or more bedrooms');
+  const fiveOrMore = choice(page, '5\\+ bedrooms');
   const four = choice(page, '4 bedrooms');
   await fiveOrMore.tap();
   await expect(note).toHaveText('1 listing has no known date and never matches.');
@@ -1348,6 +1348,8 @@ test('the card of a marker goes with the change of mode, also where the other mo
   await mode(page, 'Rent').tap();
   await expect(mapRegion(page)).toContainText(ALL);
   await expect(card(page)).toHaveCount(0);
+  // The markers of the other mode are drawn a moment after the count says it.
+  await whenIdle(page);
   await tapMarker(page, SINGLE_KEY);
   await expect(card(page)).toContainText('$1.113.000');
 
@@ -1531,7 +1533,7 @@ test('a price cut is a filter, a tag and a history on the phone too', async ({ p
   await openApp(page, '/?v=table');
   await filtersButton(page).tap();
   await sheet(page)
-    .getByRole('button', { name: /^Price cut of 10 % or more, 1 listing$/ })
+    .getByRole('button', { name: /^10 %\+ price cut 1 listing$/ })
     .tap();
   await sheet(page).getByRole('button', { name: 'Show 1 listing' }).tap();
   await expect(sheet(page)).toHaveCount(0);
