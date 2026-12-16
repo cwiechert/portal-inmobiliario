@@ -9,17 +9,26 @@ type Props<T extends string> = {
   onChange: (value: T) => void;
   /** `filled`: buttons in a tray, the chosen one in ink. `tabs`: words, underlined. */
   look: 'filled' | 'tabs';
-  /** `small`: a `filled` one inside a line of text (the money of the price filter). */
+  /** `small`: inside a line of text (`filled`), or over a list and not in the header (`tabs`). */
   size?: 'small';
   className?: string;
 };
 
+/** A word with a line under it while it is the chosen one. */
+const TAB =
+  'rounded-none border-y-2 border-transparent px-0.5 text-foreground-soft hover:bg-transparent data-[state=on]:border-t-transparent data-[state=on]:border-b-foreground data-[state=on]:bg-transparent data-[state=on]:text-foreground';
+
 const ITEM = {
-  filled:
-    'h-8 flex-1 rounded-md px-3.5 text-foreground-soft hover:bg-background/60 data-[state=on]:hover:bg-primary data-[state=on]:hover:text-primary-foreground max-md:h-11',
-  small:
-    'h-5 min-w-0 rounded-[4px] px-1.5 text-xs font-normal text-foreground-soft hover:bg-background/60 data-[state=on]:hover:bg-primary data-[state=on]:hover:text-primary-foreground max-md:h-11 max-md:min-w-11',
-  tabs: 'h-14 rounded-none border-y-2 border-transparent px-0.5 max-md:h-14 text-foreground-soft hover:bg-transparent data-[state=on]:border-t-transparent data-[state=on]:border-b-foreground data-[state=on]:bg-transparent data-[state=on]:text-foreground',
+  filled: {
+    normal:
+      'h-8 flex-1 rounded-md px-3.5 text-foreground-soft hover:bg-background/60 data-[state=on]:hover:bg-primary data-[state=on]:hover:text-primary-foreground max-md:h-11',
+    small:
+      'h-5 min-w-0 rounded-[4px] px-1.5 text-xs font-normal text-foreground-soft hover:bg-background/60 data-[state=on]:hover:bg-primary data-[state=on]:hover:text-primary-foreground max-md:h-11 max-md:min-w-11',
+  },
+  tabs: {
+    normal: `h-14 max-md:h-14 ${TAB}`,
+    small: `h-9 ${TAB}`,
+  },
 } as const;
 
 /**
@@ -51,7 +60,7 @@ export function Segmented<T extends string>(props: Props<T>) {
         <ToggleGroupItem
           key={option.value}
           value={option.value}
-          className={ITEM[size === 'small' ? 'small' : look]}
+          className={ITEM[look][size ?? 'normal']}
         >
           {option.label}
         </ToggleGroupItem>

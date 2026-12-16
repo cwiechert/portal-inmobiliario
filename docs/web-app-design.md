@@ -956,6 +956,29 @@
 >       confuses (green to red would). The count on a marker is paper on the two ends and ink on
 >       the three in the middle. The bars of the other ranges are a steel grey-blue (`--steel`,
 >       `#7b8ba3`); what a range leaves out stays ash, and what is chosen stays ink.
+> 28. **Milestone 14, the analysis (2026-12-16).** What changes of section 4.12:
+>     - **Where.** Next to the big map the column has two tabs, List and Analysis (`?tab=analysis`,
+>       a step of the history). In the table view the analysis is under the small map while
+>       nothing is open, in the place of the hint "Select a listing to see it here." The list
+>       keeps its page and its place behind it. The phone has none yet (milestone 17).
+>     - **What.** It is about the listings the filters keep. Price, price per m² and area each
+>       say the median in large type, with bars (the heat colours for the price per m²) and
+>       under them a line with the half of the listings around the median. Then the days on
+>       market, the share that asks less than it once did, and the furnished share of the rents.
+>     - **By bedrooms.** A table of medians, of the price per m² or of the price. A rent is cut by
+>       furnishing. The portal does not say it of a sale, which is cut by type instead, or has
+>       one column when a type is chosen. The filters of bedrooms and furnishing do not shorten
+>       the table, which is there to compare; a median of fewer than 15 listings is grey.
+>     - **No Recharts.** The bars are CSS, as in the filters, so no package is added and the
+>       versions planned for `recharts` and `react-is` wait for the price history, if it needs them.
+>       The `color` key is not needed: the colours of the map came with amendment 25.
+>     - **No hexagons.** The grid that amendment 26 left for this milestone is not built: nobody
+>       has asked for it, and the colours of the markers stay.
+>     - **No price limits for the sales.** Some 22 of the 15,542 have an impossible price per m²,
+>       from an area typed wrong on the portal (under 20 or above 500 UF/m²). Offered a limit, the
+>       owner said it is not needed. A median does not notice them.
+>     - Checked on the 17,866 real listings: the medians, the quartiles, the days and the price
+>       cuts are those of `percentile_cont` in SQL, for four sets of filters.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

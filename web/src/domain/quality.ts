@@ -22,9 +22,8 @@ type Figures = Pick<
 const isRent = (row: Figures) => row.operation === 'rent';
 
 // Prices are judged in UF, which does not move with inflation. A missing value raises no flag.
-// The limits of the prices are those of a rent. A sale has none yet: they are to be set on
-// houses and apartments together, and the apartments for sale are not loaded
-// (listing-kinds-design.md, step 11). Its rooms and its area are judged like those of a rent.
+// The limits of the prices are those of a rent. A sale has none, by the owner's decision
+// (2026-12-16); its rooms and its area are judged like those of a rent.
 const CHECKS: Record<QualityFlag, (row: Figures) => boolean> = {
   bedrooms: (row) => row.bedrooms !== null && row.bedrooms > 10,
   bathrooms: (row) => row.bathrooms !== null && row.bathrooms > 10,

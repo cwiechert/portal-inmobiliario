@@ -1,7 +1,8 @@
 import { cn } from 'cn';
-import { useEffect, useMemo, useRef } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { rowSelector } from '@/app/listKeyboard';
 import { clearRowHover } from '@/app/useRowHover';
+import { Segmented } from '@/components/Segmented';
 import type { ListingRow } from '@/data/schema';
 import type { LocationGroup } from '@/domain/locations';
 import { membersByPrice } from '@/domain/selection';
@@ -10,7 +11,7 @@ import { focusCount, type Waiting } from '@/features/list/resultsParts';
 import { en } from '@/i18n/en';
 import { useIsPhone } from '@/lib/useIsPhone';
 import { useUiStore } from '@/state/uiStore';
-import { useUrlState } from '@/state/urlState';
+import { TABS, useUrlState } from '@/state/urlState';
 import { DetailPanel } from './DetailPanel';
 import { GroupPanel } from './GroupPanel';
 
@@ -37,9 +38,11 @@ type Props = {
   allGroupByKey: ReadonlyMap<string, LocationGroup>;
   /**
    * True in the table view of a computer: the results are the table next to this column, so
-   * the column holds only what is open, under the small map.
+   * the column holds only what is open, or the analysis, under the small map.
    */
   tableView: boolean;
+  /** What the matching listings have in common. It is worked out only where it shows. */
+  analysis: ReactNode;
 };
 
 type Shown = 'results' | 'listing' | 'building';
@@ -89,13 +92,15 @@ function rowInSight(list: HTMLElement | null): HTMLElement | null {
  * (`?loc=`) covers them, and the list keeps its place underneath for when the panel closes.
  * On a phone the column is the list view (`?v=table`), in the place of the map, and a selected
  * listing or building covers the whole screen. In the table view of a computer the results are
- * the table: the column, under the small map, shows what is open, or a hint.
+ * the table: the column, under the small map, shows what is open, or else the analysis of the
+ * results, which next to the big map is a tab of the list (`?tab=`). The phone has no analysis.
  */
 export function SidePanel(props: Props) {
   const { id, loc, rows, total, outliers, discarded, dropped, waiting, byId, groupByKey } = props;
   const { allGroupByKey, tableView } = props;
-  const { v, filters, sort, select } = useUrlState();
+  const { v, tab, filters, sort, select, setTab } = useUrlState();
   const phone = useIsPhone();
+  const analysis = !phone && (tableView || tab === 'analysis');
   let shown: Shown = 'results';
   if (id !== null) {
     shown = 'listing';
@@ -199,6 +204,11 @@ export function SidePanel(props: Props) {
         }
         return;
       }
+      // The list is behind the analysis: none of its rows can take the focus.
+      if (analysis) {
+        focusCount();
+        return;
+      }
       // The phone's map view has no list: back on the card that opened the panel. With no card
       // (a link opened the listing), on the button under the map that leads to the list.
       if (list.current?.closest('[hidden]')) {
@@ -235,7 +245,7 @@ export function SidePanel(props: Props) {
     } else {
       panel.current?.focus({ preventScroll: true });
     }
-  }, [shown, id, tableView]);
+  }, [shown, id, tableView, analysis]);
 
   // The phone's list took the place of the map, and the button under the map that asked for it
   // went with the map: the focus goes to the list, on a row that shows (the list may be
@@ -287,21 +297,32 @@ export function SidePanel(props: Props) {
       )}
     >
       <div ref={list} hidden={open} className="flex min-h-0 flex-1 flex-col">
-        {tableView ? (
-          <p className="m-auto px-6 text-center text-sm text-muted-foreground">
-            {en.panel.selectHint}
-          </p>
-        ) : (
-          <ResultsList
-            rows={rows}
-            total={total}
-            outliers={outliers}
-            discarded={discarded}
-            dropped={dropped}
-            waiting={waiting}
-            covered={open || offScreen}
+        {!phone && !tableView && (
+          <Segmented
+            label={en.analysis.tabs.label}
+            look="tabs"
+            size="small"
+            value={tab}
+            options={TABS.map((value) => ({ value, label: en.analysis.tabs[value] }))}
+            onChange={setTab}
+            className="w-full shrink-0 rounded-none border-b px-4"
           />
         )}
+        {/* Hidden behind the analysis, the list keeps its page and its place. */}
+        {!tableView && (
+          <div hidden={analysis} className="flex min-h-0 flex-1 flex-col">
+            <ResultsList
+              rows={rows}
+              total={total}
+              outliers={outliers}
+              discarded={discarded}
+              dropped={dropped}
+              waiting={waiting}
+              covered={open || offScreen || analysis}
+            />
+          </div>
+        )}
+        {analysis && props.analysis}
       </div>
       {open && (
         <section

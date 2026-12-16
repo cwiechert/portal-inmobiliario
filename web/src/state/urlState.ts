@@ -24,6 +24,10 @@ import { decodeZone, encodeZone, sameZone } from '@/domain/zone';
 export const VIEWS = ['map', 'table'] as const;
 export type View = (typeof VIEWS)[number];
 
+/** What the column next to the big map shows: the listings, or what they have in common. */
+export const TABS = ['list', 'analysis'] as const;
+export type Tab = (typeof TABS)[number];
+
 /** The two modes of the app: the rents, and the sales. They are never shown together. */
 export const OPERATIONS = OperationSchema.options;
 
@@ -68,6 +72,8 @@ export const urlParsers = {
   op: parseAsStringLiteral(OPERATIONS).withDefault('rent'),
   /** Map or table view. */
   v: parseAsStringLiteral(VIEWS).withDefault('map'),
+  /** The list or the analysis, next to the big map. */
+  tab: parseAsStringLiteral(TABS).withDefault('list'),
   /** The listing open in the detail panel. */
   id: parseAsKey,
   /** The location (several listings at one point) open in the group panel. */
@@ -157,6 +163,11 @@ export function useUrlState() {
   const setView = (view: View) => {
     panelEntryPushed = false; // a newer entry sits on top; Back must not undo it
     void setState({ v: view }, { history: 'push' });
+  };
+
+  const setTab = (tab: Tab) => {
+    panelEntryPushed = false;
+    void setState({ tab }, { history: 'push' });
   };
 
   /**
@@ -264,6 +275,7 @@ export function useUrlState() {
     select,
     setMode,
     setView,
+    setTab,
     setPage,
     followToPage,
     setFilters,

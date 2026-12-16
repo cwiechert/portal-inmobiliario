@@ -1243,7 +1243,9 @@ more (section 4). Nothing changes for the job or the app. A stop in the middle c
 
 **Step 11. Measurements** (read-only, the assistant): section 7 names them. They set the
 constants of sale mode and say whether the view needs the index. Done for the houses on
-2026-12-13 (the end of section 7); the price limits of the outliers wait for the apartments.
+2026-12-13 (the end of section 7), and for the apartments on 2026-12-16: 22 sales have an
+impossible price per m² (8 under 20 UF/m², 14 above 500). The owner decided that the sales need
+no price limits, so section 5.4 stays as it is.
 
 ### Milestone 13.5
 

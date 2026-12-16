@@ -34,7 +34,7 @@ function header(page: Page, name: string) {
   return tableOf(page).getByRole('columnheader', { name, exact: true });
 }
 
-/** The column under the small map: the open listing or building, or a hint. */
+/** The column under the small map: the open listing or building, or the analysis. */
 function selection(page: Page) {
   return page.getByRole('region', { name: 'Selection', exact: true });
 }
@@ -134,7 +134,7 @@ test('the header swaps the map and the table; the map turns small, shows every l
   await expect(page.getByRole('button', { name: 'Draw zone' })).toHaveCount(0);
   await expect(page.locator('.maplibregl-ctrl-attrib')).not.toHaveClass(/maplibregl-compact-show/);
   // Under it, nothing is open yet.
-  await expect(selection(page)).toContainText('Select a listing to see it here.');
+  await expect(selection(page)).toContainText('Analysis of 1.177 listings');
   // The page itself never scrolls.
   expect(await pageOverflow(page)).toEqual([0, 0]);
 
@@ -246,7 +246,7 @@ test('the keyboard walks the rows, opens a listing under the small map and comes
   await expect(page).toHaveURL(/\?v=table$/);
   await expect(list.nth(1)).toBeFocused();
   await expect(tableOf(page).locator('[aria-selected="true"]')).toHaveCount(0);
-  await expect(panel).toContainText('Select a listing to see it here.');
+  await expect(panel).toContainText('Analysis of 1.177 listings');
 
   // Space opens a row as well, and does not scroll the table.
   await page.keyboard.press('ArrowDown');

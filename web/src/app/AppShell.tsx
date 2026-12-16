@@ -45,6 +45,7 @@ import { formatAmount } from '@/domain/price';
 import { areaBounds, toAreaOutline, unionBounds } from '@/domain/searchArea';
 import { membersByPrice, selectedLocationKey } from '@/domain/selection';
 import { sortListings } from '@/domain/sort';
+import { AnalysisPanel } from '@/features/analysis/AnalysisPanel';
 import { SidePanel } from '@/features/detail/SidePanel';
 import { FilterControls } from '@/features/filters/FilterControls';
 import { FilterSheet, FiltersLabel } from '@/features/filters/FilterSheet';
@@ -609,6 +610,17 @@ function ListingsView(props: {
             groupByKey={groupByKey}
             allGroupByKey={allGroupByKey}
             tableView={docked}
+            analysis={
+              <AnalysisPanel
+                rows={matching}
+                loaded={loaded}
+                filters={own}
+                marks={marks}
+                total={total}
+                waiting={waiting}
+                tableView={docked}
+              />
+            }
           />
         </div>
       </HeatScaleProvider>

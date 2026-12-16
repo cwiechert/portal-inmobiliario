@@ -81,6 +81,13 @@ describe('URL parsers', () => {
     expect(serializeUrlState({ op: 'sale', v: 'table' })).toBe('?op=sale&v=table');
   });
 
+  it('reads the tab next to the map, falling back to the list', () => {
+    expect(urlParsers.tab.parseServerSide('analysis')).toBe('analysis');
+    expect(urlParsers.tab.parseServerSide('stats')).toBe('list');
+    expect(serializeUrlState({ tab: 'list' })).toBe('');
+    expect(serializeUrlState({ tab: 'analysis' })).toBe('?tab=analysis');
+  });
+
   it('round-trips a selection', () => {
     const search = serializeUrlState({ v: 'table', id: 'MLC1525161537' });
     expect(search).toBe('?v=table&id=MLC1525161537');

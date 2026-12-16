@@ -213,11 +213,12 @@ export function isNew(
 type Check = (row: ListingRow) => boolean;
 
 const MOST_BEDS = BEDS[BEDS.length - 1];
-const hasBeds = ({ bedrooms }: ListingRow, count: (typeof BEDS)[number]) =>
+/** The bedrooms of a choice of `BEDS`. */
+export const hasBeds = ({ bedrooms }: ListingRow, count: (typeof BEDS)[number]) =>
   bedrooms !== null && (count === MOST_BEDS ? bedrooms >= count : bedrooms === count);
 const hasBaths = ({ bathrooms }: ListingRow, atLeast: (typeof BATHS)[number]) =>
   bathrooms !== null && bathrooms >= atLeast;
-const isFurnished = (row: ListingRow, furn: (typeof FURNISHED)[number]) =>
+export const isFurnished = (row: ListingRow, furn: (typeof FURNISHED)[number]) =>
   row.furnished === (furn === 'yes');
 
 function inRange(value: number | null, min: number | null, max: number | null): boolean {

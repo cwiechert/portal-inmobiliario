@@ -296,9 +296,11 @@ export const en = {
   },
   panel: {
     label: 'Listings',
-    /** The same column in the table view: under the small map, what was chosen in the table. */
+    /**
+     * The same column in the table view, under the small map: what was chosen in the table, or
+     * the analysis while nothing is.
+     */
     selection: 'Selection',
-    selectHint: 'Select a listing to see it here.',
     results: 'Results',
     listing: 'Listing details',
     building: 'Listings at this location',
@@ -320,6 +322,45 @@ export const en = {
     openOnPortal: 'Open on Portal Inmobiliario',
     googleMaps: 'View on Google Maps',
     newTab: '(opens in a new tab)',
+  },
+  /** What the matching listings have in common: next to the big map, or under the small one. */
+  analysis: {
+    /** The two tabs over the list of the map view. */
+    tabs: { label: 'Listings or analysis', list: 'List', analysis: 'Analysis' },
+    label: 'Analysis',
+    title: (count: string) => `Analysis of ${counted(count, 'listing', 'listings')}`,
+    median: 'median',
+    /** Under the bars of a figure: the half of the listings around the median. */
+    half: (low: string, high: string) => `half from ${low} to ${high}`,
+    /** Why the count of a figure is lower than the one of the title. */
+    known: (count: string) => `${count} state it`,
+    bedrooms: {
+      title: 'By bedrooms',
+      measure: 'Figure of the table',
+      column: 'Bedrooms',
+      columns: {
+        unfurnished: 'Unfurnished',
+        furnished: 'Furnished',
+        apartment: 'Apartments',
+        house: 'Houses',
+        all: 'All',
+      },
+      note: {
+        rent: (few: string) =>
+          `Medians, with how many listings. The bedrooms and the furnishing set in the filters do not count here. In grey, fewer than ${few} listings.`,
+        sale: (few: string) =>
+          `Medians, with how many listings. The bedrooms set in the filters do not count here. In grey, fewer than ${few} listings.`,
+      },
+    },
+    days: 'Days on market',
+    /** The listings with a known date. */
+    daysOf: (count: string) => `median of ${count}`,
+    cuts: 'Price cut',
+    cutsBy: (count: string, percent: string) =>
+      `${counted(count, 'listing', 'listings')}, by ${percent}`,
+    noCuts: 'no listing',
+    furnished: 'Furnished',
+    furnishedOf: (count: string) => counted(count, 'listing', 'listings'),
   },
   /** The pictures of an open listing: one at a time, with the two buttons and the count. */
   gallery: {

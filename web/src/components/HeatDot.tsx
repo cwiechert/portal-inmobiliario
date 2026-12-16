@@ -15,6 +15,11 @@ const HeatScaleContext = createContext<HeatScale | null>(null);
 /** The scale of the mode on screen, for every dot under it. */
 export const HeatScaleProvider = HeatScaleContext.Provider;
 
+/** That scale, for what colours something else than a dot. */
+export function useHeatScale(): HeatScale | null {
+  return useContext(HeatScaleContext);
+}
+
 /**
  * The colour a price per m² has on the map, next to that price: from blue, among the
  * cheapest fifth, to red, among the dearest. Grey when the price is not known, and an
@@ -30,7 +35,7 @@ export function HeatDot(props: {
   className?: string;
 }) {
   const { perM2, listed, marker, className } = props;
-  const level = heatLevel(listed ? perM2 : null, useContext(HeatScaleContext));
+  const level = heatLevel(listed ? perM2 : null, useHeatScale());
   let colour = 'bg-input';
   if (!listed) {
     colour = marker ? 'bg-background' : 'border-2 border-input';
