@@ -33,7 +33,7 @@ const ALL = '1.177 homes for rent of 1.180 active listings';
 const bar = (page: Page) => page.getByRole('search', { name: 'Filters' });
 const details = (page: Page) => page.getByRole('region', { name: 'Listing details' });
 const row = (page: Page, id: string) => sidePanel(page).locator(`[data-row="${id}"]`);
-/** A row of the list together with the two buttons next to it. */
+/** A row of the list together with the buttons next to it. */
 const item = (page: Page, id: string) =>
   sidePanel(page)
     .getByRole('listitem')
@@ -293,8 +293,8 @@ test('a discarded listing leaves the list and the map, and Undo brings it back',
   await expect(row(page, SECOND)).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(star(page, SECOND)).toBeFocused();
-  // No other row has its two buttons in the Tab order: one row, and the two next to it.
-  await expect(sidePanel(page).locator('[data-rows] button[tabindex="0"]')).toHaveCount(3);
+  // No other row has its buttons in the Tab order: one row, its two marks and its Compare.
+  await expect(sidePanel(page).locator('[data-rows] button[tabindex="0"]')).toHaveCount(4);
 });
 
 test('a listing discarded from its panel closes it, and is found again under Discarded', async ({
@@ -483,7 +483,7 @@ test('each mode has its own favourites, and the file holds the marks of both', a
   expect(errors).toEqual([]);
 });
 
-test('a row of the table has the two buttons, and they do not open the listing', async ({
+test('a row of the table has the buttons of the marks, and they do not open the listing', async ({
   page,
 }) => {
   const errors = collectErrors(page);
@@ -509,7 +509,7 @@ test('a row of the table has the two buttons, and they do not open the listing',
   await page.keyboard.press('Tab');
   await expect(favourite).toBeFocused();
   // Only the buttons of that row are in the Tab order, as the row itself is the only row.
-  await expect(tableOf(page).locator('[data-rows] button[tabindex="0"]')).toHaveCount(2);
+  await expect(tableOf(page).locator('[data-rows] button[tabindex="0"]')).toHaveCount(3);
   await page.keyboard.press('Enter');
   await expect(favourite).toHaveAttribute('aria-pressed', 'false');
   expect(query(page)).toEqual({ v: 'table' });

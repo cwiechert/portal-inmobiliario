@@ -362,6 +362,42 @@ export const en = {
     furnished: 'Furnished',
     furnishedOf: (count: string) => counted(count, 'listing', 'listings'),
   },
+  /** A few listings side by side: the button that picks one, the bar of the picked, the table. */
+  compare: {
+    add: 'Compare',
+    full: (most: string) => `Up to ${most} listings can be compared. Take one out first.`,
+    tray: 'Comparison',
+    pickAnother: 'Pick another listing to compare',
+    open: 'Compare',
+    clear: 'Clear',
+    clearLabel: 'Clear the comparison',
+    remove: (letter: string) => `Take ${letter} out of the comparison`,
+    notListed: 'Not listed',
+    title: (count: string) => `Comparison of ${counted(count, 'listing', 'listings')}`,
+    showOnMap: 'Show on the map',
+    /** The first row: the picture, the tags and the links. */
+    listing: 'Listing',
+    details: 'Details',
+    onPortal: 'On the portal',
+    googleMaps: 'Google Maps',
+    /** Next to the best figure of a row. */
+    lowest: 'Lowest',
+    largest: 'Largest',
+    totalOrLand: 'Total area, or land',
+    priceChange: 'Price change',
+    noChange: 'None seen',
+    changed: (date: string) => `Changed on ${date}`,
+    moved: (percent: string, up: boolean, date: string) =>
+      `${up ? 'Up' : 'Down'} ${percent} on ${date}`,
+    belowPeak: (percent: string) => `${percent} below its highest`,
+    location: 'Location',
+    samePlace: (letter: string) => `Same place as ${letter}`,
+    distance: (distance: string, letter: string) => `${distance} from ${letter}`,
+    loadingSpecs: 'Loading…',
+    specsNotLoaded: (letters: string) => `Those of ${letters} could not be loaded.`,
+    pageUnread: (letters: string) => `The page of ${letters} was not read yet.`,
+    same: 'The same in all',
+  },
   /** The pictures of an open listing: one at a time, with the two buttons and the count. */
   gallery: {
     label: 'Pictures',

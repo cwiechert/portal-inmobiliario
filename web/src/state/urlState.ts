@@ -15,6 +15,7 @@ import {
 } from 'nuqs';
 import { useMemo } from 'react';
 import { type Operation, OperationSchema } from '@/data/schema';
+import { cleanPicks } from '@/domain/compare';
 import { BATHS, BEDS, type Filters, FURNISHED, NO_FILTERS, TYPES } from '@/domain/filters';
 import { MINE } from '@/domain/marks';
 import { MONEYS } from '@/domain/price';
@@ -80,6 +81,8 @@ export const urlParsers = {
   loc: parseAsKey,
   /** The page of the list and the table, from 1. */
   p: parseAsInteger.withDefault(1),
+  /** The listings of the comparison that is open (`state/compareStore.ts`), by their letters. */
+  cmp: parseAsArrayOf(parseAsKey).withDefault([]),
   /** The order of the results. */
   sort: parseAsStringLiteral(SORT_KEYS).withDefault(DEFAULT_SORT),
   ...filterParsers,
@@ -135,10 +138,21 @@ let typedAt = Number.NEGATIVE_INFINITY;
 // True while the current history entry is the one select() pushed to open the panel. Closing then
 // goes back instead of replacing, so the history holds no duplicate entry and one Back is enough.
 let panelEntryPushed = false;
+/** The same for the entry that openCompare() pushed. */
+let compareEntryPushed = false;
 if (typeof window !== 'undefined') {
   window.addEventListener('popstate', () => {
     panelEntryPushed = false;
+    compareEntryPushed = false;
   });
+}
+
+/**
+ * Whether an entry pushed now can be left by going back. One pushed while typed text is still on
+ * its way to the address sits on an entry that never gets that text: closing must then replace.
+ */
+function canGoBack(): boolean {
+  return performance.now() - typedAt > TYPING_PAUSE_MS + WRITE_MARGIN_MS;
 }
 
 export function useUrlState() {
@@ -153,9 +167,7 @@ export function useUrlState() {
     }
     const mode = historyModeForSelection({ id: state.id, loc: state.loc }, next);
     if (mode === 'push') {
-      // An entry pushed while typed text is still on its way to the address sits on one that
-      // never gets that text: closing must then replace, not go back.
-      panelEntryPushed = performance.now() - typedAt > TYPING_PAUSE_MS + WRITE_MARGIN_MS;
+      panelEntryPushed = canGoBack();
     }
     void setState(next, { history: mode });
   };
@@ -170,6 +182,35 @@ export function useUrlState() {
     void setState({ tab }, { history: 'push' });
   };
 
+  /** Opens the comparison of those listings, over the page: Back closes it. */
+  const openCompare = (ids: readonly string[]) => {
+    panelEntryPushed = false;
+    compareEntryPushed = canGoBack();
+    void setState({ cmp: [...ids] }, { history: 'push' });
+  };
+
+  /** A listing was taken out of the open comparison. */
+  const setCompared = (ids: readonly string[]) => {
+    void setState({ cmp: [...ids] }, { history: 'replace' });
+  };
+
+  const closeCompare = () => {
+    if (compareEntryPushed) {
+      compareEntryPushed = false;
+      window.history.back();
+      return;
+    }
+    void setState({ cmp: null }, { history: 'replace' });
+  };
+
+  /** From the comparison to one of its listings, which takes its place in the history. */
+  const openFromCompare = (id: string) => {
+    // The entry under it has no panel open, if none was: closing the listing goes back to it.
+    panelEntryPushed = compareEntryPushed && state.id === null && state.loc === null;
+    compareEntryPushed = false;
+    void setState({ cmp: null, id, loc: null }, { history: 'replace' });
+  };
+
   /**
    * The other mode: an entry of the history, so Back returns to the first one as it was. What
    * means the same in both stays (the view, the order, the zone, the bedrooms, the marks). What
@@ -182,7 +223,7 @@ export function useUrlState() {
       {
         ...{ op: operation, pmin: null, pmax: null, cur: null, ppmin: null, ppmax: null },
         furn: null,
-        ...{ id: null, loc: null, p: null },
+        ...{ id: null, loc: null, p: null, cmp: null },
       },
       { history: 'push' },
     );
@@ -269,9 +310,18 @@ export function useUrlState() {
     void setState({ sort, p: null }, { history: 'replace' });
   };
 
+  // An address may name more listings than fit, or one of them twice.
+  const { cmp } = state;
+  const compared = useMemo(() => cleanPicks(cmp), [cmp]);
+
   return {
     ...state,
     filters,
+    compared,
+    openCompare,
+    setCompared,
+    closeCompare,
+    openFromCompare,
     select,
     setMode,
     setView,

@@ -67,16 +67,7 @@ export function FilterSheet({
           <FiltersLabel />
         </Button>
       </SheetTrigger>
-      <SheetContent
-        aria-describedby={undefined}
-        // A message ("Undo", "Retry") lies over the sheet: its button is not a way out of it.
-        onInteractOutside={(event) => {
-          if (event.target instanceof Element && event.target.closest('[data-sonner-toaster]')) {
-            event.preventDefault();
-          }
-        }}
-        className="bg-secondary"
-      >
+      <SheetContent aria-describedby={undefined} className="bg-secondary">
         <div className="flex h-14 shrink-0 items-center justify-between pr-1.5 pl-4">
           <SheetTitle>{en.sheet.title}</SheetTitle>
           <SheetClose asChild>

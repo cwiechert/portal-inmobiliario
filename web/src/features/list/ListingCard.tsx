@@ -12,6 +12,7 @@ import { isNew } from '@/domain/filters';
 import { locationKey } from '@/domain/locations';
 import { perM2Of, perM2Text } from '@/domain/price';
 import { isOutlier } from '@/domain/quality';
+import { CompareButton } from '@/features/compare/CompareButton';
 import { MarkButtons, MarkSigns } from '@/features/marks/MarkButtons';
 import { en } from '@/i18n/en';
 import { useIsPhone } from '@/lib/useIsPhone';
@@ -33,8 +34,9 @@ type Props = {
  * A dot before the price per m² has the colour of the listing's marker on the map.
  *
  * A button cannot hold other buttons, so the two of the marks (Favourite, Discard) lie over
- * the right end of the price line, next to the row button and not in it. A phone's row has
- * none: its signs say what the listing is, and the buttons are in the panel it opens.
+ * the right end of the price line, and Compare over the corner of the cover: next to the row
+ * button and not in it. A phone's row has none: its signs say what the listing is, and the
+ * buttons are in the panel it opens.
  */
 export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
   const locKey = locationKey(listing.lat, listing.lon);
@@ -109,12 +111,20 @@ export function ListingCard({ listing, firstTabStop, onOpen }: Props) {
         </span>
       </button>
       {!phone && (
-        <MarkButtons
-          id={listing.id}
-          look="icons"
-          tabStop={active || firstTabStop}
-          className="absolute top-2 right-3"
-        />
+        <>
+          <MarkButtons
+            id={listing.id}
+            look="icons"
+            tabStop={active || firstTabStop}
+            className="absolute top-2 right-3"
+          />
+          <CompareButton
+            listing={listing}
+            look="icon"
+            tabStop={active || firstTabStop}
+            className="absolute top-3 left-4.5 bg-background hover:bg-muted"
+          />
+        </>
       )}
     </li>
   );

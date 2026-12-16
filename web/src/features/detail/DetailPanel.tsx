@@ -14,10 +14,12 @@ import { displayPrice, perM2Of, perM2Text } from '@/domain/price';
 import { qualityFlags } from '@/domain/quality';
 import { membersByPrice, neighboursOf } from '@/domain/selection';
 import { shownSpecs, statedLand } from '@/domain/specs';
+import { CompareButton } from '@/features/compare/CompareButton';
 import { MarkButtons } from '@/features/marks/MarkButtons';
 import { NoteEditor } from '@/features/marks/NoteEditor';
 import { en } from '@/i18n/en';
 import { formatArea, formatDate, formatInteger, formatRate } from '@/lib/format';
+import { useIsPhone } from '@/lib/useIsPhone';
 import { useUrlState } from '@/state/urlState';
 import { Gallery } from './Gallery';
 import { PanelHeader } from './PanelHeader';
@@ -42,6 +44,7 @@ type Props = {
 export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
   const { op, select } = useUrlState();
   const rates = useRates();
+  const phone = useIsPhone();
   const listing = byId.get(id);
   const close = () => select({ id: null, loc: null });
 
@@ -123,11 +126,11 @@ export function DetailPanel({ id, loc, resultIds, byId, groupByKey }: Props) {
         )}
       </PanelHeader>
       {/* What the user makes of it, always in sight: the rest of the panel scrolls under it. */}
-      <MarkButtons
-        id={listing.id}
-        look="labelled"
-        className="shrink-0 border-b px-4 py-2 max-md:px-2 max-md:py-1"
-      />
+      <div className="flex shrink-0 items-center gap-2 border-b px-4 py-2 max-md:px-2 max-md:py-1">
+        <MarkButtons id={listing.id} look="labelled" />
+        {/* The phone has no comparison yet. */}
+        {!phone && <CompareButton listing={listing} look="labelled" />}
+      </div>
 
       {/* A new box per listing: Next shows the next one from its top, its pictures at its cover.
           `relative`: the text of a link that only a screen reader gets is placed out of the

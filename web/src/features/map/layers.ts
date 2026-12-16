@@ -27,10 +27,13 @@ export const ZONE_SOURCE = 'zone';
 export const ZONE_LINE_LAYER = 'zone-line';
 export const LOCATIONS_SOURCE = 'locations';
 export const HIGHLIGHT_SOURCE = 'highlight';
+export const COMPARE_SOURCE = 'compare';
 export const ACTIVE_LAYER = 'loc-active';
 export const HIT_LAYER = 'loc-hit';
 /** The last layer of the locations to be added, so the one drawn on top of the others. */
 export const TOP_LOCATIONS_LAYER = 'loc-count';
+/** The last one of the highlight. */
+export const TOP_HIGHLIGHT_LAYER = 'loc-active-count';
 
 /**
  * The palette of `index.css`, as the plain strings MapLibre needs (it cannot read CSS variables).
@@ -294,7 +297,7 @@ export function highlightLayers(size: number): LayerProps[] {
       },
     },
     {
-      id: 'loc-active-count',
+      id: TOP_HIGHLIGHT_LAYER,
       type: 'symbol',
       filter: hasSeveral,
       layout: {
@@ -308,3 +311,36 @@ export function highlightLayers(size: number): LayerProps[] {
     },
   ];
 }
+
+/** Where the letter of a compared listing is, from the centre of its marker, in pixels. */
+const CORNER: [number, number] = [9, -9];
+
+/**
+ * The letters of the compared listings (`A` to `D`): an ink disc at the corner of the marker,
+ * which keeps its colour in sight. It is wider where several of them share the place.
+ */
+export const COMPARE_LAYERS: LayerProps[] = [
+  {
+    id: 'cmp-discs',
+    type: 'circle',
+    paint: {
+      'circle-radius': ['step', ['length', ['get', 'letters']], 9, 2, 12, 3, 16, 4, 20],
+      'circle-color': INK,
+      'circle-stroke-color': PAPER,
+      'circle-stroke-width': 1.5,
+      'circle-translate': CORNER,
+    },
+  },
+  {
+    id: 'cmp-letters',
+    type: 'symbol',
+    layout: {
+      'text-field': ['get', 'letters'],
+      'text-font': BOLD,
+      'text-size': 12,
+      'text-allow-overlap': true,
+      'text-ignore-placement': true,
+    },
+    paint: { 'text-color': PAPER, 'text-translate': CORNER },
+  },
+];

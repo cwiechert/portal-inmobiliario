@@ -979,6 +979,27 @@
 >       owner said it is not needed. A median does not notice them.
 >     - Checked on the 17,866 real listings: the medians, the quartiles, the days and the price
 >       cuts are those of `percentile_cont` in SQL, for four sets of filters.
+> 29. **Milestone 15, the comparison (2026-12-16).** What changes of section 4.11:
+>     - **The picks are the tab's, not the address's.** They are kept in the tab's session storage
+>       (`state/compareStore.ts`), one selection for the rents and one for the sales. In the
+>       address, as planned, Back would undo a pick made inside an open listing, since opening
+>       it is a step of the history. `cmp` holds the comparison that is open (`?cmp=ID1,ID2`), a step
+>       that Back closes; there is no `cmpo`. A link or a reload that has `cmp` makes those the picks.
+>     - **Where a listing is picked.** Over the corner of the cover in a row of the list, third
+>       among the buttons of a row of the table, and with its name in the panel of a listing. A
+>       picked one shows its letter there, always. The letters go by the order of picking, and
+>       close up when one is taken out.
+>     - **The bar** at the foot of the page is there while something is picked, and says what is
+>       missing while it is one alone.
+>     - **The specifications too.** The pages of the listings were not read when 4.11 was written.
+>       Those that tell the listings apart have a row each; those that are the same in all of them
+>       go in one line, "The same in all": a page states some forty, and most say "Sí".
+>     - **The letters on the map** are a disc at the corner of the marker, so the colour of its
+>       price per m² stays in sight. They also show for a listing the filters leave out.
+>     - **The best of a row** says `Lowest` or `Largest`, in the same places as planned. None is
+>       marked when they are all the same, or when only one has the figure.
+>     - What the user made of a listing (favourite, discarded, note) is read there, not changed.
+>     - The phone has none yet (milestone 17), whatever `cmp` says.
 
 Repo root: `C:/Users/c-wie/Python Projects/portal-inmobiliario/` (paths below are relative to it unless absolute). Nothing was created or changed while writing this; every database statement I ran was a read-only SELECT.
 

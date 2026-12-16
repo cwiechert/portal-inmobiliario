@@ -10,6 +10,7 @@ import {
 } from 'react-map-gl/maplibre';
 import { HeatLegend } from '@/components/HeatLegend';
 import type { ListingRow } from '@/data/schema';
+import type { LetterPoints } from '@/domain/compare';
 import type { Bounds, LocationCollection, LocationGroup } from '@/domain/locations';
 import type { AreaOutline } from '@/domain/searchArea';
 import { corner, type Zone } from '@/domain/zone';
@@ -17,6 +18,7 @@ import { en } from '@/i18n/en';
 import { useIsPhone } from '@/lib/useIsPhone';
 import { finishDraft, useUiStore } from '@/state/uiStore';
 import { loadBaseStyle } from './baseStyle';
+import { CompareLetters } from './CompareLetters';
 import { DockCamera } from './DockCamera';
 import { Highlight } from './Highlight';
 import { HoverPopup } from './HoverPopup';
@@ -60,6 +62,8 @@ type Props = {
   matchBounds: Bounds | null;
   /** True where nothing else on screen says what the colours of the markers are. */
   legend: boolean;
+  /** The letters of the listings picked to be compared. */
+  letters: LetterPoints;
 };
 
 /** Asked for once, as the code of the map arrives; the map is made when it is here. */
@@ -131,7 +135,7 @@ function drawClick(event: MapLayerMouseEvent, onZone: (zone: Zone) => void) {
 
 export function ListingsMap(props: Props) {
   const { locations, searchArea, bounds, byId, groupByKey, selectedKey, onLocationClick } = props;
-  const { zone, onZone, docked, matchBounds, legend } = props;
+  const { zone, onZone, docked, matchBounds, legend, letters } = props;
   const mapStyle = use(baseStyle);
   const size = markerSize(locations.features.length);
   const layers = useMemo(() => locationLayers(size), [size]);
@@ -260,6 +264,7 @@ export function ListingsMap(props: Props) {
       </Source>
       <ZoneLayer zone={zone} />
       <Highlight locations={locations} size={size} selectedKey={selectedKey} docked={docked} />
+      <CompareLetters points={letters} />
       <HoverPopup byId={byId} groupByKey={groupByKey} compact={docked} />
       <DockCamera docked={docked} matchBounds={matchBounds} firstBounds={bounds} />
       {/* Above the map's own canvas, which comes later in the page. The small map of the

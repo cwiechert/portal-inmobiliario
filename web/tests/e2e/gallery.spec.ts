@@ -158,8 +158,8 @@ test('with the focus on the pictures the arrow keys, Home and End move them, and
   /** The box of the panel that scrolls up and down, which Home and End would move. */
   const scroller = strip(page).locator('xpath=ancestor::*[contains(@class, "overflow-y-auto")][1]');
 
-  // The strip is the stop of the Tab key after the two buttons of the marks.
-  await details(page).getByRole('button', { name: 'Discard' }).focus();
+  // The strip is the stop of the Tab key after the marks and Compare.
+  await details(page).getByRole('button', { name: 'Compare' }).focus();
   await page.keyboard.press('Tab');
   await expect(strip(page)).toBeFocused();
   // By a `tabindex` of its own: this browser stops at any box that scrolls, others do not.

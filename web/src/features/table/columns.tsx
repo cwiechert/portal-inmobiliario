@@ -16,6 +16,7 @@ import type { ListingRow } from '@/data/schema';
 import { isNew } from '@/domain/filters';
 import { formatPerM2, perM2Of } from '@/domain/price';
 import { isOutlier } from '@/domain/quality';
+import { CompareButton } from '@/features/compare/CompareButton';
 import { MarkButtons, MarkSigns } from '@/features/marks/MarkButtons';
 import { en } from '@/i18n/en';
 import { formatArea, formatInteger } from '@/lib/format';
@@ -134,14 +135,17 @@ export const saleColumns = columns.filter(
 );
 
 /**
- * Favourite and Discard, and after them the sign of a note. The buttons are in the Tab order
- * on the one row that is.
+ * Favourite, Discard and Compare, and after them the sign of a note. The buttons are in the Tab
+ * order on the one row that is.
  */
-export function MarksCell({ id, tabStop }: { id: string; tabStop: boolean }) {
+export function MarksCell({ listing, tabStop }: { listing: ListingRow; tabStop: boolean }) {
   return (
     <span className="flex items-center gap-1">
-      <MarkButtons id={id} look="icons" tabStop={tabStop} />
-      <MarkSigns id={id} only="note" />
+      <span className="flex items-center gap-0.5">
+        <MarkButtons id={listing.id} look="icons" tabStop={tabStop} />
+        <CompareButton listing={listing} look="icon" tabStop={tabStop} />
+      </span>
+      <MarkSigns id={listing.id} only="note" />
     </span>
   );
 }

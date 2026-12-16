@@ -1,6 +1,7 @@
 import { cn } from 'cn';
 import { EyeOff, NotebookPen, Star } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
+import { clickedByMouse, leftToRow, QUIET, rowOf } from '@/app/rowButtons';
 import { Button } from '@/components/ui/button';
 import type { UserStatus } from '@/data/schema';
 import { hasNote } from '@/domain/marks';
@@ -21,42 +22,6 @@ type Props = {
   tabStop?: boolean;
   className?: string;
 };
-
-/**
- * Hidden until the row (an element with `group`) is pointed at or holds the keyboard focus:
- * the row itself (a row of the table) or something in it (the row button of the list, one of
- * these two). The focus a click of the mouse leaves behind does not count, so they go when the
- * pointer does. A button that cannot be seen cannot be pressed either, and the place it keeps
- * is the row's (`pressedOn`, and the span around the two): on a touch screen wider than a phone
- * the rows have no hover, and the same two buttons are in the panel of the listing.
- */
-const QUIET =
-  'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-visible:pointer-events-auto group-focus-visible:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:opacity-100 aria-pressed:pointer-events-auto aria-pressed:opacity-100';
-
-/**
- * What the pointer last went down on, and whether it was a mouse. A finger on a screen that
- * also has a mouse makes the row `:hover` as it touches it; the button shows, and the browser
- * sends the click to it though nothing was there to press when the finger came down. A click
- * of a pointer is a button's only when the pointer went down on that button.
- */
-let pressedOn: EventTarget | null = null;
-let pressedByMouse = false;
-if (typeof document !== 'undefined') {
-  document.addEventListener(
-    'pointerdown',
-    (event) => {
-      pressedOn = event.target;
-      pressedByMouse = event.pointerType === 'mouse';
-    },
-    { capture: true },
-  );
-}
-
-/** The row of an item of the list (an `li` around the row button) or of the table (a `tr`). */
-function rowOf(item: Element | null | undefined): HTMLElement | null {
-  const row = item?.matches('[data-row]') ? item : item?.querySelector('[data-row]');
-  return row instanceof HTMLElement ? row : null;
-}
 
 /**
  * The row leaves the list, and the button that was pressed with it: the keyboard goes to the
@@ -132,17 +97,13 @@ export function MarkButtons({ id, look, tabStop = true, className }: Props) {
     // In the table the row itself opens on a click.
     event.stopPropagation();
     const button = event.currentTarget;
-    // A click of the keyboard has no `detail`. One of a pointer that did not go down on this
-    // button found it only after the touch made it show: it is the row's, which opens.
-    const pressed = pressedOn instanceof Node && button.contains(pressedOn);
-    if (look === 'icons' && event.detail > 0 && !pressed) {
-      rowOf(button.closest('li, tr'))?.click();
+    if (look === 'icons' && leftToRow(event)) {
       return;
     }
     const leaves = setStatus(id, status === wanted ? null : wanted);
     if (leaves && look === 'icons') {
       // The mouse stays where it pressed, for the row that takes the place of this one.
-      if (event.detail > 0 && pressedByMouse) {
+      if (clickedByMouse(event)) {
         keepRowsInPlace(button);
       }
       focusNeighbourRow(button);

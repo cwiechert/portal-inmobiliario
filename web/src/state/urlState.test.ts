@@ -88,6 +88,14 @@ describe('URL parsers', () => {
     expect(serializeUrlState({ tab: 'analysis' })).toBe('?tab=analysis');
   });
 
+  it('reads the listings of an open comparison, in their order', () => {
+    expect(urlParsers.cmp.parseServerSide('MLC2,MLC1')).toEqual(['MLC2', 'MLC1']);
+    expect(urlParsers.cmp.parseServerSide('MLC2,,MLC1')).toEqual(['MLC2', 'MLC1']);
+    expect(urlParsers.cmp.parseServerSide(undefined)).toEqual([]);
+    expect(serializeUrlState({ cmp: [] })).toBe('');
+    expect(serializeUrlState({ cmp: ['MLC2', 'MLC1'] })).toBe('?cmp=MLC2,MLC1');
+  });
+
   it('round-trips a selection', () => {
     const search = serializeUrlState({ v: 'table', id: 'MLC1525161537' });
     expect(search).toBe('?v=table&id=MLC1525161537');

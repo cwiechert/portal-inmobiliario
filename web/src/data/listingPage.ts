@@ -1,4 +1,4 @@
-import { queryOptions, useQuery } from '@tanstack/react-query';
+import { queryOptions, useQueries, useQuery } from '@tanstack/react-query';
 import { useApi } from '@/api';
 import type { Api } from '@/api/types';
 import { HOUR } from './queryClient';
@@ -25,4 +25,34 @@ export function listingPageQuery(api: Api, listing: Pick<ListingRow, 'id' | 'pag
 
 export function useListingPage(listing: Pick<ListingRow, 'id' | 'page_read_at'>) {
   return useQuery(listingPageQuery(useApi(), listing));
+}
+
+/** What is known of the specifications of one of several listings. */
+export type PageSpecs = {
+  /** `unread`: the pipeline has not read the page. */
+  state: 'unread' | 'loading' | 'failed' | 'ready';
+  /** Null unless `ready`. */
+  specs: ListingPage['specs'];
+  retry: () => void;
+};
+
+/** The same of the pages of several listings at once, in their order (the comparison). */
+export function useListingPages(
+  listings: readonly Pick<ListingRow, 'id' | 'page_read_at'>[],
+): PageSpecs[] {
+  const api = useApi();
+  const pages = useQueries({ queries: listings.map((listing) => listingPageQuery(api, listing)) });
+  return pages.map((page, place): PageSpecs => {
+    const specs = page.data?.specs ?? null;
+    const retry = () => void page.refetch();
+    if (specs !== null) {
+      return { state: 'ready', specs, retry };
+    }
+    if (page.isSuccess || listings[place]?.page_read_at === null) {
+      return { state: 'unread', specs, retry };
+    }
+    // Still so while a Retry is on its way. Without a connection a reading waits for one.
+    const failed = page.errorUpdateCount > 0 || page.fetchStatus === 'paused';
+    return { state: failed ? 'failed' : 'loading', specs, retry };
+  });
 }

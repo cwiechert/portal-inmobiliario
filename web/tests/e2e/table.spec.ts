@@ -105,7 +105,7 @@ test('the header swaps the map and the table; the map turns small, shows every l
     items.map((item) => Math.round(item.getBoundingClientRect().height)),
   );
   expect(new Set(heights)).toEqual(new Set([36]));
-  // The first cell holds the two buttons of the marks, which have no text.
+  // The first cell holds the buttons of the marks and Compare, which have no text.
   await expect(tableRows(page).first().getByRole('cell')).toHaveText([
     '',
     '$1.377.024 UF 30,00 + $133.000',
@@ -404,7 +404,7 @@ test('the title column carries the tags, which fit from the width it shows at', 
 test('below 1280 px the title column goes; narrower still, the table scrolls sideways in its box', async ({
   page,
 }) => {
-  // With the column of the marks the first page needs 709 px: the 680 at 1100 px were not enough.
+  // With the column of the marks and Compare the first page needs 705 px: 1100 px leave 680.
   await page.setViewportSize({ width: 1150, height: 800 });
   await openApp(page, '/?v=table');
   await expect(header(page, 'Listed')).toBeVisible();

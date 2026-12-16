@@ -1341,3 +1341,16 @@ test('an empty mode says so in the list of the phone', async ({ page }) => {
   expect(await pageOverflow(page)).toEqual({ down: 0, sideways: 0 });
   expect(errors).toEqual([]);
 });
+
+test('the phone has no comparison, also with an address that has one', async ({ page }) => {
+  await openApp(page, '/?cmp=MOCK000061,MOCK000297');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Comparison', exact: true })).toHaveCount(0);
+  await view(page, 'List').tap();
+  await expect(rows(page).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Compare' })).toHaveCount(0);
+  await rows(page).first().tap();
+  await expect(details(page)).toBeVisible();
+  await expect(details(page).getByRole('button', { name: 'Favourite' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Compare' })).toHaveCount(0);
+});

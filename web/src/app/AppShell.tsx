@@ -32,6 +32,7 @@ import type { ListingRow, Operation, SearchArea } from '@/data/schema';
 import { useSearchArea } from '@/data/searchArea';
 import { type UserStateMap, useUserState } from '@/data/userState';
 import { heatScale } from '@/domain/colorScale';
+import { letterPoints } from '@/domain/compare';
 import {
   applyFilters,
   countDiscarded,
@@ -46,6 +47,8 @@ import { areaBounds, toAreaOutline, unionBounds } from '@/domain/searchArea';
 import { membersByPrice, selectedLocationKey } from '@/domain/selection';
 import { sortListings } from '@/domain/sort';
 import { AnalysisPanel } from '@/features/analysis/AnalysisPanel';
+import { CompareDialog } from '@/features/compare/CompareDialog';
+import { COMPARE_TRAY_PX, CompareTray } from '@/features/compare/CompareTray';
 import { SidePanel } from '@/features/detail/SidePanel';
 import { FilterControls } from '@/features/filters/FilterControls';
 import { FilterSheet, FiltersLabel } from '@/features/filters/FilterSheet';
@@ -64,6 +67,7 @@ import { ListingsTable } from '@/features/table/ListingsTable';
 import { en } from '@/i18n/en';
 import { formatCompactClp, formatInteger } from '@/lib/format';
 import { useColumnFits, useIsPhone } from '@/lib/useIsPhone';
+import { useCompareStore } from '@/state/compareStore';
 import { useUiStore } from '@/state/uiStore';
 import { useUrlState } from '@/state/urlState';
 
@@ -97,7 +101,7 @@ type Slots = {
 };
 
 export function AppShell() {
-  const { v, id, loc } = useUrlState();
+  const { op, v, id, loc } = useUrlState();
   // On a phone an open listing or building covers the whole screen, the bar included. Only once
   // the listings of the mode are there: while they load, or if they do not, nothing covers it,
   // and the other mode can be chosen.
@@ -111,9 +115,16 @@ export function AppShell() {
   const [barSlot, setBarSlot] = useState<HTMLElement | null>(null);
   const slots = useMemo(() => ({ column: columnSlot, bar: barSlot }), [columnSlot, barSlot]);
 
+  // The bar of the picked listings takes the foot of the page, under the map or the table.
+  const hasPicks = useCompareStore((state) => state.picked[op].length > 0);
   let offset: ToasterProps['offset'];
   if (phone) {
     offset = PHONE_MESSAGES;
+  } else if (hasPicks && ready) {
+    offset = {
+      left: column ? FILTER_COLUMN_PX + MESSAGES_EDGE : MESSAGES_EDGE,
+      bottom: COMPARE_TRAY_PX + MESSAGES_EDGE,
+    };
   } else if (column) {
     offset = { left: FILTER_COLUMN_PX + MESSAGES_EDGE, bottom: MESSAGES_EDGE };
   } else if (!columnFits) {
@@ -262,6 +273,7 @@ function useSameBounds(bounds: Bounds | null): Bounds | null {
 }
 
 const NO_ROWS: ListingRow[] = [];
+const NO_PICKS: readonly string[] = [];
 
 function Listings({ slots }: { slots: Slots }) {
   const { op } = useUrlState();
@@ -342,7 +354,7 @@ function ListingsView(props: {
   waiting: Waiting | null;
 }) {
   const { slots, rows, kept, marks, dropped, searchArea, waiting } = props;
-  const { op, v, sort, filters, select, setFilters, setView, ...address } = useUrlState();
+  const { op, v, sort, filters, compared, select, setFilters, setView, ...address } = useUrlState();
   // What the address says is open shows once the listings are there: until then nothing could
   // tell whether it is among them.
   const id = waiting === null ? address.id : null;
@@ -440,6 +452,18 @@ function ListingsView(props: {
   // rent and a sale share a place it would turn into the card of a listing nobody tapped.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the change of mode is what it is for
   useEffect(() => () => useUiStore.getState().setTapped(null), [op]);
+  // The listings picked to be compared. An address that names some (a link, a reload, a step of
+  // the history) is what was picked, and so is what is left of an open comparison. The phone
+  // has no comparison yet.
+  const picks = useCompareStore((state) => state.picked[op]);
+  const picked = phone || waiting !== null ? NO_PICKS : picks;
+  const comparing = phone || waiting !== null ? NO_PICKS : compared;
+  useEffect(() => {
+    if (comparing.length > 0) {
+      useCompareStore.getState().setPicked(op, comparing);
+    }
+  }, [comparing, op]);
+  const letters = useMemo(() => letterPoints(picked.map((pick) => byId.get(pick))), [picked, byId]);
   // The phone shows the map or the list, and an open listing or building covers either.
   const mapHidden = phone && v !== 'map';
   // A computer's table view: the table on the left, the map small above what is open. The map
@@ -541,6 +565,7 @@ function ListingsView(props: {
                     matchBounds={matchBounds}
                     // The small map has no room for it: the table has it then.
                     legend={legend && !docked}
+                    letters={letters}
                   />
                 </MapArea>
               </div>
@@ -623,6 +648,8 @@ function ListingsView(props: {
             }
           />
         </div>
+        {picked.length > 0 && <CompareTray picked={picked} byId={byId} />}
+        <CompareDialog ids={comparing} byId={byId} />
       </HeatScaleProvider>
     </MarksProvider>
   );

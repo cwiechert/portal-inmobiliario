@@ -201,10 +201,10 @@ function HeaderCell(props: {
       scope="col"
       aria-sort={ariaSort}
       className={cn(
-        'sticky top-0 z-10 h-9 border-b bg-background px-3 text-xs font-medium whitespace-nowrap text-muted-foreground',
+        'sticky top-0 z-10 h-9 border-b bg-background px-3 text-xs @max-[859px]:px-2.5 font-medium whitespace-nowrap text-muted-foreground',
         meta?.figure ? 'text-right' : 'text-left',
         meta?.rest && 'w-full @max-[859px]:hidden',
-        meta?.controls && 'pr-0',
+        meta?.controls && 'pr-0 @max-[859px]:pr-0',
       )}
     >
       {meta?.controls ? (
@@ -291,18 +291,19 @@ function TableRow(props: {
           <td
             key={cell.id}
             className={cn(
-              'h-9 border-b px-3 whitespace-nowrap',
+              // A table without the column of the titles has little room to spare.
+              'h-9 border-b px-3 whitespace-nowrap @max-[859px]:px-2.5',
               meta?.figure && 'text-right',
               // `max-w-0` lets the column shrink to the width that is left, and cut its text.
               meta?.rest && 'w-full max-w-0 @max-[859px]:hidden',
-              meta?.controls && 'pr-0',
+              meta?.controls && 'pr-0 @max-[859px]:pr-0',
               index === 0 &&
                 'relative before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-foreground before:opacity-0 group-aria-selected:before:opacity-100',
             )}
           >
             {/* Its buttons share the row's place in the Tab order, which the row knows. */}
             {meta?.controls ? (
-              <MarksCell id={listing.id} tabStop={active || firstTabStop} />
+              <MarksCell listing={listing} tabStop={active || firstTabStop} />
             ) : (
               <FlexRender cell={cell} />
             )}
