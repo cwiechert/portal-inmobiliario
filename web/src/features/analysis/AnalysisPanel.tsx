@@ -219,7 +219,10 @@ function BedroomTable(props: {
           onChange={setMeasure}
         />
       </div>
-      <table className="mt-1.5 w-full table-fixed border-collapse tabular-nums">
+      <table
+        aria-label={bedrooms.title}
+        className="mt-1.5 w-full table-fixed border-collapse tabular-nums"
+      >
         <thead>
           <tr className="border-b text-xs text-muted-foreground">
             <th scope="col" className="w-18 py-1.5 text-left font-normal">
