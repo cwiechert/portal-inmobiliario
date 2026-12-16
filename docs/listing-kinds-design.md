@@ -1285,6 +1285,9 @@ code does not change).
   Policies), and `verify_db.py` with 012 expects no storage policy. The proof of 012 was run
   read-only on the live rows before the file was applied, with its view as a subquery: same
   44 columns, same rows, same JSON.
+- Applied on 2026-12-16 at 17:10 (Chile), once the first load had ended (17,900 listed, no page
+  waiting, 3 failed) and nothing else was writing. `verify_db.py` passed whole, and the live app
+  showed both modes.
 
 **Step 15. The table and the empty bucket go** (cannot be undone; the files went on 2026-12-13): a
 push that takes `property_pictures`
