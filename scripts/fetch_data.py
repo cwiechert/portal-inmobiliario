@@ -34,8 +34,8 @@ from portal_inmobiliario.scraper import (
 logger = logging.getLogger(__name__)
 
 # The pages a run asks for unless --max-pages says otherwise: more than the new listings of a
-# day, and a bound on what a run can spend of the proxy.
-MAX_PAGES_PER_RUN = 100
+# day (some 400 in mid-December 2026), and a bound on what a run can spend of the proxy.
+MAX_PAGES_PER_RUN = 500
 # How long after its start a run goes on reading pages: the job on GitHub is cut at 120 minutes.
 PAGES_UNTIL = timedelta(minutes=90)
 # A scheduled run leaves out a kind searched this shortly before it. Hours and not the date:

@@ -900,11 +900,11 @@ hold none, and the wrapped ids of a first page count as seen.
 | | Expected | Stop |
 |---|---|---|
 | Search pages, four kinds | 225 to 250 (179 for the results, one more per area read, the furnished searches of the rents, one or two per split) | `MAX_SEARCH_REQUESTS = 500`, attempts included |
-| Pages | the day's new listings, rents first | `MAX_PAGES_PER_RUN = 100` (decision 2), and 300 requests, attempts included (`MAX_REQUESTS_PER_PAGE = 3`) |
-| Time of the pages step | 4 to 8.5 minutes | 90 minutes after the start of the run |
+| Pages | the day's new listings, rents first | `MAX_PAGES_PER_RUN = 500` (100 until step 13, 2026-12-17), and 1,500 requests, attempts included (`MAX_REQUESTS_PER_PAGE = 3`) |
+| Time of the pages step | 4.5 minutes for each 100 pages (run 21, 2026-12-17) | 90 minutes after the start of the run |
 
 The stop of the search is about twice what a morning needs (500 against 225 to 250) and the
-stop of the pages three times (300 against 100), when a page is answered at its first
+stop of the pages three times (1,500 against 500), when a page is answered at its first
 attempt, as it nearly is from the PC (2,000 answers in 2,031 attempts) and as it was in the
 one job whose log was read (2026-12-05, through the proxy: 30 search pages in 31 attempts, 6
 pages in 6). Step 0 reads the attempts per answer in three more of the job's logs, and both
@@ -1267,6 +1267,11 @@ phone against the real data (5.7).
 **Step 13. The cap** (decision 2), with a week of the "waiting" figure and the price of the
 plan: `MAX_PAGES_PER_RUN` stays 100 or becomes 200, one line pushed as in the rules. Undo: the
 line back.
+- Done on 2026-12-17, with 500 and not 200, by the owner's decision: 816 listings were new in the
+  49 hours up to that morning's run, which read its 100 pages and left 72 sales waiting. A run
+  asks only for what waits, so the cap is a bound and not a target. At 400 pages a day it is
+  about 3 GB a month through the proxy, by the figures of decision 2. The price of a GB is
+  still not written here.
 
 ### Milestone 13.6
 
