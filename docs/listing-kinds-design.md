@@ -1270,8 +1270,8 @@ line back.
 - Done on 2026-12-17, with 500 and not 200, by the owner's decision: 816 listings were new in the
   49 hours up to that morning's run, which read its 100 pages and left 72 sales waiting. A run
   asks only for what waits, so the cap is a bound and not a target. At 400 pages a day it is
-  about 3 GB a month through the proxy, by the figures of decision 2. The price of a GB is
-  still not written here.
+  about 3 GB a month through the proxy, by the figures of decision 2. A GB costs the owner one
+  dollar (2026-12-17), so about 3 dollars a month.
 
 ### Milestone 13.6
 
