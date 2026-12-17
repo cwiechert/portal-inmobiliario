@@ -282,7 +282,7 @@ class CommandTest(unittest.TestCase):
         return run
 
     def test_what_the_arguments_mean(self):
-        self.called().assert_called_once_with(None, 100, False)
+        self.called().assert_called_once_with(None, 500, False)
         self.called(
             '--kinds', 'sale-house', 'rent-house', '--max-pages', '0', '--dry-run'
         ).assert_called_once_with([RENT_HOUSE, SALE_HOUSE], 0, True)
