@@ -429,7 +429,7 @@ def report_kinds(engine: Engine) -> Check:
 
     with read_only(engine) as conn:
         # "waiting" is the queue of the page reader with its first load included
-        # (listing_details.py): never asked, failed and due again after three days, or gone
+        # (listing_details.py): never asked, failed and due again after 12 hours, or gone
         # and seen by a sync since. After three runs in a row a page is left alone.
         kinds = conn.execute(text("""
             select operation, property_type,
@@ -441,7 +441,7 @@ def report_kinds(engine: Engine) -> Check:
                    count(*) filter (where listed and (
                        status is null
                        or (status = 'failed' and attempts < 3
-                           and checked_at < now_cl - interval '3 days')
+                           and checked_at < now_cl - interval '12 hours')
                        or (status = 'gone' and attempts < 3 and last_seen_at > checked_at)
                    )) as waiting,
                    count(*) filter (where listed and status in ('failed', 'gone')

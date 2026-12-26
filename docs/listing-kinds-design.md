@@ -774,15 +774,15 @@ deadline=None)`:
      and (p.operation, p.property_type) in (<kinds>)
      and (:backlog or p.inserted_at::date > k.first_day)
      and (g.property_id is null
-          or (g.status = 'failed' and g.attempts < 3 and g.checked_at < :now - interval '3 days')
+          or (g.status = 'failed' and g.attempts < 3 and g.checked_at < :now - interval '12 hours')
           or (g.status = 'gone'   and g.attempts < 3 and p.last_seen_at > g.checked_at))
      and p.id <> all(:asked)
    order by (g.property_id is not null), (p.operation <> 'rent'), p.inserted_at desc, p.id
    limit 100
   ```
 
-  Never asked first, rents before sales, newest first; failed ones last and again after three
-  days; after three failed runs a page is left alone and `verify_db.py` counts it. A page
+  Never asked first, rents before sales, newest first; failed ones last and again after 12
+  hours (three days until 2026-12-27: the failures are passing blocks of the portal); after three failed runs a page is left alone and `verify_db.py` counts it. A page
   answered 404 is `gone`; it is asked again only if a later sync still finds the listing, three
   times at most. Without `backlog` the listings first seen on their kind's first day are left
   out while more than 100 of them wait (`MAX_LEFT_OF_FIRST_LOAD`): they are the PC's, so the

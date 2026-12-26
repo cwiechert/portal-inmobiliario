@@ -414,7 +414,7 @@ class StatementsTest(unittest.TestCase):
             "AND (p.operation, p.property_type) IN (('rent', 'apartment'), ('rent', 'house')) "
             "AND p.id != ALL (ARRAY['MLC9', 'MLC8']) "
             'AND (g.property_id IS NULL '
-            "OR g.status = 'failed' AND g.attempts < 3 AND g.checked_at < '2026-12-04 15:00:00' "
+            "OR g.status = 'failed' AND g.attempts < 3 AND g.checked_at < '2026-12-07 03:00:00' "
             "OR g.status = 'gone' AND g.attempts < 3 AND p.last_seen_at > g.checked_at) "
             'AND CAST(p.inserted_at AS DATE) > k.first_day '
             "ORDER BY g.property_id IS NOT NULL, p.operation != 'rent', p.inserted_at DESC, p.id "
@@ -535,7 +535,7 @@ class StatementsTest(unittest.TestCase):
     def test_where_the_pages_stand(self):
         due = (
             "(g.property_id IS NULL OR g.status = 'failed' AND g.attempts < 3 "
-            "AND g.checked_at < '2026-12-04 15:00:00' OR g.status = 'gone' AND g.attempts < 3 "
+            "AND g.checked_at < '2026-12-07 03:00:00' OR g.status = 'gone' AND g.attempts < 3 "
             'AND p.last_seen_at > g.checked_at)'
         )
         self.assertEqual(

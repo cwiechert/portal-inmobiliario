@@ -54,7 +54,9 @@ QUEUE_SIZE = 100  # pages taken from the queue at a time
 MAX_REQUESTS_PER_PAGE = 3
 # Runs in a row that a page may end failed or gone. After them it is left alone.
 MAX_RUNS_PER_PAGE = 3
-FAILED_AGAIN_AFTER = timedelta(days=3)  # how long a failed page waits before it is asked again
+# How long a failed page waits before it is asked again: under a day, so that the next daily run
+# asks for it whatever the hour GitHub starts it at.
+FAILED_AGAIN_AFTER = timedelta(hours=12)
 # The pages of a first load that a run may ask for without `backlog`. A first load that was read
 # always leaves some: pages that failed then, and listings that had ended by then and are
 # published again, six of them on the day after the first one. More than this is a first load
