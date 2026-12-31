@@ -221,6 +221,29 @@ class PagingTest(SearchCase):
             self.search(portal)
         self.assertEqual(portal.attempts, 2 + 12)
 
+    def test_an_area_that_comes_short_is_read_once_more(self):
+        # The page at 102 repeats the one at 2, as when the results come in another order, and
+        # in the third case the second reading misses others: it is what both gave that counts.
+        once, always = {1: 102}, {1: 102, 2: 102}
+        for repeated, gave, short in (
+            (once, 250, False), (always, 150, True), ({1: 102, 2: 202}, 250, False),
+        ):
+            with self.subTest(repeated=repeated):
+                readings = []
+
+                def answer(url, start, found):
+                    if start is None:
+                        readings.append(url)
+                    if start and start == repeated.get(len(readings)):
+                        return a_page(250, *map(plain, found[1:101][:251 - start]))
+
+                portal = FakePortal(ids(1, 250), answer=answer)
+                found, lines = self.search(portal)
+                self.assertEqual(portal.starts(), [None, '2', '102', '202'] * 2)
+                self.assertIn('An area of 250 gave 150, reading it again', lines)
+                self.assertEqual((len(found.cards), found.declared, found.pages), (gave, 250, 8))
+                self.assertIs(found.short, short)
+
     def test_a_full_page_is_followed_by_the_next_whatever_the_figure(self):
         def answer(url, start, found):
             first = (start or 1) - 1

@@ -213,9 +213,22 @@ def _allowed(allowance: tuple[int, float], total: int) -> float:
 def _search(
     portal: PortalClient, api_url: str, filters: str, lat: Range, lon: Range, log_totals: bool,
 ) -> _Results:
-    """Read every result of an area, in two halves when it holds too many."""
+    """Read every result of an area, in two halves when it holds too many.
+
+    An area that comes short is read once more, and what both readings gave is taken together:
+    the portal may order the results anew between two pages (seen after an attempt that failed,
+    whose next one is another connection), which repeats some and leaves others out.
+    """
     address = f'{filters}_item*location_lat:{lat[0]}*{lat[1]},lon:{lon[0]}*{lon[1]}'
     area, whole = _read_area(portal, api_url, address, log_totals)
+    if whole and _is_short(len(area.ids), area.declared):
+        logger.warning(
+            'An area of %d gave %d, reading it again', area.declared, len(area.ids)
+        )
+        again, whole = _read_area(portal, api_url, address, log_totals)
+        declared = max(area.declared, again.declared)  # the same area twice, not two areas
+        area.add(again)
+        area.declared = declared
     if whole:
         logger.info(
             'Area lat %.6f to %.6f, lon %.6f to %.6f: %d declared, %d listings; only on its '

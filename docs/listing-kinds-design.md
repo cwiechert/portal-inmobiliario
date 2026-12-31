@@ -633,6 +633,11 @@ the address is still never logged.
   that total). It was never observed, but for the sales such a hole stays under the 3% of the
   whole search: about a hundred published listings would be ended without a word. The first
   page is not judged: it does leave results out.
+- An area read to its end that comes short (the rule of "Complete or short" below) is read once
+  more, and what both readings gave is taken together. Added on 2026-12-31: in the run of
+  2026-12-30 an area of 1,261 sale apartments gave 1,188 although every page was full, right
+  after a refused attempt at `_Desde_1002`. The likely reason is that the next connection got
+  the results in another order, so some came twice and others not at all.
 - `_search` keeps its rules (the largest total seen says how far to read, a full page is
   followed by the next, the metre-wide stop) with one limit moved: an area is split when its
   largest total passes `SPLIT_ABOVE = 1900`, or when its page at `_Desde_1802` comes full.
